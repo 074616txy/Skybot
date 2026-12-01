@@ -3,4 +3,11 @@ uvicorn
 python-dotenv
 openai
 pydantic
-requests
+mcp[httpx]
+# 显式声明 httpx2：mcp 库运行时 import httpx2（非偏门猜测，实测 mcp 2.3.0 的基础依赖就是 httpx2）。
+# 之前它只是 mcp 的间接依赖，这里显式写出，避免他人复现环境时因缺它而 import 失败。
+# 注意：不要把它改成 httpx —— httpx 与 httpx2 是两套不兼容的库，mcp 内部类型/异常都绑定 httpx2。
+httpx2>=2.10.0
+# 本地知识库检索（阶段二）：中文分词 + 关键词排序
+jieba
+rank-bm25

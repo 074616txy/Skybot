@@ -1,0 +1,280 @@
+"""多模型切换验收脚本（纯标准库 + mock 客户端，不联网、不读真实密钥）
+
+运行方式（项目根目录）：
+    .venv\\Scripts\\python.exe -X utf8 tests\\test_models.py
+
+覆盖 docs/tasks.md 本阶段验收点：
+    1. GET /models 只暴露 id / label / 默认 ID（不含地址和密钥）
+    2. /chat 与 /chat/stream 都能按 model_id 选到对应上游模型
+    3. 不传 model_id 时走默认档
+    4. 非法 model_id 在生成前返回 400，不泄漏密钥
+    5. 同一个工具回合里所有调用都走同一个模型
+    6. 同一会话可以换模型继续
+    7. 原有 /chat JSON 与 SSE 事件契约不变
+"""
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app.core.config as config
+import app.core.llm as llm
+import app.core.models as models
+from fastapi.testclient import TestClient
+
+PASSED: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+# ---------- 假客户端：记录每次请求用的上游模型，并返回可预测的回答 ----------
+
+RECORDS: list[dict] = []
+
+
+class _FakeCompletions:
+    @staticmethod
+    def _role_of(message):
+        """真实工具循环里，assistant 那条消息是 SDK 返回的对象（SimpleNamespace），
+        不是 dict —— 测试替身必须同时兼容两种形状，否则这里会 AttributeError。"""
+        if isinstance(message, dict):
+            return message.get("role")
+        return getattr(message, "role", None)
+
+    def create(self, *, model, messages, tools=None, stream=False):
+        RECORDS.append({"model": model, "stream": stream})
+
+        # 已经拿到过工具结果 → 给最终回答；否则（第一次）先要调计算器
+        has_tool_result = any(self._role_of(m) == "tool" for m in messages)
+
+        if stream:
+            return self._stream(model, has_tool_result)
+        if not has_tool_result:
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content=None,
+                            tool_calls=[
+                                SimpleNamespace(
+                                    id="call_1",
+                                    function=SimpleNamespace(
+                                        name="local_calculate",
+                                        arguments='{"expression": "7 * 8"}',
+                                    ),
+                                )
+                            ],
+                        )
+                    )
+                ]
+            )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=f"{model} 的最终回答", tool_calls=None))]
+        )
+
+    def _stream(self, model, has_tool_result):
+        def gen():
+            if not has_tool_result:
+                # 分片工具调用：名字和参数都切开
+                yield _chunk(delta_tool=SimpleNamespace(index=0, id="call_s", function=SimpleNamespace(name="local_calc", arguments='{"express')))
+                yield _chunk(delta_tool=SimpleNamespace(index=0, id=None, function=SimpleNamespace(name="ulate", arguments='ion": "7 * 8"}')))
+                return
+            yield _chunk(text=f"{model}")
+            yield _chunk(text=" 的流式回答")
+
+        return gen()
+
+
+def _chunk(text=None, delta_tool=None):
+    delta = SimpleNamespace(content=text, tool_calls=[delta_tool] if delta_tool else None)
+    return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=None)])
+
+
+class _FakeClient:
+    def __init__(self):
+        self.chat = SimpleNamespace(completions=_FakeCompletions())
+
+
+def install_mocks():
+    """两套 mock 模型配置 + 假客户端 + 不联网的 MCP 工具列表。"""
+    global RECORDS
+    RECORDS = []
+    config.LLM_MODELS = json.dumps(
+        [
+            {
+                "id": "mock-a",
+                "label": "Mock A",
+                "model": "mock-a-upstream",
+                "base_url": "https://mock-a.invalid/v1",
+                "api_key": "sk-mock-aaa",
+            },
+            {
+                "id": "mock-b",
+                "label": "Mock B",
+                "model": "mock-b-upstream",
+                "base_url": "https://mock-b.invalid/v1",
+                "api_key": "sk-mock-bbb",
+            },
+        ]
+    )
+    models.reset_registry()
+    fake = _FakeClient()
+    llm.client_for = lambda profile: fake  # type: ignore[assignment]
+    llm._clients.clear()
+    # 不联网：MCP 工具定义直接给空列表（否则 Skybot 首次 chat 会去连 AIHOT）
+    import app.agents.skybot as skybot_module
+
+    skybot_module.aihot_mcp.get_tools_definition = lambda: []
+
+
+def parse_sse(raw: str):
+    events = []
+    for frame in raw.split("\n\n"):
+        if not frame.strip():
+            continue
+        name = None
+        data = None
+        for line in frame.split("\n"):
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("data:"):
+                data = json.loads(line[5:].strip())
+        if name:
+            events.append((name, data))
+    return events
+
+
+# ---------- 1. 模型列表 ----------
+
+
+def test_models_endpoint(client):
+    r = client.get("/models")
+    check("GET /models 200", r.status_code == 200)
+    data = r.json()
+    ids = [m["id"] for m in data["models"]]
+    check("默认档在最前", ids[0] == "default", str(ids))
+    check("包含两个 mock 配置", {"mock-a", "mock-b"} <= set(ids), str(ids))
+    check("default 字段正确", data["default"] == "default")
+    check("只暴露 id 和 label", set(data["models"][0]) == {"id", "label"}, str(data["models"][0]))
+
+    body = r.text
+    check("不泄漏密钥", "sk-mock" not in body)
+    check("不泄漏服务地址", "mock-a.invalid" not in body and "mock-b.invalid" not in body)
+
+
+# ---------- 2. 非流式选模型 ----------
+
+
+def test_chat_model_selection(client):
+    RECORDS.clear()
+    r = client.post("/chat", json={"question": "算一下", "session_id": "models-a", "model_id": "mock-a"})
+    check("选 mock-a 请求成功", r.status_code == 200, r.text)
+    check("走的是 mock-a 的上游模型", RECORDS and RECORDS[0]["model"] == "mock-a-upstream", str(RECORDS))
+    check("回答来自该模型", r.json()["answer"] == "mock-a-upstream 的最终回答")
+    check("工具轨迹仍完整", [t["type"] for t in r.json()["trace"]] == ["tool_call", "tool_result"], str(r.json()["trace"]))
+    check("工具结果正确", r.json()["trace"][1]["content"] == "56")
+    check("两次调用都用 mock-a（工具回合不换模型）", [x["model"] for x in RECORDS] == ["mock-a-upstream", "mock-a-upstream"], str(RECORDS))
+
+
+def test_chat_default_model(client):
+    RECORDS.clear()
+    r = client.post("/chat", json={"question": "算一下", "session_id": "models-default"})
+    check("不传 model_id 成功", r.status_code == 200)
+    check("走默认档的上游模型", RECORDS[0]["model"] == config.LLM_MODEL, str(RECORDS[0]))
+
+
+def test_chat_invalid_model(client):
+    RECORDS.clear()
+    r = client.post("/chat", json={"question": "算一下", "session_id": "models-bad", "model_id": "nope"})
+    check("非法 model_id 返回 400", r.status_code == 400, str(r.status_code))
+    check("错误信息说清原因", "未知的模型" in r.text, r.text[:160])
+    check("生成前就失败（没有调用模型）", RECORDS == [], str(RECORDS))
+    check("错误里没有密钥", "sk-mock" not in r.text)
+
+
+# ---------- 3. 换模型继续同一会话 ----------
+
+
+def test_switch_model_same_session(client):
+    RECORDS.clear()
+    first = client.post("/chat", json={"question": "先说 A", "session_id": "models-switch", "model_id": "mock-a"})
+    second = client.post("/chat", json={"question": "再换 B", "session_id": "models-switch", "model_id": "mock-b"})
+    check("同会话换模型都成功", first.status_code == 200 and second.status_code == 200)
+    models_used = [x["model"] for x in RECORDS if x["model"].startswith("mock-")]
+    # 第一次请求两轮都是 A，第二次请求两轮都是 B
+    check("两次分别走 A 和 B", models_used == ["mock-a-upstream", "mock-a-upstream", "mock-b-upstream", "mock-b-upstream"], str(models_used))
+    check("换模型后回答来自 B", second.json()["answer"] == "mock-b-upstream 的最终回答")
+
+
+# ---------- 4. 流式选模型 ----------
+
+
+def test_stream_model_selection(client):
+    RECORDS.clear()
+    r = client.post("/chat/stream", json={"question": "算一下", "session_id": "models-stream", "model_id": "mock-b"})
+    check("/chat/stream 200", r.status_code == 200)
+    check("是事件流", r.headers.get("content-type", "").startswith("text/event-stream"))
+    events = parse_sse(r.content.decode("utf-8"))
+    names = [e[0] for e in events]
+    check("事件类型契约不变", {"delta", "trace", "done"} <= set(names), str(names))
+    check("工具轨迹也在流里", any(n == "trace" for n in names))
+    deltas = "".join(e[1]["text"] for e in events if e[0] == "delta")
+    done = [e[1] for e in events if e[0] == "done"][-1]
+    check("文字来自 mock-b", deltas == "mock-b-upstream 的流式回答", deltas)
+    check("done.answer 与增量一致", done["answer"] == deltas)
+    check("流式工具回合也用 mock-b", [x["model"] for x in RECORDS] == ["mock-b-upstream", "mock-b-upstream"], str(RECORDS))
+
+
+def test_stream_invalid_model(client):
+    RECORDS.clear()
+    r = client.post("/chat/stream", json={"question": "算一下", "session_id": "models-stream-bad", "model_id": "nope"})
+    check("流式非法 model_id 返回 400", r.status_code == 400, str(r.status_code))
+    check("流式错误也是 JSON 说明", "未知的模型" in r.text)
+    check("流式非法时没有开始生成", RECORDS == [])
+
+
+# ---------- 5. 前端接线 ----------
+
+
+def test_frontend_wiring(client):
+    html = client.get("/ui").text
+    js = client.get("/ui/static/app.js").text
+    check("页面有模型选择控件", 'id="model"' in html)
+    check("前端从 /models 取列表", 'fetch("/models")' in js)
+    check("选择会存到 localStorage", "skybot.model_id" in js)
+    check("请求带上 model_id", "payload.model_id" in js)
+    check("拿不到列表也能聊", "默认模型" in js)
+
+
+def main():
+    install_mocks()
+    from app.main import app, sessions
+
+    client = TestClient(app)
+    try:
+        test_models_endpoint(client)
+        test_chat_model_selection(client)
+        test_chat_default_model(client)
+        test_chat_invalid_model(client)
+        test_switch_model_same_session(client)
+        test_stream_model_selection(client)
+        test_stream_invalid_model(client)
+        test_frontend_wiring(client)
+    finally:
+        for sid in ("models-a", "models-default", "models-bad", "models-switch", "models-stream", "models-stream-bad"):
+            sessions.delete_session(sid)
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()

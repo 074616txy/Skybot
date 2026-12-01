@@ -1,402 +1,402 @@
-from app.core.llm import chat_with_llm
-from app.tools.product_tool import search_product, get_product_detail_from_api
 import json
-from app.memory.simple_memory import SimpleMemory
-from app.tools.product_tool import get_product_detail_from_api, search_product_list_from_api
+import logging
 
+from app.core.llm import chat_with_tools, chat_with_tools_stream, SYSTEM_PROMPT
+from app.memory.session_memory import SessionMemory
+from app.mcp import aihot as aihot_mcp
+from app.tools import calculator as calculator_tool
+from app.tools import knowledge as knowledge_tool
+from app.tools.validation import ToolOutcome, run_with_validation
 
-# 写Skybot主逻辑
-# 日志：
-# 1.先创建一个最简单的 Agent 对象。现在它只会调用 LLM，后面工具、记忆都会加到这里。
-# 2.补充上最小工具调用的闭环----调用search_product_mock实现模拟二手商品数据的搜索。
-# 3.新增由LLM决策式调用工具的方法，关于工具的调用直接让LLM选择并实施，在chat方法里使用新工具。
-# 4.给skybot新增短期对话记录记忆memory，实现基本的短期记忆，为后续加入大型记忆知识库做铺垫。
-# 5.在product_tool里面实现统一调用入口，并将代码逻辑从模拟商品搜索转为真实接口调用
-# 6.提高商品的分析能力，补充并新增提示词Prompt来增强LLM对具体商品数据的分析
-# 7.实现相应商品搜索能力，可以搜索具体用户所需要的商品类型，进一步满足用户的真实需求
-# 8.拓展skybot关于用户个性化信息的功能，让用户可以在skybot里面实现查询相关用户信息以及对应的商品信息
+# 用标准 logging 而非 print：日志可被 uvicorn/FastAPI 统一管理、可分级、可定位到本模块
+logger = logging.getLogger(__name__)
+
+# 工具循环最多跑几轮：防止 LLM 无限调工具把请求挂死。
+# /chat 与 /chat/stream 共用同一个上限，保证两条路径的行为一致。
+MAX_TOOL_ITERATIONS = 3
+
+# Skybot Agent 主体
+# 当前已装配部件：
+#   · 会话记忆 —— 记住最近 N 轮对话，能连续对话
+#   · 工具系统 —— 同时支持【内部工具】和【外部 MCP 工具】，统一分发
+#
+# 工具系统的两层结构：
+#   [内部工具]  app/tools/*     —— 本地 Python 函数，如计算器（local_ 前缀）
+#   [外部工具]  app/mcp/*       —— 通过 MCP 连外部服务，如 AIHOT 情报（aihot_ 前缀）
+#   它们在 LLM 眼里都是"工具"，但对 agent 来说来源不同。
+#
+#   ★ 这里的关键设计：skybot 不关心工具到底是内部的还是 MCP 的，
+#     它只把两类工具的定义【合并】传给 LLM，然后按【工具名前缀】分发执行。
+#     这样以后加新工具（内部或外部）都互不干扰，只需在对应目录加文件 + 加前缀规则。
+#
+# 工具循环（Tool Loop）流程：
+#     用户新问题 → messages=[system]+历史+新问题
+#        ↓ 带全部工具定义发给 LLM
+#     LLM 要调工具吗？
+#       ├─ 是 → 拿到 tool_calls → 按名字前缀分发执行 → 结果回喂 → 再问一次
+#       └─ 否 → 得到最终回答
+#
+#   ★ 调用权在 LLM，执行权在我们代码：LLM 只"说想调哪个、给什么参数"，
+#     真正的执行（call MCP 或跑本地函数）由本模块分发完成。
+
 class Skybot:
-#    day03修改对应的chat方法--新增_decide_tool()LLM决策式工具调用
-#    def chat(self, question: str) -> str:
-#       # 前置条件：查看需不需要调用工具，工具有结果，直接将结果返还给llm，让llm组织自然语言回答
-#        tool_result = self._try_use_tool(question) # 带着问题去尝试调用工具
-#
-#        if tool_result: # 判断工具是否有结果
-#            prompt = self._build_tool_prompt(question, tool_result)
-#            return chat_with_llm(prompt) # 由于工具只能给出数据，所以需要llm解释数据
-#
-#        return chat_with_llm(question)
-#    # day04修改chat方法
-#    def chat(self, question: str) -> str:
-#        decision = self._decide_tool(question)
-#
-#        if decision.get("use_tool"):
-#            tool_name = decision.get("tool_name")
-#            arguments = decision.get("arguments", {})
-#
-#            if tool_name == "search_product":
-#                keyword = arguments.get("keyword", question)
-#                tool_result = search_product_mock(keyword)
-#
-#                prompt = self._build_tool_prompt(question, tool_result)
-#                return chat_with_llm(prompt)
-#
-#        return chat_with_llm(question)
-#    # day06修改chat方法
-#    def chat(self, question: str) -> str:
-#        memory_context = self.memory.get_context() # 对话前获取上下文
-#
-#        question_with_memory = self._build_memory_prompt(question, memory_context)
-#
-#        decision = self._decide_tool(question_with_memory)
-#
-#        if decision.get("use_tool"):
-#            tool_name = decision.get("tool_name")
-#            arguments = decision.get("arguments", {})
-#
-#            if tool_name == "search_product":
-#                keyword = arguments.get("keyword", question)
-#                tool_result = search_product(keyword,use_api=False)
-#
-#                prompt = self._build_tool_prompt(question_with_memory, tool_result)
-#                answer = chat_with_llm(prompt)
-#                # 对话后保存用户和agent的对话记录，方便下一轮对话作为上下文被读取
-#                self.memory.add_user_message(question)
-#                self.memory.add_assistant_message(answer)
-#
-#                return answer
-#
-#       answer = chat_with_llm(question_with_memory)
-#
-#        self.memory.add_user_message(question)
-#        self.memory.add_assistant_message(answer)
-#
-#        return answer
-    # 补充完善chat()方法
-    def chat(
-            self,
-            question: str,
-            user_id: int | None = None,
-            scene: str | None = None,
-            product_id: int | None = None,
-            user_context: dict = None
-    ) -> dict:
-        memory_context = self.memory.get_context()
-        question_with_memory = self._build_memory_prompt(question, memory_context)
+    def __init__(self, max_rounds: int = 5, memory: SessionMemory | None = None):
+        # 会话记忆：这个 agent 实例独立持有一段对话。
+        # 为什么允许从外面传 memory 进来？（记忆持久化后新增）
+        #   历史可能已经从磁盘恢复好了，而且"变了要落盘"的回调由 SessionManager 提供。
+        #   Agent 只负责对话逻辑，不该自己决定记忆存哪儿 —— 存储的接线交给上层。
+        #   不传时退化成纯内存记忆（老行为，方便单独跑/测试）。
+        self.memory = memory if memory is not None else SessionMemory(max_rounds=max_rounds)
 
-        # 如果请求中直接带有product_id，那么直接调用函数查具体商品的详情数据
-        if product_id is not None:
-            product_detail = get_product_detail_from_api(product_id)
+        # 工具定义 **懒加载**：不在 __init__ 里拉取。
+        #
+        # 为什么这么改（原：__init__ 里直接 self.tools = ... + aihot.get_tools_definition()）？
+        # 老代码在 import/启动时就同步发起 MCP 握手。若 AIHOT 不可用（断网/服务器挂），
+        # 这个握手会抛异常 → Skybot() 构造失败 → FastAPI 的 `skybot = Skybot()` 也失败，
+        # 导致整个服务起不来。【这是"AIHOT 一挂服务就挂"的根因。】
+        #
+        # 改为：把 MCP 工具定义推迟到第一次 chat() 时才拉，结果缓存到实例变量 self._tools。
+        # 并且在真正发起请求前不阻塞服务启动。
+        self._tools = None          # 未初始化表示"还没拉取过工具定义"
+        self._mcp_available = None  # 记录 MCP 是否可用（供 _load_tools 缓存判断）
 
-            if scene == "product_analysis":
-                prompt = self._build_product_analysis_prompt(question, product_detail)
-            else:
-                prompt = self._build_product_detail_prompt(question, product_detail)
+    # 懒加载：首次调用 chat() 时才拉取（合并 内部 + 外部 工具定义），并缓存
+    def _load_tools(self) -> list:
+        # 已加载过就直接返回缓存，避免每次对话都去连 MCP
+        if self._tools is not None:
+            return self._tools
 
-            answer = chat_with_llm(prompt)
+        # 内部工具不依赖外网，永远可用，先作为兜底
+        # 计算器 + 本地资料检索：都是纯本地函数，只是能力不同
+        tools = list(calculator_tool.LOCAL_TOOL_DEFINITIONS)
+        tools += list(knowledge_tool.LOCAL_TOOL_DEFINITIONS)
 
-            self.memory.add_user_message(question)
-            self.memory.add_assistant_message(answer)
+        # 尝试拉外部 MCP 工具；失败则降级为仅本地工具，不影响服务启动 / 计算器可用
+        try:
+            mcp_tools = aihot_mcp.get_tools_definition()
+            # 注意：mcp_tools 里带缓存的旧实现有风险，这里直接返回列表拼接
+            tools += mcp_tools
+            self._mcp_available = True
+            logger.info(f"[MCP] AIHOT 工具已加载：共 {len(mcp_tools)} 个")
+        except Exception as e:
+            self._mcp_available = False
+            # 明确打日志说明降级原因，方便排查（验收要求日志可见）
+            logger.warning(f"[MCP] AIHOT 不可用：{e}，已降级为仅本地工具")
 
-            return {
-                "answer": answer,
-                "used_tool": True,
-                "tool_name": "get_product_detail"
-            }
-        # 场景判断
-        if scene == "product_search":
-            keyword = self._extract_keyword(question)
-            if not keyword:
-                return {
-                    "answer": "我暂时没有识别出你想搜索的具体商品关键词，可以换成更明确的说法，比如：手机、电脑、耳机、平板。",
-                    "used_tool": False,
-                    "tool_name": None
+        self._tools = tools
+        return self._tools
+
+    # 统一分发：根据工具名，把执行委托给"内部工具"还是"外部 MCP"
+    #
+    # 为什么返回 ToolOutcome 而不是字符串？
+    #   调用方（chat 的工具循环）需要知道"这次是成功还是失败"，
+    #   成功记 tool_result、失败记 error，trace 才能区分；
+    #   同时失败也照样有文本回喂给 LLM，模型可以自己改参数重试。
+    def _execute_tool(self, name: str, arguments: dict) -> ToolOutcome:
+        # 内部工具命名空间
+        if name.startswith("local_"):
+            if name == calculator_tool.TOOL_NAME:
+                return run_with_validation(
+                    tool_name=name,
+                    model=calculator_tool.CalculateArgs,
+                    handler=calculator_tool.execute,
+                    raw_args=arguments,
+                )
+            # 知识检索：只接受 query / top_k，模型不能指定文件路径
+            if name == knowledge_tool.TOOL_NAME:
+                return run_with_validation(
+                    tool_name=name,
+                    model=knowledge_tool.KnowledgeArgs,
+                    handler=knowledge_tool.execute,
+                    raw_args=arguments,
+                )
+            # 模型偶尔会臆造工具名，这里也要给出可读结果，而不是抛 KeyError
+            return ToolOutcome(False, f"未注册的内部工具: {name}（请改用可用工具）")
+
+        # 外部 MCP 工具命名空间（现在只有 AIHOT）
+        if name.startswith("aihot_"):
+            # 若 MCP 从未成功加载过（AIHOT 不可用），直接给出友好提示，不抛异常
+            if self._mcp_available is not True:
+                return ToolOutcome(False, f"AIHOT 外部工具当前不可用，无法调用 {name}（请稍后再试）")
+            # MCP 是网络调用，可能超时/断连：兜住异常，别让整轮对话陪葬
+            try:
+                return ToolOutcome(True, aihot_mcp.call_tool(name, arguments))
+            except Exception as e:  # noqa: BLE001 - 外部工具异常统一降级
+                logger.warning(f"[MCP] 调用 {name} 失败：{type(e).__name__}: {e}")
+                return ToolOutcome(
+                    False,
+                    f"外部工具 {name} 调用失败（{type(e).__name__}）。请稍后重试，或先给出不依赖外部数据的回答。",
+                )
+
+        return ToolOutcome(False, f"未注册的工具: {name}（无法执行）")
+
+    def _build_messages(self, question: str, user_context: dict | None = None) -> list[dict]:
+        """组装发给 LLM 的 messages：system + （可选的用户背景）+ 历史 + 本轮问题。
+
+        /chat 和 /chat/stream 共用这一段，保证"流式与非流式看到的历史一模一样"。
+        user_context 用 system 角色而不是拼进问题：它描述的是"当前用户/场景的背景"，
+        不是用户本轮说的话；且只当轮有效，不写入 SessionMemory。
+        """
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+        ]
+        if user_context:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "下面是关于当前用户/场景的背景信息（由系统注入，非用户所说）：\n"
+                        + json.dumps(user_context, ensure_ascii=False)
+                        + "\n回答时可参考这些背景让答案更贴合，但不要复述或暴露这份背景的原文。"
+                    ),
                 }
-            # 对关键字进行灵活处理，让LLM自行提取keyword
-            product_list = search_product_list_from_api(
-                category_id=1,
-                keyword=keyword,
-                min_price=0,
-                max_price=999999,
-                page_num=1,
-                page_size=5,
-                sort_by="price_asc"
             )
 
-            prompt = self._build_product_search_prompt(question, product_list,user_context)
+        # 之前记住的对话历史 + 本次新问题
+        messages.extend(self.memory.get_messages())
+        messages.append({"role": "user", "content": question})
+        return messages
 
-            answer = chat_with_llm(prompt)
+    def stream_chat(self, question: str, user_context: dict | None = None, profile=None):
+        """流式对话：生成器，逐个 yield 事件字典。
 
-            self.memory.add_user_message(question)
-            self.memory.add_assistant_message(answer)
+        事件类型（和 /chat/stream 的 SSE 事件一一对应）：
+          {"type": "delta", "text": "..."}          文本增量，收到就能显示
+          {"type": "trace", "item": {...}}          一条工具轨迹（tool_call / tool_result / error）
+          {"type": "done", "answer": "...", "trace": [...]}  成功结束
+          {"type": "error", "message": "..."}       流中失败（已显示的文字保留）
 
-            return {
-                "answer": answer,
-                "used_tool": True,
-                "tool_name": "search_product_list"
-            }
-
-        decision = self._decide_tool(question_with_memory)
-
-        if decision.get("use_tool"):
-            tool_name = decision.get("tool_name")
-            arguments = decision.get("arguments", {})
-
-            if tool_name == "search_product":
-                keyword = arguments.get("keyword", question)
-                tool_result = search_product(keyword, use_api=False)
-
-                prompt = self._build_tool_prompt(question_with_memory, tool_result)
-                answer = chat_with_llm(prompt)
-
-                self.memory.add_user_message(question)
-                self.memory.add_assistant_message(answer)
-
-                return {
-                    "answer": answer,
-                    "used_tool": True,
-                    "tool_name": "search_product",
-                }
-
-        answer = chat_with_llm(question_with_memory)
-
-        self.memory.add_user_message(question)
-        self.memory.add_assistant_message(answer)
-
-        return {
-            "answer": answer,
-            "used_tool": False,
-            "tool_name": None,
-        }
-
-    # _try_use_tool() 负责获取外部真实数据
-    def _try_use_tool(self, question: str) -> str | None:
-        product_keywords = ["商品", "手机", "电脑", "推荐", "价格", "二手"]
-
-        if any(keyword in question for keyword in product_keywords):
-            keyword = self._extract_product_keyword(question)
-            return search_product(keyword)
-
-        return None
-
-    # _extract_product_keyword()简单提取问题中的关键字
-    def _extract_product_keyword(self, question: str) -> str:
-        if "手机" in question:
-            return "手机"
-        if "电脑" in question:
-            return "电脑"
-        if "苹果" in question or "iPhone" in question:
-            return "iPhone"
-        if "华为" in question:
-            return "华为"
-
-        return question
-
-    # _build_tool_prompt() 负责将工具结果注入上下文
-    def _build_tool_prompt(self, question: str, tool_result: str) -> str:
-        return f"""
-    用户问题：
-    {question}
-    
-    以下是工具查询到的商品信息：
-    {tool_result}
-    
-    请你基于这些商品信息回答用户问题。
-    如果商品信息不足，请明确说明，不要编造不存在的商品。
-    """
-
-    # _decide_tool()负责让Agent寻求LLM关于工具的调用的想法与具体实施方案
-    def _decide_tool(self, question: str) -> dict:
-        tool_prompt = f"""
-    你是 Skybot 的工具决策模块。
-
-    你需要判断用户问题是否需要调用工具。
-
-    当前可用工具：
-    1. search_product
-       作用：搜索二手商品模拟数据
-       参数：
-       - keyword: 商品关键词，例如 手机、电脑、iPhone、华为
-
-    用户问题：
-    {question}
-
-    请严格返回 JSON，不要输出任何解释文字。
-
-    如果需要调用工具，返回：
-    {{
-      "use_tool": true,
-      "tool_name": "search_product",
-      "arguments": {{
-        "keyword": "关键词"
-      }}
-    }}
-
-    如果不需要调用工具，返回：
-    {{
-      "use_tool": false,
-      "tool_name": null,
-      "arguments": {{}}
-    }}
-    """
-
-        result = chat_with_llm(tool_prompt)
+        设计要点：
+          1. 只有完整跑完一轮才写记忆（user + assistant 各一次），
+             失败的残片绝不进历史 —— 否则下次对话会带着半句"我算一下…"继续。
+          2. 工具调用的名字/ID/参数是分片到达的，按 index 拼接，收齐后才执行。
+          3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
+        """
+        messages = self._build_messages(question, user_context)
+        tools = self._load_tools()
+        trace: list[dict] = []
+        answer = ""
+        call_count = 0
 
         try:
-            return json.loads(result)
-        except json.JSONDecodeError:
-            return {
-                "use_tool": False,
-                "tool_name": None,
-                "arguments": {},
+            for _ in range(MAX_TOOL_ITERATIONS):
+                content_text, pending_calls = yield from self._consume_stream_once(
+                    messages, tools, profile
+                )
+                if not pending_calls:
+                    answer = content_text
+                    break
+
+                # 模型这一轮要调工具：先把"调用意图"写回历史（OpenAI 要求 assistant 的 tool_calls 在 tool 消息之前）
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": content_text or None,
+                        "tool_calls": [
+                            {
+                                "id": slot["id"],
+                                "type": "function",
+                                "function": {"name": slot["name"], "arguments": slot["arguments"]},
+                            }
+                            for _, slot in sorted(pending_calls.items())
+                        ],
+                    }
+                )
+
+                for _, slot in sorted(pending_calls.items()):
+                    call_count += 1
+                    yield from self._run_stream_tool_call(slot, messages, trace)
+
+            if not answer:
+                # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
+                answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
+                yield {"type": "delta", "text": answer}
+
+            # 成功才写记忆：一整轮问答各一条，避免失败残片污染历史
+            self.memory.add_user(question)
+            self.memory.add_assistant(answer)
+            yield {"type": "done", "answer": answer, "trace": trace}
+
+        except GeneratorExit:
+            # 客户端断开（关页面/取消请求）：直接收尾，不写记忆
+            logger.info("[流式] 客户端断开，已停止本轮生成")
+            raise
+        except Exception as e:  # noqa: BLE001 - 流内失败只影响这一轮
+            logger.warning(f"[流式] 生成失败：{type(e).__name__}: {e}")
+            yield {
+                "type": "error",
+                "message": f"生成中断：{type(e).__name__}: {e}。已显示的内容保留，可以直接重试。",
             }
-    # 短期记忆初始化
-    def __init__(self):
-        self.memory = SimpleMemory(max_rounds=5) # 保留最大5轮对话
 
-    # 建造记忆提示词来将对话历史和用户提问作为历史上下文
-    def _build_memory_prompt(self, question: str, memory_context: str) -> str:
-        if not memory_context:
-            return question
+    def _consume_stream_once(self, messages: list[dict], tools: list, profile=None):
+        """消费一次模型流（生成器）：边解析边 yield delta 事件，返回(本轮文字, 合并后的工具调用)。
 
-        return f"""
-        以下是最近的对话历史：
-        {memory_context}
-    
-        用户当前问题：
-        {question}
-    
-        请结合对话历史回答当前问题。
+        用 `yield from` 调用它，既能实时把 delta 抛给上层，又能拿到 return 的汇总值。
+        工具调用分片的合并规则：按 index 分组，id 只取第一次出现的，name/arguments 累加。
         """
-    # 新增商品详情 Prompt 方法
-    def _build_product_detail_prompt(self, question: str, product_detail: str) -> str:
-        return f"""
-        用户问题：
-        {question}
-    
-        以下是从 UnSky Market 查询到的真实商品详情：
-        {product_detail}
-    
-        请你基于以上真实商品信息回答用户问题。
-        可以从价格、成色、描述、收藏数、浏览量等角度进行分析。
-        如果信息不足，请明确说明，不要编造不存在的信息。
+        content_parts: list[str] = []
+        calls: dict[int, dict] = {}
+        stream = chat_with_tools_stream(messages, tools, profile=profile)
+        try:
+            for chunk in stream:
+                if not getattr(chunk, "choices", None):
+                    continue
+                choice = chunk.choices[0]
+                delta = getattr(choice, "delta", None)
+                if delta is None:
+                    continue
+
+                # 1) 文字增量：来了就发，不等整句
+                if getattr(delta, "content", None):
+                    content_parts.append(delta.content)
+                    yield {"type": "delta", "text": delta.content}
+
+                # 2) 工具调用分片：名字和参数都可能被切开，按 index 拼回去
+                for piece in getattr(delta, "tool_calls", None) or []:
+                    slot = calls.setdefault(piece.index, {"id": "", "name": "", "arguments": ""})
+                    if getattr(piece, "id", None):
+                        slot["id"] = piece.id
+                    function = getattr(piece, "function", None)
+                    if function is not None:
+                        if getattr(function, "name", None):
+                            slot["name"] += function.name
+                        if getattr(function, "arguments", None):
+                            slot["arguments"] += function.arguments
+        finally:
+            # 正常结束、异常、客户端断连都会走到这里：关闭上游流，释放连接
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return "".join(content_parts), calls
+
+    def _run_stream_tool_call(self, slot: dict, messages: list[dict], trace: list[dict]):
+        """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
+
+        校验、分发、异常兜底全部复用 _execute_tool，和 /chat 的行为保持一致。
         """
+        tool_name = slot["name"]
+        try:
+            tool_args = json.loads(slot["arguments"] or "{}")
+        except json.JSONDecodeError:
+            item = {"type": "error", "name": tool_name, "message": f"工具 {tool_name} 的参数不是合法 JSON"}
+            trace.append(item)
+            yield {"type": "trace", "item": item}
+            # 必须回一条 tool 消息，否则下一轮请求会因为"tool_calls 没有对应结果"被上游拒绝
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": slot["id"],
+                    "content": (
+                        f"工具参数解析失败（arguments 不是合法 JSON）：{slot['arguments']!r}。请修正参数后重试。"
+                    ),
+                }
+            )
+            return
 
-    # 增强skybot对相应商品的分析能力
-    def _build_product_analysis_prompt(self, question: str, product_detail: str) -> str:
-        safety_rules = self._build_safety_rules()
+        item = {"type": "tool_call", "name": tool_name, "args": tool_args}
+        trace.append(item)
+        yield {"type": "trace", "item": item}
 
-        return f"""
-        你是 Skybot，二手交易平台 UnSky Market 的智能商品分析助手。
-    
-        {safety_rules}
-        
-        用户的问题：
-        {question}
-    
-        以下是商品详情数据：
-        {product_detail}
-    
-        请你基于商品真实数据进行分析，不要编造不存在的信息。
-    
-        请按照以下结构回答：
-        1. 商品基本情况
-        2. 价格是否合理
-        3. 成色和描述风险
-        4. 适合什么人购买
-        5. 最终购买建议
-    
-        要求：
-        - 语气自然，像平台里的 AI 助手
-        - 如果数据不足，要明确说明
-        - 不要承诺交易安全
-        - 不要替卖家做保证
-        - 请不要使用 Markdown 语法，不要使用 ###、**、表格，只用普通中文分段回答。
-        
-        回答控制在 150 字以内。
-        只输出：
-        1. 简短结论
-        2. 主要理由
-        3. 风险提醒
-        不要展开长篇分析。
-        """
+        outcome = self._execute_tool(tool_name, tool_args)
+        if outcome.ok:
+            item = {"type": "tool_result", "name": tool_name, "content": outcome.content}
+        else:
+            item = {"type": "error", "name": tool_name, "message": outcome.content}
+        trace.append(item)
+        yield {"type": "trace", "item": item}
 
-    # 新增商品查询提示词，返回满足用户描述的相关搜索商品(and 用户上下文)
-    def _build_product_search_prompt(
-            self,
-            question: str,
-            product_list: str,
-            user_context: dict | None = None
-    ) -> str:
-        safety_rules = self._build_safety_rules()
-        user_context_text = self._build_user_context_text(user_context)
-
-        return f"""
-        你是 Skybot，二手交易平台 UnSky Market 的智能商品推荐助手。
-        
-        {safety_rules}
-    
-        当前用户信息：
-        {user_context_text}
-    
-        用户的问题：
-        {question}
-    
-        以下是从平台商品列表接口查询到的商品数据：
-        {product_list}
-    
-        请你基于真实商品数据和当前用户信息进行推荐，不要编造不存在的商品。
-    
-        请按照以下结构回答：
-        1. 搜索结果概况
-        2. 推荐商品
-        3. 推荐理由
-        4. 购买提醒
-    
-        要求：
-        - 如果商品数量较少，要明确说明
-        - 不要承诺交易安全
-        - 不要编造价格、成色、卖家信息
-        - 如果用户信息不足，只基于商品信息推荐
-        """
-
-    # 让LLM对用户的提问进行简单的解析，提出关键词
-    def _extract_keyword(self, question: str) -> str:
-        if "手机" in question:
-            return "手机"
-        if "电脑" in question:
-            return "电脑"
-        if "耳机" in question:
-            return "耳机"
-        if "平板" in question:
-            return "平板"
-        return ""
-
-    # 创建用户上下文格式化方法
-    def _build_user_context_text(self, user_context: dict | None) -> str:
-        if not user_context:
-            return "暂无用户上下文信息。"
-
-        nickname = user_context.get("nickname") or "未设置"
-        school = user_context.get("school") or "未设置"
-        auth_status = user_context.get("authStatus")
-        credit_score = user_context.get("creditScore")
-
-        return (
-            f"用户昵称：{nickname}\n"
-            f"学校：{school}\n"
-            f"认证状态：{auth_status}\n"
-            f"信用分：{credit_score}"
+        messages.append(
+            {"role": "tool", "tool_call_id": slot["id"], "content": outcome.content}
         )
 
-    # 设定安全边界和业务规则来约束skybot的行为
-    def _build_safety_rules(self) -> str:
-        return """
-        安全与业务规则：
-        1. 只能基于平台接口返回的真实数据进行回答，不要编造商品、价格、卖家、交易结果。
-        2. 不能承诺商品绝对真实、交易绝对安全、卖家绝对可信。
-        3. 不能替用户完成下单、支付、退款、删除商品等真实业务操作。
-        4. 遇到数据不足时，要明确说明信息不足，而不是猜测。
-        5. 涉及交易风险时，要提醒用户通过平台正规流程沟通和交易。
-        6. 回答要以建议和辅助分析为主，不能代替用户做最终决策。
-        """
+    def chat(self, question: str, user_context: dict | None = None, profile=None) -> tuple[str, list[dict]]:
+        # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
+        messages = self._build_messages(question, user_context)
+
+        # 4. 工具循环：最多循环 N 轮，防止 LLM 无限调工具卡死
+        #    首次调用时懒加载工具定义（P0-3，不再在 __init__ 同步拉 MCP）
+        tools = self._load_tools()
+        answer = ""  # 兜底；正常会在循环内被赋值
+        call_count = 0  # 累计工具调用次数，用于 P1-6 兜底文案
+        trace: list[dict] = []  # 本轮轨迹，只在当轮有效
+        for _ in range(MAX_TOOL_ITERATIONS):
+            # 4a. 带全部工具定义发给 LLM（profile 决定这次用哪个模型/服务；
+            #     同一轮里的所有工具回合都用同一个 profile，避免中途"换模型跑一半"）
+            message = chat_with_tools(messages, tools, profile=profile)
+
+            # 4b. 如果 LLM 没有想调工具，说明给出了最终回答，结束循环
+            if not message.tool_calls:
+                answer = message.content
+                break
+
+            # 4c. 把 LLM 这次的"调用意图"写回 messages（这是对话记录的一部分）
+            messages.append(message)
+
+            # 4d. 逐个执行 LLM 要调的工具（可能有多个）
+            for tool_call in message.tool_calls:
+                tool_name = tool_call.function.name
+                call_count += 1
+
+                # P1-5：LLM 给的 arguments 是 JSON 字符串，可能非法（截断/幻觉），
+                #       必须 fail-soft：解析失败时给 LLM 回一条 tool 消息让它自纠，而不是抛异常中断整轮
+                try:
+                    tool_args = json.loads(tool_call.function.arguments)
+                except json.JSONDecodeError:
+                    # 记一个 error 轨迹，客户端能看到哪里出问题
+                    trace.append(
+                        {"type": "error", "message": f"工具 {tool_name} 的参数不是合法 JSON"}
+                    )
+                    error_note = (
+                        f"工具参数解析失败（不是我方问题，是 arguments 不是合法 JSON）："
+                        f"{tool_call.function.arguments!r}。请修正参数后重试。"
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": error_note,
+                        }
+                    )
+                    continue
+
+                # 4e. 调用前记录一条 tool_call 轨迹（参数一并记下）
+                trace.append(
+                    {"type": "tool_call", "name": tool_name, "args": tool_args}
+                )
+
+                # 按来源分发执行：内部工具 or 外部 MCP
+                # 返回的是 ToolOutcome(ok, content)：校验失败、工具抛异常都在里面，
+                # 不会抛到这里，所以 /chat 不会因为一次坏的工具调用而 500。
+                outcome = self._execute_tool(tool_name, tool_args)
+
+                # 4f. 记录轨迹：成功记 tool_result，失败记 error（客户端一眼能分辨）
+                if outcome.ok:
+                    trace.append(
+                        {"type": "tool_result", "name": tool_name, "content": outcome.content}
+                    )
+                else:
+                    trace.append(
+                        {"type": "error", "name": tool_name, "message": outcome.content}
+                    )
+
+                # 4g. 把工具结果（成功内容或给模型看的错误说明）作为 role=tool 消息回喂，
+                #     模型因此能"看到自己的参数错在哪"，自行修正重试或换方式回答。
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": outcome.content,
+                    }
+                )
+
+        # P1-6：若循环用尽仍无最终回答（LLM 一直在调工具没给答案），返回明确兜底文案，
+        #       而不是空的 answer=""。
+        if not answer:
+            answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
+
+        # 5. 把本轮对话记下来，供下一轮使用。
+        #    只记 user / assistant（长期记忆不掺工具结果，工具结果由 trace 承载）
+        self.memory.add_user(question)
+        self.memory.add_assistant(answer)
+
+        return answer, trace

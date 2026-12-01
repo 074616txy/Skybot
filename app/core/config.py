@@ -1,12 +1,27 @@
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 
-# 完成配置读取，这里现以运行一个最小agent为目的
-# 加载env的全局文件，有这个可以在全局调用LLM
+# 加载 .env 中的环境变量，方便全局调用和更换大模型
 load_dotenv()
 
 LLM_API_KEY = os.getenv("LLM_API_KEY")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL")
 LLM_MODEL = os.getenv("LLM_MODEL_ID")
 
-MARKET_API_BASE_URL = os.getenv("MARKET_API_BASE_URL", "http://127.0.0.1:8081")
+# 可选模型配置（JSON 数组），每项：
+#   {"id": "deepseek-chat", "label": "DeepSeek Chat", "model": "deepseek-chat",
+#    "base_url": "https://api.deepseek.com/v1", "api_key": "..."}
+# 不填就只有默认档；base_url / api_key 省略时继承上面的 LLM_*。
+# 注意：密钥只留在服务端，GET /models 不会返回它。
+LLM_MODELS = os.getenv("LLM_MODELS")
+
+# AIHOT 情报站的 MCP 端点（匿名可读，无需 API Key）
+AIHOT_MCP_URL = os.getenv("AIHOT_MCP_URL", "https://aihot.news/api/mcp")
+
+# 本地知识库根目录：放主人的 Markdown / TXT 资料，检索只读。
+# 默认是项目下的 data/knowledge/（已被 .gitignore 忽略，用户资料不进库）；
+# 想换目录就设环境变量 KNOWLEDGE_DIR。
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+KNOWLEDGE_DIR = os.getenv("KNOWLEDGE_DIR") or str(_PROJECT_ROOT / "data" / "knowledge")

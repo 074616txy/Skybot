@@ -1,0 +1,90 @@
+# app/core/session_manager.py
+# =====================================================
+# 会话注册表：按 session_id 隔离对话记忆。
+#
+# 为什么需要它？
+#   之前 app/main.py 用全局单例 `skybot = Skybot()`，所有用户/请求共用一个 Skybot，
+#   从而共用一个 SessionMemory —— A 问的问题 B 能看到，数据"串台"。
+#
+# 解决思路：每个 session_id 拥有属于自己的 Skybot 实例（含独立 SessionMemory），
+#   不同 session_id 之间完全隔离。谁来过就记谁的，按 ID 各自取回。
+#
+# 何时清理会话？
+#   会话是带记忆的，不能无限增长（否则内存泄漏）。这里用一个"有序字典 + 数量上限"：
+#   超过 max_sessions 时，淘汰最久没用的会话（LRU，Least Recently Used）。
+#
+# 与磁盘的关系（记忆持久化后新增）：
+#   · 内存里的 Skybot 被 LRU 淘汰，只是"忘了这个人"，磁盘文件不动；
+#     下次同一 session_id 再来，会从磁盘恢复历史，对话可以接着聊。
+#   · 也就是说：内存是缓存，磁盘才是记忆的家。缓存可以丢，家不能丢。
+# =====================================================
+
+import logging
+from collections import OrderedDict
+
+from app.agents.skybot import Skybot
+from app.memory.session_memory import SessionMemory
+from app.memory.session_store import SessionStore
+
+logger = logging.getLogger(__name__)
+
+
+class SessionManager:
+    def __init__(self, max_sessions: int = 100, store: SessionStore | None = None, max_rounds: int = 5):
+        # OrderedDict：既能当字典用，又能记住"插入顺序"，LRU 淘汰靠它
+        self.max_sessions = max_sessions
+        # 每个会话保留几轮记忆（内存裁剪和磁盘恢复共用同一个值）
+        self.max_rounds = max_rounds
+        # 存储层可注入：线上用默认 data/sessions，测试时传临时目录
+        self.store = store if store is not None else SessionStore()
+        # key=session_id, value=Skybot 实例
+        self._sessions: "OrderedDict[str, Skybot]" = OrderedDict()
+
+    def get_session(self, session_id: str) -> Skybot:
+        """取某个会话的 Skybot；若不存在则惰性创建，并做 LRU 淘汰。"""
+        # 已存在：从队尾"挪到队尾"表示"最近用过"（LRU 关键操作）
+        if session_id in self._sessions:
+            skybot = self._sessions.pop(session_id)   # 先取出
+            self._sessions[session_id] = skybot       # 再插回 = 变成最新
+            return skybot
+
+        # 不存在：从磁盘恢复历史（没有文件就是新会话），再造一个独立 Skybot
+        skybot = Skybot(memory=self._build_memory(session_id))
+        self._sessions[session_id] = skybot
+
+        # 超过上限：淘汰最久没用过的（队首）
+        if len(self._sessions) > self.max_sessions:
+            evicted_id, _ = self._sessions.popitem(last=False)   # popitem(last=False) 弹队首
+            # 只淘汰内存实例，磁盘文件保留：下次再来还能恢复（见文件头说明）
+            logger.info(f"[会话] LRU 淘汰内存会话 {evicted_id}（磁盘历史保留）")
+
+        return skybot
+
+    def _build_memory(self, session_id: str) -> SessionMemory:
+        """从磁盘恢复一段历史，并挂上"变了就落盘"的回调。"""
+        history = self.store.load(session_id)
+        if history:
+            logger.info(f"[记忆持久化] 会话 {session_id} 已从磁盘恢复 {len(history)} 条消息")
+
+        # 用默认参数把 session_id 绑进闭包，避免循环里变量被后面改写
+        def save(messages: list[dict], sid: str = session_id) -> None:
+            self.store.save(sid, messages)
+
+        return SessionMemory(
+            max_rounds=self.max_rounds,
+            initial_messages=history,
+            on_change=save,
+        )
+
+    # 可选：测试 / 运维时主动清理某个会话的内存实例（磁盘历史保留）
+    def remove_session(self, session_id: str):
+        self._sessions.pop(session_id, None)
+
+    # 可选：彻底删除某个会话——内存实例和磁盘文件一起清掉
+    def delete_session(self, session_id: str) -> bool:
+        self.remove_session(session_id)
+        return self.store.delete(session_id)
+
+    # 可选：当前会话数量
+    def __len__(self) -> int:
+        return len(self._sessions)

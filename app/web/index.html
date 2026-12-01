@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skybot · 对话</title>
+  <!-- 全部使用绝对路径 /ui/static/...：不管用户访问的是 /ui 还是 /ui/，引用的都是同一份资源 -->
+  <link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Skybot</div>
+    <div class="topbar-right">
+      <label class="model-picker">
+        <span>模型</span>
+        <select id="model" title="本轮使用的模型"></select>
+      </label>
+      <div class="session">
+        <span class="session-label">会话</span>
+        <code id="session-id">…</code>
+        <button id="new-session" type="button" title="换一个新会话（旧会话记录仍留在服务端）">新会话</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="messages" class="messages" aria-live="polite">
+    <p class="hint">问点什么吧。工具调用轨迹和资料来源会显示在回答下方。</p>
+  </main>
+
+  <form id="composer" class="composer">
+    <textarea id="question" rows="2" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea>
+    <button id="send" type="submit">发送</button>
+  </form>
+
+  <script src="/ui/static/app.js"></script>
+</body>
+</html>

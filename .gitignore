@@ -5,3 +5,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 docs/.obsidian/
+# 运行时数据目录：data/sessions/ 是真实对话落盘，data/knowledge/ 是主人私有资料，绝不入库
+data/
+# Orca 本机 ACL 修复备份与脚本：只在本机排查用，不进仓库
+.acl-fix/
+# 内部工作文件：Agent 协作对齐说明，不对外公开
+AGENT-ALIGNMENT.md
