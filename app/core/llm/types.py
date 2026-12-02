@@ -1,70 +1,84 @@
-"""LLM 抽象层共用类型。
+"""LLM 抽象层共用类型（按设计稿 app/core/llm/types.py）。
 
-1A 只放"所有 Provider 都要用到"的最小结构：厂商、能力、超时，
-以及后续非流式 / 流式调用共用的工具调用与结果形状。
-具体怎么连上游由 providers/ 里的适配器负责，这里不碰 SDK。
+目标：Agent 不再接触 OpenAI SDK 的 ChatCompletionMessage / ChoiceDelta，
+非流式与流式统一消费这里定义的标准结构，历史消息统一为纯 dict。
+1A 只定义结构；Provider 在 1B（非流式）、1C（流式）产出这些类型。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from typing import Any, Literal
 
-
-class Provider(str, Enum):
-    """上游协议 / 厂商。
-
-    继承 str：配置文件里可以直接写 "openai" / "deepseek"，
-    比较和序列化都不用额外转换。
-    """
-
-    OPENAI = "openai"
-    DEEPSEEK = "deepseek"
-    # 兼容 OpenAI 协议的中转 / 自建服务：协议一样，但没有可识别的厂商主机名
-    OPENAI_COMPAT = "openai_compat"
+# 三种上游协议类型：openai / deepseek / 兼容 OpenAI 协议的中转或自建服务
+ProviderKind = Literal["openai", "deepseek", "openai_compat"]
 
 
 @dataclass(frozen=True)
-class ModelCapabilities:
-    """这个档案支持哪些能力。
-
-    目前只描述"请求要不要带工具、能不能流式、有没有推理内容"，
-    1F 用它决定给不支持的档案省略 tools 参数。
-    """
-
-    supports_tools: bool = True
-    supports_streaming: bool = True
-    supports_reasoning: bool = False
-
-
-@dataclass(frozen=True)
-class TimeoutConfig:
-    """连接与读取空闲超时（秒）。
-
-    读取超时按"多久没收到新数据"定义，不是整轮请求的总耗时；
-    1D 才会真正接到客户端上，这里先作为档案配置存在。
-    """
-
-    connect_timeout: float = 10.0
-    read_timeout: float = 60.0
-
-
-@dataclass(frozen=True)
-class ToolCall:
+class ToolCallData:
     """模型请求的一次工具调用。
 
-    arguments 保留上游给的原文（JSON 字符串），不在这一层解析：
-    1B 要求适配器保留每轮工具参数原文，解析和纠错仍由 Agent 负责。
+    raw_arguments 保留上游给的原始 JSON 字符串：
+    参数是否合法由 skybot 做软失败校验并回喂模型自纠，
+    Provider 不在这里 json.loads，避免把协议层的坏参数变成异常。
     """
 
     id: str
     name: str
-    arguments: str
+    raw_arguments: str
 
 
-@dataclass
-class ChatResult:
-    """一次非流式调用的标准结果（1B 起由 Provider 产出）。"""
+@dataclass(frozen=True)
+class LLMRequest:
+    """一次模型调用的标准入参。"""
 
-    content: str | None = None
-    tool_calls: list[ToolCall] = field(default_factory=list)
+    messages: list[dict[str, Any]]  # 强制纯 dict 列表，杜绝 SDK 对象混入历史
+    tools: list[dict[str, Any]] | None = None
+    temperature: float | None = None
+    max_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class LLMResponse:
+    """一次非流式调用的标准结果。"""
+
+    content: str
+    tool_calls: list[ToolCallData] = field(default_factory=list)
+    reasoning_content: str | None = None
+    finish_reason: str = "stop"
+
+
+# ---------- 流式标准事件（与 SSE 协议解耦） ----------
+
+
+@dataclass(frozen=True)
+class TextDeltaEvent:
+    type: Literal["text_delta"] = "text_delta"
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class ReasoningDeltaEvent:
+    """预留给推理模型；当前可忽略，后续可映射为 trace。"""
+
+    type: Literal["reasoning_delta"] = "reasoning_delta"
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class ToolCallsReadyEvent:
+    """分片在 Provider 内按 index 组装完毕后一次性吐出。"""
+
+    type: Literal["tool_calls_ready"] = "tool_calls_ready"
+    tool_calls: list[ToolCallData] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class StreamDoneEvent:
+    type: Literal["done"] = "done"
+    finish_reason: str = "stop"
+
+
+LLMStreamEvent = (
+    TextDeltaEvent | ReasoningDeltaEvent | ToolCallsReadyEvent | StreamDoneEvent
+)

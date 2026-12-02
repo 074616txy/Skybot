@@ -14,16 +14,11 @@
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.core import config
-from app.core.llm.registry import (
-    default_capabilities,
-    default_timeouts,
-    detect_provider,
-    parse_provider,
-)
-from app.core.llm.types import ModelCapabilities, Provider, TimeoutConfig
+from app.core.llm.registry import infer_provider, normalize_provider
+from app.core.llm.types import ProviderKind
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +31,22 @@ class UnknownModelError(ValueError):
 
 
 @dataclass(frozen=True)
+class ModelCapabilities:
+    """模型能力元数据（内部使用，P1 界面稿确认后再决定是否对外暴露）。
+
+    tool_calling 供 1F 决定是否给请求带 tools；reasoning 预留给推理模型。
+    """
+
+    streaming: bool = True
+    tool_calling: bool = True
+    reasoning: bool = False
+
+
+@dataclass(frozen=True)
 class ModelProfile:
     """一套"怎么调这个模型"的完整配置（含密钥，只在服务端流转）。
 
-    前五个字段是旧版就有的，新增的三个字段全部带默认值：
+    前五个字段是旧版就有的；新增字段全部带安全默认值，
     老配置、老测试用五个参数构造 ModelProfile 仍然可用。
     """
 
@@ -48,28 +55,22 @@ class ModelProfile:
     model: str
     base_url: str
     api_key: str
-    # 留空表示按 base_url 的 hostname 自动识别（openai / deepseek / 兼容中转）
-    provider: Provider | None = None
-    capabilities: ModelCapabilities | None = None
-    timeouts: TimeoutConfig | None = None
+    # 留空表示按 base_url 解析出的主机名自动推断；构造后一定是三选一
+    provider: ProviderKind | None = None
+    capabilities: ModelCapabilities = field(default_factory=ModelCapabilities)
+    # 全局默认来自 config，可按档案覆盖；流式下 read 同时约束首包与分片空闲
+    connect_timeout: float = config.LLM_CONNECT_TIMEOUT
+    read_timeout: float = config.LLM_READ_TIMEOUT
 
     def __post_init__(self) -> None:
-        """补齐派生字段：没显式配置就按厂商默认值填。
+        """补齐派生字段：没写 provider 就按地址推断。
 
         frozen dataclass 不能直接赋值，只能用 object.__setattr__ 绕过只读限制。
         """
-        provider = self.provider
-        if provider is not None and not isinstance(provider, Provider):
-            # 兼容直接传字符串的旧写法；认不出来就退回地址识别
-            provider = parse_provider(provider)
-        if provider is None:
-            provider = detect_provider(self.base_url)
+        provider = normalize_provider(self.provider) or infer_provider(self.base_url)
         object.__setattr__(self, "provider", provider)
-
-        if self.capabilities is None:
-            object.__setattr__(self, "capabilities", default_capabilities(provider))
-        if self.timeouts is None:
-            object.__setattr__(self, "timeouts", default_timeouts(provider))
+        if self.capabilities is None:  # 调用方显式传 None 时也给回默认能力
+            object.__setattr__(self, "capabilities", ModelCapabilities())
 
 
 def _default_profile() -> ModelProfile:
@@ -110,14 +111,14 @@ def _parse_profiles(raw: str | None) -> list[ModelProfile]:
         base_url = str(item.get("base_url") or config.LLM_BASE_URL or "").strip()
         api_key = str(item.get("api_key") or config.LLM_API_KEY or "").strip()
 
-        # provider 也允许省略：省略就按（可能继承来的）base_url 自动识别。
-        # 写了但拼错时不丢弃整条配置，只降级为自动识别，并留一条 warning。
+        # provider 也允许省略：省略就按（可能继承来的）base_url 自动推断。
+        # 写了但拼错时不丢弃整条配置，只降级为自动推断，并留一条 warning。
         raw_provider = item.get("provider")
-        provider = parse_provider(raw_provider)
+        provider = normalize_provider(raw_provider)
         if raw_provider not in (None, "") and provider is None:
             logger.warning(
                 f"[模型配置] 未知的 provider：{raw_provider!r}，"
-                f"已改为按服务地址自动识别：{model_id!r}"
+                f"已改为按服务地址自动推断：{model_id!r}"
             )
 
         if not model_id or model_id == DEFAULT_MODEL_ID:

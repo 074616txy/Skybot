@@ -1,124 +1,88 @@
-"""Provider 注册表与自动识别。
+"""Provider 工厂与实例缓存（按设计稿 app/core/llm/registry.py）。
 
 两件事：
-  1. 配置层：按 base_url 的 hostname 识别厂商，并给出该厂商的默认能力 / 超时；
-  2. 运行层：登记各厂商的适配器工厂（1B 起由 providers/ 注册）。
+  · 自动识别厂商：配置里没写 provider 时，按 base_url 解析出的主机名推断；
+  · 按 (provider, base_url, api_key, timeouts) 复用 Provider 实例，
+    同一个服务的多个模型共用一条客户端 / 连接池。
 
-为什么按 hostname 而不是整段字符串匹配？
-  base_url 里可能有路径、端口、查询串，直接字符串包含会误判；
-  urlparse 后再比主机名（含子域名）才稳。
+1A 只建立工厂与缓存；真正的调用在 Provider 里由 1B、1C 接入。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlparse
 
-from app.core.llm.types import ModelCapabilities, Provider, TimeoutConfig
+from app.core.llm.base import BaseLLMProvider
+from app.core.llm.providers import DeepSeekProvider, OpenAICompatibleProvider, OpenAIProvider
+from app.core.llm.types import ProviderKind
 
-
-@dataclass(frozen=True)
-class ProviderDefaults:
-    """某个厂商的默认能力与超时。"""
-
-    capabilities: ModelCapabilities
-    timeouts: TimeoutConfig
-
-
-# 默认值按"保守可用"来定：三家都支持工具和流式；
-# 只有 DeepSeek 有 reasoning_content，读取空闲也给得更宽。
-_PROVIDER_DEFAULTS: dict[Provider, ProviderDefaults] = {
-    Provider.OPENAI: ProviderDefaults(
-        capabilities=ModelCapabilities(
-            supports_tools=True, supports_streaming=True, supports_reasoning=False
-        ),
-        timeouts=TimeoutConfig(connect_timeout=10.0, read_timeout=60.0),
-    ),
-    Provider.DEEPSEEK: ProviderDefaults(
-        capabilities=ModelCapabilities(
-            supports_tools=True, supports_streaming=True, supports_reasoning=True
-        ),
-        timeouts=TimeoutConfig(connect_timeout=10.0, read_timeout=120.0),
-    ),
-    Provider.OPENAI_COMPAT: ProviderDefaults(
-        capabilities=ModelCapabilities(
-            supports_tools=True, supports_streaming=True, supports_reasoning=False
-        ),
-        timeouts=TimeoutConfig(connect_timeout=10.0, read_timeout=60.0),
-    ),
+# provider 字符串 -> 适配器类。认不出来一律退回共享基类。
+_PROVIDER_CLASSES: dict[str, type[BaseLLMProvider]] = {
+    "openai": OpenAIProvider,
+    "deepseek": DeepSeekProvider,
+    "openai_compat": OpenAICompatibleProvider,
 }
 
-
-def default_capabilities(provider: Provider) -> ModelCapabilities:
-    return _PROVIDER_DEFAULTS[provider].capabilities
-
-
-def default_timeouts(provider: Provider) -> TimeoutConfig:
-    return _PROVIDER_DEFAULTS[provider].timeouts
-
+PROVIDER_KINDS: tuple[ProviderKind, ...] = ("openai", "deepseek", "openai_compat")
 
 # 主机名后缀 -> 厂商；顺序即优先级
-_HOST_SUFFIXES: tuple[tuple[str, Provider], ...] = (
-    ("openai.com", Provider.OPENAI),
-    ("deepseek.com", Provider.DEEPSEEK),
+_HOST_SUFFIXES: tuple[tuple[str, ProviderKind], ...] = (
+    ("openai.com", "openai"),
+    ("deepseek.com", "deepseek"),
 )
 
-# 配置里可写的别名（大小写、下划线/连字符都归一化）
-_PROVIDER_ALIASES: dict[str, Provider] = {
-    "openai": Provider.OPENAI,
-    "deepseek": Provider.DEEPSEEK,
-    "openai_compat": Provider.OPENAI_COMPAT,
-    "openai_compatible": Provider.OPENAI_COMPAT,
-    "compatible": Provider.OPENAI_COMPAT,
-    "relay": Provider.OPENAI_COMPAT,
-}
 
+def infer_provider(base_url: str | None) -> ProviderKind:
+    """按解析出的主机名识别厂商；认不出来都归兼容中转。
 
-def detect_provider(base_url: str | None) -> Provider:
-    """按解析出的主机名识别厂商；认不出来都归兼容中转。"""
+    设计稿写的是 base_url 包含厂商域名，这里按 tasks.md 的验收口径
+    细化成 hostname 后缀匹配，避免路径 / 查询串里出现域名时误判。
+    """
     host = (urlparse(str(base_url or "").strip()).hostname or "").lower().rstrip(".")
     for suffix, provider in _HOST_SUFFIXES:
         if host == suffix or host.endswith("." + suffix):
             return provider
-    return Provider.OPENAI_COMPAT
+    return "openai_compat"
 
 
-def parse_provider(value: Any) -> Provider | None:
-    """把配置里的 provider 字符串转成枚举；非法值返回 None 交给调用方降级。"""
+def normalize_provider(value: Any) -> ProviderKind | None:
+    """把配置里的 provider 字符串归一化；非法值返回 None 交给调用方降级。"""
     if value is None:
         return None
     key = str(value).strip().lower().replace("-", "_")
-    if not key:
-        return None
-    return _PROVIDER_ALIASES.get(key)
+    if key in PROVIDER_KINDS:
+        return key  # type: ignore[return-value]
+    return None
 
 
-# ---------- 适配器工厂（1B 起使用） ----------
+# ---------- Provider 实例缓存 ----------
 
-ProviderFactory = Callable[[Any], Any]
-
-_FACTORIES: dict[Provider, ProviderFactory] = {}
+_instances: dict[tuple, BaseLLMProvider] = {}
 
 
-def register_provider(provider: Provider, factory: ProviderFactory) -> None:
-    """登记某个厂商的适配器工厂。"""
-    _FACTORIES[provider] = factory
+def provider_cache_key(profile: Any) -> tuple:
+    """连接池 / 客户端复用键：同 Provider、地址、凭据、超时才算同一条连接。"""
+    return (
+        profile.provider,
+        profile.base_url,
+        profile.api_key,
+        profile.connect_timeout,
+        profile.read_timeout,
+    )
 
 
-def provider_factory(provider: Provider) -> ProviderFactory | None:
-    return _FACTORIES.get(provider)
+def get_provider(profile: Any) -> BaseLLMProvider:
+    """按档案取 Provider 实例（带缓存）。"""
+    key = provider_cache_key(profile)
+    provider = _instances.get(key)
+    if provider is None:
+        provider_cls = _PROVIDER_CLASSES.get(profile.provider, OpenAICompatibleProvider)
+        provider = provider_cls(profile)
+        _instances[key] = provider
+    return provider
 
 
-def create_provider(profile: Any) -> Any:
-    """按档案的 provider 造适配器。"""
-    provider = getattr(profile, "provider", Provider.OPENAI_COMPAT)
-    factory = _FACTORIES.get(provider)
-    if factory is None:
-        raise LookupError(f"没有注册 {provider} 的 Provider 适配器")
-    return factory(profile)
-
-
-def clear_provider_registry() -> None:
-    """清空工厂登记；测试用。"""
-    _FACTORIES.clear()
+def reset_providers() -> None:
+    """清空实例缓存；测试改配置后要用它。"""
+    _instances.clear()

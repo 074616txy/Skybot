@@ -1,8 +1,10 @@
-"""Provider 适配器骨架。
+"""Provider 适配器集合。
 
-1A 只放结构；真正接入非流式（1B）和流式（1C）时在这里补实现。
+openai_compat 是共享基类；openai / deepseek 只是覆盖厂商钩子的薄子类。
 """
 
-from app.core.llm.providers.openai_compat import OpenAICompatProvider
+from app.core.llm.providers.deepseek import DeepSeekProvider
+from app.core.llm.providers.openai import OpenAIProvider
+from app.core.llm.providers.openai_compat import OpenAICompatibleProvider
 
-__all__ = ["OpenAICompatProvider"]
+__all__ = ["OpenAICompatibleProvider", "OpenAIProvider", "DeepSeekProvider"]

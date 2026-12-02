@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app.core.config as config
 import app.core.llm as llm
 import app.core.models as models
-from app.core.llm.types import Provider
+from app.core.llm.registry import get_provider, reset_providers
 from fastapi.testclient import TestClient
 
 PASSED: list[str] = []
@@ -179,17 +179,17 @@ def test_provider_config():
     try:
         # 默认档按 base_url 解析出的主机名识别
         for base_url, expected in (
-            ("https://api.openai.com/v1", Provider.OPENAI),
-            ("https://api.deepseek.com/v1", Provider.DEEPSEEK),
-            ("https://llm-relay.example.com/v1", Provider.OPENAI_COMPAT),
+            ("https://api.openai.com/v1", "openai"),
+            ("https://api.deepseek.com/v1", "deepseek"),
+            ("https://llm-relay.example.com/v1", "openai_compat"),
         ):
             config.LLM_BASE_URL = base_url
             config.LLM_MODELS = None
             models.reset_registry()
             profile = models.resolve(None)
             check(
-                f"默认档自动识别 {expected.value}",
-                profile.provider is expected,
+                f"默认档自动识别 {expected}",
+                profile.provider == expected,
                 str(profile.provider),
             )
 
@@ -199,13 +199,13 @@ def test_provider_config():
         )
         check(
             "旧五字段构造自动识别厂商",
-            legacy.provider is Provider.DEEPSEEK,
+            legacy.provider == "deepseek",
             str(legacy.provider),
         )
-        check("旧构造补上能力默认值", legacy.capabilities.supports_tools is True)
+        check("旧构造补上能力默认值", legacy.capabilities.tool_calling is True)
         check(
             "旧构造补上超时默认值",
-            legacy.timeouts.connect_timeout > 0 and legacy.timeouts.read_timeout > 0,
+            legacy.connect_timeout > 0 and legacy.read_timeout > 0,
         )
 
         # 额外档省略 base_url → 继承默认地址，provider 跟着继承后的地址走
@@ -215,7 +215,7 @@ def test_provider_config():
         inherited = models.resolve("inherit")
         check(
             "额外档继承地址后识别厂商",
-            inherited.provider is Provider.DEEPSEEK,
+            inherited.provider == "deepseek",
             str(inherited.provider),
         )
 
@@ -227,7 +227,7 @@ def test_provider_config():
         explicit = models.resolve("explicit")
         check(
             "显式 provider 优先",
-            explicit.provider is Provider.OPENAI,
+            explicit.provider == "openai",
             str(explicit.provider),
         )
 
@@ -239,12 +239,22 @@ def test_provider_config():
         degraded = models.resolve("bad-provider")
         check(
             "无效 provider 降级为自动识别",
-            degraded.provider is Provider.DEEPSEEK,
+            degraded.provider == "deepseek",
             str(degraded.provider),
         )
+
+        # 工厂按档案返回对应适配器，并复用实例
+        provider = get_provider(degraded)
+        check(
+            "按档案拿到对应 Provider",
+            provider.provider_name == "deepseek",
+            provider.provider_name,
+        )
+        check("同档案复用 Provider 实例", get_provider(degraded) is provider)
     finally:
         config.LLM_BASE_URL, config.LLM_MODELS, config.LLM_MODEL, config.LLM_API_KEY = saved
         models.reset_registry()
+        reset_providers()
 
 
 # ---------- 3. 非流式选模型 ----------
