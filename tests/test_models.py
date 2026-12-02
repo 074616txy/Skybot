@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app.core.config as config
 import app.core.llm as llm
 import app.core.models as models
+from app.core.llm.types import Provider
 from fastapi.testclient import TestClient
 
 PASSED: list[str] = []
@@ -169,7 +170,84 @@ def test_models_endpoint(client):
     check("不泄漏服务地址", "mock-a.invalid" not in body and "mock-b.invalid" not in body)
 
 
-# ---------- 2. 非流式选模型 ----------
+# ---------- 2. Provider / 能力 / 超时配置 ----------
+
+
+def test_provider_config():
+    """1A 验收：自动识别、旧构造兼容、继承、显式优先、无效降级。"""
+    saved = (config.LLM_BASE_URL, config.LLM_MODELS, config.LLM_MODEL, config.LLM_API_KEY)
+    try:
+        # 默认档按 base_url 解析出的主机名识别
+        for base_url, expected in (
+            ("https://api.openai.com/v1", Provider.OPENAI),
+            ("https://api.deepseek.com/v1", Provider.DEEPSEEK),
+            ("https://llm-relay.example.com/v1", Provider.OPENAI_COMPAT),
+        ):
+            config.LLM_BASE_URL = base_url
+            config.LLM_MODELS = None
+            models.reset_registry()
+            profile = models.resolve(None)
+            check(
+                f"默认档自动识别 {expected.value}",
+                profile.provider is expected,
+                str(profile.provider),
+            )
+
+        # 旧五字段构造仍然可用，能力/超时自动补默认值
+        legacy = models.ModelProfile(
+            "legacy", "旧档", "m", "https://api.deepseek.com/v1", "k"
+        )
+        check(
+            "旧五字段构造自动识别厂商",
+            legacy.provider is Provider.DEEPSEEK,
+            str(legacy.provider),
+        )
+        check("旧构造补上能力默认值", legacy.capabilities.supports_tools is True)
+        check(
+            "旧构造补上超时默认值",
+            legacy.timeouts.connect_timeout > 0 and legacy.timeouts.read_timeout > 0,
+        )
+
+        # 额外档省略 base_url → 继承默认地址，provider 跟着继承后的地址走
+        config.LLM_BASE_URL = "https://api.deepseek.com/v1"
+        config.LLM_MODELS = json.dumps([{"id": "inherit", "model": "m"}])
+        models.reset_registry()
+        inherited = models.resolve("inherit")
+        check(
+            "额外档继承地址后识别厂商",
+            inherited.provider is Provider.DEEPSEEK,
+            str(inherited.provider),
+        )
+
+        # 显式 provider 优先于地址自动识别
+        config.LLM_MODELS = json.dumps(
+            [{"id": "explicit", "model": "m", "provider": "openai"}]
+        )
+        models.reset_registry()
+        explicit = models.resolve("explicit")
+        check(
+            "显式 provider 优先",
+            explicit.provider is Provider.OPENAI,
+            str(explicit.provider),
+        )
+
+        # 无效 provider 只降级为自动识别，不丢整条配置
+        config.LLM_MODELS = json.dumps(
+            [{"id": "bad-provider", "model": "m", "provider": "no-such-provider"}]
+        )
+        models.reset_registry()
+        degraded = models.resolve("bad-provider")
+        check(
+            "无效 provider 降级为自动识别",
+            degraded.provider is Provider.DEEPSEEK,
+            str(degraded.provider),
+        )
+    finally:
+        config.LLM_BASE_URL, config.LLM_MODELS, config.LLM_MODEL, config.LLM_API_KEY = saved
+        models.reset_registry()
+
+
+# ---------- 3. 非流式选模型 ----------
 
 
 def test_chat_model_selection(client):
@@ -199,7 +277,7 @@ def test_chat_invalid_model(client):
     check("错误里没有密钥", "sk-mock" not in r.text)
 
 
-# ---------- 3. 换模型继续同一会话 ----------
+# ---------- 4. 换模型继续同一会话 ----------
 
 
 def test_switch_model_same_session(client):
@@ -213,7 +291,7 @@ def test_switch_model_same_session(client):
     check("换模型后回答来自 B", second.json()["answer"] == "mock-b-upstream 的最终回答")
 
 
-# ---------- 4. 流式选模型 ----------
+# ---------- 5. 流式选模型 ----------
 
 
 def test_stream_model_selection(client):
@@ -240,7 +318,7 @@ def test_stream_invalid_model(client):
     check("流式非法时没有开始生成", RECORDS == [])
 
 
-# ---------- 5. 前端接线 ----------
+# ---------- 6. 前端接线 ----------
 
 
 def test_frontend_wiring(client):
@@ -260,6 +338,7 @@ def main():
     client = TestClient(app)
     try:
         test_models_endpoint(client)
+        test_provider_config()
         test_chat_model_selection(client)
         test_chat_default_model(client)
         test_chat_invalid_model(client)
