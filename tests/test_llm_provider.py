@@ -36,12 +36,13 @@ from app.core.llm.registry import create_client, reset_providers
 from app.core.llm.retry import RetryPolicy
 from app.core.llm.types import (
     LLMRequest,
+    ReasoningDeltaEvent,
     StreamDoneEvent,
     TextDeltaEvent,
     ToolCallData,
     ToolCallsReadyEvent,
 )
-from app.core.models import ModelProfile
+from app.core.models import ModelCapabilities, ModelProfile
 
 PASSED: list[str] = []
 
@@ -385,6 +386,121 @@ def test_agent_passes_retry_flag_across_rounds():
     check("第二轮回合正常完成", any(e["type"] == "done" for e in events))
 
 
+# ---------- 1F 厂商适配 ----------
+
+
+def test_openai_payload_hooks():
+    profile = _profile(provider="openai", model="o3-mini")
+    provider = OpenAIProvider(profile)
+    payload = provider._build_payload(
+        LLMRequest(messages=[], temperature=0.7, max_tokens=99), profile, stream=False
+    )
+    check(
+        "推理模型改用 max_completion_tokens",
+        payload.get("max_completion_tokens") == 99 and "max_tokens" not in payload,
+        str(payload),
+    )
+    check("推理模型不带 temperature", "temperature" not in payload, str(payload))
+
+    normal_profile = _profile(provider="openai", model="gpt-4o-mini")
+    normal = OpenAIProvider(normal_profile)._build_payload(
+        LLMRequest(messages=[], temperature=0.7, max_tokens=99),
+        normal_profile,
+        stream=False,
+    )
+    check(
+        "普通模型保留旧参数名",
+        normal.get("max_tokens") == 99 and normal.get("temperature") == 0.7,
+        str(normal),
+    )
+
+
+def test_deepseek_payload_hooks():
+    profile = _profile(provider="deepseek", model="deepseek-reasoner")
+    provider = DeepSeekProvider(profile)
+    payload = provider._build_payload(
+        LLMRequest(messages=[], temperature=0.5, max_tokens=50), profile, stream=False
+    )
+    check("reasoner 不带 temperature", "temperature" not in payload, str(payload))
+    check("reasoner 保留 max_tokens", payload.get("max_tokens") == 50, str(payload))
+
+    chat_profile = _profile(provider="deepseek", model="deepseek-chat")
+    chat_payload = DeepSeekProvider(chat_profile)._build_payload(
+        LLMRequest(messages=[], temperature=0.5), chat_profile, stream=False
+    )
+    check("普通 DeepSeek 保留 temperature", chat_payload.get("temperature") == 0.5)
+
+
+def test_capability_disables_tools():
+    profile = _profile(
+        capabilities=ModelCapabilities(streaming=True, tool_calling=False, reasoning=False)
+    )
+    payload = OpenAICompatibleProvider(profile)._build_payload(
+        LLMRequest(messages=[], tools=[{"type": "function"}]), profile, stream=False
+    )
+    check("不支持工具的档案省略 tools", "tools" not in payload, str(payload))
+
+
+def test_vendor_error_mapping():
+    profile = _profile(provider="openai")
+    quota = _status_error(
+        openai.RateLimitError,
+        429,
+        body={
+            "error": {
+                "message": "You exceeded your current quota",
+                "type": "insufficient_quota",
+                "code": "insufficient_quota",
+            }
+        },
+    )
+    error = OpenAIProvider(profile)._normalize_error(quota, profile)
+    check("OpenAI 额度耗尽单独归类", error.code == "llm_quota_exceeded", error.code)
+    check("额度耗尽不重试", error.retryable is False)
+
+    ds_profile = _profile(provider="deepseek", model="deepseek-chat")
+    overload = _status_error(
+        openai.InternalServerError, 503, message="Server is overloaded"
+    )
+    ds_error = DeepSeekProvider(ds_profile)._normalize_error(overload, ds_profile)
+    check("DeepSeek 过载单独归类", ds_error.code == "llm_overloaded", ds_error.code)
+    check("DeepSeek 过载可重试", ds_error.retryable is True)
+
+
+def test_reasoning_samples():
+    # 非流式回包：reasoning_content 不进正文
+    profile = _profile(provider="deepseek", model="deepseek-reasoner")
+    provider = DeepSeekProvider(profile)
+    message = SimpleNamespace(content="干净答案", reasoning_content="推理过程", tool_calls=None)
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason="stop")]
+    )
+    result = provider._to_llm_response(response)
+    check("非流式正文不含推理", result.content == "干净答案", result.content)
+    check("非流式推理单独存放", result.reasoning_content == "推理过程")
+
+    # 流式回包：推理走 ReasoningDeltaEvent，正文只有 content
+    class _Client:
+        chat = SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **kwargs: _ScriptedStream(
+                    [
+                        _chunk(reasoning="推理过程"),
+                        _chunk(text="干净答案"),
+                        _chunk(finish="stop"),
+                    ]
+                )
+            )
+        )
+
+    provider._client_for = lambda p: _Client()
+    events = list(provider.stream(LLMRequest(messages=[]), profile))
+    reasoning = [e.text for e in events if isinstance(e, ReasoningDeltaEvent)]
+    texts = [e.text for e in events if isinstance(e, TextDeltaEvent)]
+    check("流式推理单独成事件", reasoning == ["推理过程"], str(reasoning))
+    check("流式正文不含推理", texts == ["干净答案"], str(texts))
+
+
 def main():
     test_client_timeouts()
     test_error_mapping()
@@ -396,6 +512,11 @@ def main():
     test_no_retry_when_prior_output()
     test_backoff_bounds()
     test_agent_passes_retry_flag_across_rounds()
+    test_openai_payload_hooks()
+    test_deepseek_payload_hooks()
+    test_capability_disables_tools()
+    test_vendor_error_mapping()
+    test_reasoning_samples()
 
     print(f"\n全部通过（{len(PASSED)} 项）")
     for name in PASSED:
