@@ -7,107 +7,120 @@
   <link rel="stylesheet" href="/ui/static/style.css">
 </head>
 <body>
-  <div class="app-shell">
+<div class="app-shell">
 
-    <!-- ① 图标轨：zone 1 (IP形象) · zone 2 (功能图标) · zone 3 (账号) -->
-    <aside class="icon-rail" aria-label="图标轨">
-      <div class="ph ph-circle z1" data-zone="1" title="1 IP形象位">1</div>
-      <nav class="icon-list" aria-label="功能图标" data-zone="2">
-        <div class="ph ph-diamond" title="聊天"></div>
-        <div class="ph ph-diamond" title="搜索"></div>
-        <div class="ph ph-diamond" title="文件"></div>
-        <div class="ph ph-diamond" title="灵感"></div>
-        <div class="ph ph-diamond" title="笔记"></div>
-        <div class="ph ph-diamond" title="调节"></div>
-        <div class="ph ph-diamond" title="衣柜"></div>
-        <div class="ph ph-diamond" title="消息"></div>
-        <div class="ph ph-diamond" title="书"></div>
-        <div class="ph ph-diamond ph-plus" title="＋">＋</div>
-      </nav>
-      <div class="ph ph-circle z3" data-zone="3" title="3 账号">3</div>
-    </aside>
+  <!-- ① 图标轨 -->
+  <aside class="icon-rail" aria-label="图标轨">
+    <div class="rail-ip" title="Skylo IP 形象位">
+      <div class="ip-avatar"></div>
+    </div>
+    <nav class="icon-list" id="iconList" aria-label="功能图标"></nav>
+    <div class="rail-account" id="railAccount" title="账号">
+      <div class="account-avatar"></div>
+    </div>
+  </aside>
 
-    <!-- ② 左面板：zone 4 (状态卡) · zone 5 (聊天室入口) · zone 6 (项目+聊天栏) · zone 7 (预留) -->
-    <aside class="left-panel" aria-label="左面板">
-      <div class="ph ph-rect zone-4" data-zone="4">
-        <span class="zone-label">4 状态卡片</span>
-        <div class="bot-strip">
-          <div class="ph ph-circle sm" title="橘栀"><span class="dot"></span></div>
-          <div class="ph ph-circle sm" title="蓝汐"><span class="dot dot-busy"></span></div>
-          <div class="ph ph-circle sm" title="紫璃"><span class="dot dot-coding"></span></div>
-          <div class="ph ph-circle sm" title="星野"><span class="dot dot-idle"></span></div>
-          <div class="ph ph-circle sm" title="云墨"><span class="dot dot-off"></span></div>
-        </div>
+  <!-- ② 左面板 -->
+  <aside class="left-panel" aria-label="左面板">
+    <!-- Zone 4：Bot 状态区 -->
+    <div class="bot-status-zone" id="botStatusZone">
+      <div class="bot-strip" id="botStrip" role="button" tabindex="0"
+           aria-expanded="false" aria-label="Bot 状态，点击展开">
       </div>
+      <div class="bot-cards" id="botCards" aria-hidden="true"></div>
+    </div>
 
-      <div class="ph ph-rect zone-5" data-zone="5">5 聊天室入口</div>
+    <!-- Zone 5：聊天室入口 -->
+    <button class="chatroom-entry" type="button">
+      <span class="chatroom-icon">⊞</span>
+      <span>聊天室 / 项目会议</span>
+      <span class="entry-arrow">›</span>
+    </button>
 
-      <div class="ph ph-rect zone-6" data-zone="6">
-        <span class="zone-label">6 项目栏 / 聊天栏</span>
-        <div class="list-item"><span>· Q4 研究项目</span><span class="ts">2m ago</span></div>
-        <div class="list-item"><span>· 网站重设计对话</span><span class="ts">12m ago</span></div>
-        <div class="list-item"><span>· 数据清洗脚本</span><span class="ts">1h ago</span></div>
-        <div class="list-item"><span>· 头脑风暴会话</span><span class="ts">3h ago</span></div>
-        <div class="list-item"><span>· API 重构任务</span><span class="ts">昨天</span></div>
+    <!-- Zone 6：项目 + 聊天栏 -->
+    <div class="conv-panel">
+      <div class="conv-label">项目与会话</div>
+      <ul class="conv-list" id="convList" role="listbox" aria-label="会话列表"></ul>
+    </div>
+
+    <!-- Zone 7：预留位 -->
+    <div class="reserved-slot" title="功能预留位">＋</div>
+  </aside>
+
+  <!-- ③ 聊天主区 -->
+  <main class="chat-main" aria-label="聊天主区">
+    <!-- Zone 8/9：顶栏 + 标签页 -->
+    <header class="chat-header">
+      <div class="tab-bar" id="tabBar" role="tablist" aria-label="对话标签页"></div>
+      <button class="tab-add" id="tabAdd" type="button" title="新建标签页" aria-label="新建标签页">＋</button>
+      <div class="chat-title-info" id="chatTitleInfo">
+        <div class="bot-title-avatar" id="botTitleAvatar"></div>
+        <span class="bot-title-name" id="botTitleName">—</span>
+        <div class="bot-title-tags" id="botTitleTags"></div>
       </div>
+    </header>
 
-      <div class="ph ph-diamond zone-7" data-zone="7" title="7 预留位">7</div>
-    </aside>
+    <!-- Zone 10–13：消息列表 -->
+    <div class="chat-body" id="chatBody" aria-live="polite" aria-label="对话内容"></div>
 
-    <!-- ③ 聊天主区：zone 8-19 -->
-    <main class="chat-main" aria-label="聊天主区">
-      <header class="chat-header">
-        <div class="ph ph-rect zone-9" data-zone="9">9 ＋</div>
-        <div class="ph ph-rect zone-8" data-zone="8">8 顶栏：Bot 头像 + 名字 + 标签</div>
-      </header>
-
-      <div class="chat-body" id="messages">
-        <!-- Bot 消息：zone 10 (头像) + zone 11 (内容) -->
-        <div class="msg-row msg-bot">
-          <div class="ph ph-circle avatar" data-zone="10">10</div>
-          <div class="ph ph-rect msg-bubble" data-zone="11">
-            <span class="zone-label">11 Bot 发出的工作内容</span>
-            <p>这是 Bot 的一条工作回复，支持 Markdown、代码块，以及可折叠的工具调用 Trace 卡。</p>
-          </div>
-        </div>
-
-        <!-- 用户消息：zone 13 (内容) + zone 12 (头像) -->
-        <div class="msg-row msg-user">
-          <div class="ph ph-rect msg-bubble user-bubble" data-zone="13">
-            <span class="zone-label">13 我发出的内容</span>
-            <p>你好，请帮我完成这个任务。</p>
-          </div>
-          <div class="ph ph-circle avatar" data-zone="12">12</div>
-        </div>
+    <!-- Zone 14–19：输入工具条 -->
+    <footer class="chat-footer">
+      <div class="input-row">
+        <textarea id="msgInput" rows="1"
+          placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+          aria-label="消息输入框"></textarea>
       </div>
-
-      <footer class="chat-footer">
-        <div class="ph ph-rect zone-14" data-zone="14">14 输入框</div>
-        <div class="toolbar-row">
-          <div class="ph ph-circle toolbar-btn" data-zone="15" title="15 附加文件">15</div>
-          <div class="ph ph-circle toolbar-btn" data-zone="16" title="16 权限档位">16</div>
-          <div class="toolbar-spacer"></div>
-          <div class="ph ph-rect toolbar-btn toolbar-wide" data-zone="17" title="17 模型/强度">17 模型/强度</div>
-          <div class="ph ph-circle toolbar-btn" data-zone="18" title="18 上下文">18</div>
-          <div class="ph ph-circle toolbar-btn" data-zone="19" title="19 发送">19</div>
+      <div class="toolbar-row">
+        <button class="toolbar-btn btn-attach" id="btnAttach" type="button"
+          title="附加文件" aria-label="附加文件">
+          <span class="tb-icon">⊕</span>
+        </button>
+        <div class="dropdown-wrap" id="dropPermWrap">
+          <button class="toolbar-btn btn-perm" id="btnPerm" type="button"
+            aria-haspopup="true" aria-expanded="false">
+            <span class="tb-icon">🛡</span>
+            <span class="tb-label" id="permLabel">标准</span>
+          </button>
+          <ul class="dropdown-menu" id="dropPerm" role="menu" aria-label="权限档位"></ul>
         </div>
-      </footer>
-    </main>
-
-    <!-- ④ 右面板：zone 20 -->
-    <aside class="right-panel" aria-label="右面板">
-      <div class="ph ph-rect zone-20" data-zone="20">
-        <span class="zone-label">20 Bot 主页 / 当前事项</span>
-        <div class="ph ph-circle avatar lg"></div>
-        <div class="list-item"><span>· 分析用户数据</span><span class="ts ts-done">完成</span></div>
-        <div class="list-item"><span>· 重构 JSON 工具</span><span class="ts ts-done">完成</span></div>
-        <div class="list-item"><span>· 添加类型检查</span><span class="ts">进行中</span></div>
-        <div class="list-item needs-you"><span>⚑ 需要你处理</span><span class="ts">1 项</span></div>
+        <div class="toolbar-spacer"></div>
+        <div class="dropdown-wrap" id="dropModelWrap">
+          <button class="toolbar-btn btn-model" id="btnModel" type="button"
+            aria-haspopup="true" aria-expanded="false">
+            <span class="tb-icon">◈</span>
+            <span class="tb-label" id="modelLabel">Sonnet 5.5</span>
+          </button>
+          <ul class="dropdown-menu" id="dropModel" role="menu" aria-label="模型选择"></ul>
+        </div>
+        <div class="ctx-meter" id="ctxMeter" title="上下文用量">
+          <div class="ctx-bar" id="ctxBar"></div>
+          <span class="ctx-text" id="ctxText">0 / 32k</span>
+        </div>
+        <button class="send-btn" id="sendBtn" type="button"
+          aria-label="发送消息">发送</button>
       </div>
-      <div class="ph ph-rect mascot-slot" data-zone="20底部形象">20 底部常驻形象位</div>
-    </aside>
+    </footer>
+  </main>
 
-  </div>
-  <script src="/ui/static/app.js"></script>
+  <!-- ④ 右面板 Zone 20 -->
+  <aside class="right-panel" aria-label="右面板">
+    <div class="rp-bot-header" id="rpBotHeader">
+      <div class="rp-avatar" id="rpAvatar"></div>
+      <div class="rp-name" id="rpName">—</div>
+      <div class="rp-status" id="rpStatus"></div>
+    </div>
+    <div class="rp-tabs">
+      <button class="rp-tab active" data-tab="tasks">任务</button>
+      <button class="rp-tab" data-tab="status">状态</button>
+    </div>
+    <div class="rp-task-list" id="rpTaskList"></div>
+    <div class="rp-mascot" id="rpMascot" title="底部常驻形象位">
+      <div class="mascot-ph"></div>
+      <div class="mascot-label">Skylo 在待机</div>
+    </div>
+  </aside>
+
+</div>
+<script src="/ui/static/app.js"></script>
 </body>
 </html>
