@@ -50,14 +50,14 @@
 
   /* 左面板 */
   --left-w-min:     160px;
-  --left-w-default: 220px;
-  --left-w-max:     255px;
+  --left-w-default: 240px;
+  --left-w-max:     320px;
   --left-w:         var(--left-w-default);
 
   /* 右面板 */
   --right-w-min:    140px;
-  --right-w-default:200px;
-  --right-w-max:    265px;
+  --right-w-default:230px;
+  --right-w-max:    360px;
   --right-w:        var(--right-w-default);
 
   /* 拖柄 */
@@ -67,6 +67,9 @@
   --app-min-w: 900px;
   --app-max-w: 1800px;
   --app-min-h: 540px;
+
+  /* 聊天内容列最大宽度（居中约束） */
+  --chat-col-max:   1040px;
 
   /* 聊天区气泡最大宽度 */
   --bubble-max: 720px;
@@ -167,8 +170,11 @@ body {
   border-radius: var(--r-sm);
   display: flex; align-items: center; justify-content: center;
   color: var(--text-muted);
-  font-size: 15px;
   transition: background var(--tr-hover), color var(--tr-hover);
+  flex-shrink: 0;
+}
+.icon-btn svg {
+  width: 18px; height: 18px;
   flex-shrink: 0;
 }
 .icon-btn:hover  { background: var(--bg-hover); color: var(--text-sec); }
@@ -288,6 +294,22 @@ body {
   overflow: hidden;
   min-width: 320px;
   background: var(--bg-base);
+}
+
+/* 内容列：顶栏、消息区、输入区统一居中，窗口小于 chat-col-max 时占满 */
+.chat-col {
+  width: 100%;
+  max-width: var(--chat-col-max);
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+/* 消息区撑满剩余高度，居中列内滚动 */
+.chat-body-wrap {
+  flex: 1 1 auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ---- 右面板 ---- */
@@ -481,13 +503,17 @@ body {
    ============================================================ */
 .chat-header {
   flex-shrink: 0;
+  padding: var(--sp-1) 0 0;
+  background: transparent;
+  min-height: 44px;
+}
+
+/* 顶栏内容居中列 */
+.chat-header .chat-col {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-3) 0;
-  /* 去框化：无背景色、无底部边框 */
-  background: transparent;
-  min-height: 44px;
+  padding: 0 var(--sp-3);
 }
 
 /* 标签栏 */
@@ -574,8 +600,17 @@ body {
 .chat-body {
   flex: 1 1 auto;
   overflow-y: auto; overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 消息内容居中列（撑满高度、内部纵向排列） */
+.chat-body .chat-col {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
   padding: var(--sp-4) var(--sp-5);
-  display: flex; flex-direction: column; gap: var(--sp-5);
 }
 
 .msg-row {
@@ -683,10 +718,19 @@ details.trace-card[open] .trace-arrow { transform: rotate(90deg); }
 /* 底部输入区（去框化）*/
 .chat-footer {
   flex-shrink: 0;
-  padding: var(--sp-2) var(--sp-4) var(--sp-3);
-  /* 去框化：无独立背景色、无顶部边框 */
+  padding: 0;
   background: transparent;
-  display: flex; flex-direction: column; gap: var(--sp-2);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 底栏内容居中列 */
+.chat-footer .chat-col {
+  flex-shrink: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
 }
 
 #msgInput {
@@ -1000,10 +1044,9 @@ details.trace-card[open] .trace-arrow { transform: rotate(90deg); }
   :root { --left-w: 190px; --right-w: 170px; }
 }
 
-/* 最大形态：气泡不无限拉宽，聊天区有最大宽度保证舒适行长 */
+/* 最大形态 */
 @media (min-width: 1600px) {
   :root { --bubble-max: 800px; }
-  .chat-body { max-width: 1100px; margin: 0 auto; width: 100%; }
 }
 
 /* 滚动条 */

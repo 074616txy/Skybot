@@ -388,14 +388,24 @@
      Zone 10–13 消息
   ───────────────────────────────────────── */
   function renderChatBody() {
-    var body = qs('#chatBody'); body.innerHTML = '';
+    var inner = qs('#chatBodyInner');
+    if (!inner) {
+      // fallback：直接用 chatBody
+      var body = qs('#chatBody'); body.innerHTML = '';
+      var cid = getActiveConvId();
+      (chatHistory[cid]||[]).forEach(function(msg){ appendMsgEl(msg, body); });
+      body.scrollTop = body.scrollHeight;
+      return;
+    }
+    inner.innerHTML = '';
     var cid = getActiveConvId();
-    (chatHistory[cid]||[]).forEach(function(msg){ appendMsgEl(msg, body); });
+    (chatHistory[cid]||[]).forEach(function(msg){ appendMsgEl(msg, inner); });
+    var body = qs('#chatBody');
     body.scrollTop = body.scrollHeight;
   }
 
-  function appendMsgEl(msg, body) {
-    if (!body) body = qs('#chatBody');
+  function appendMsgEl(msg, container) {
+    if (!container) container = qs('#chatBodyInner') || qs('#chatBody');
     var row  = el('div','msg-row '+(msg.role==='user'?'msg-user':'msg-bot'));
     var av   = el('div','msg-avatar'); row.appendChild(av);
     var bub  = el('div','msg-bubble');
@@ -411,7 +421,7 @@
     if (msg.code) bub.appendChild(buildCodeBlock(msg.code));
     if (msg.trace && msg.trace.length) bub.appendChild(buildTraceCard(msg.trace));
     row.appendChild(bub);
-    body.appendChild(row);
+    container.appendChild(row);
   }
 
   function buildCodeBlock(code) {
@@ -448,12 +458,13 @@
   }
 
   function simulateStream(text, onDone) {
-    var body = qs('#chatBody');
+    var inner = qs('#chatBodyInner') || qs('#chatBody');
+    var body  = qs('#chatBody');
     var row = el('div','msg-row msg-bot');
     row.appendChild(el('div','msg-avatar'));
     var bub = el('div','msg-bubble stream-cursor');
     var tn  = document.createTextNode('');
-    bub.appendChild(tn); row.appendChild(bub); body.appendChild(row);
+    bub.appendChild(tn); row.appendChild(bub); inner.appendChild(row);
     body.scrollTop = body.scrollHeight;
 
     var i=0;
@@ -650,11 +661,12 @@
       var cid = getActiveConvId();
       if(!chatHistory[cid]) chatHistory[cid]=[];
       chatHistory[cid].push({ role:'user', text:text });
-      var body = qs('#chatBody');
+      var inner = qs('#chatBodyInner') || qs('#chatBody');
+      var body  = qs('#chatBody');
       var row  = el('div','msg-row msg-user');
       row.appendChild(el('div','msg-avatar'));
       var bub = el('div','msg-bubble'); bub.appendChild(el('p','',text));
-      row.appendChild(bub); body.appendChild(row);
+      row.appendChild(bub); inner.appendChild(row);
       body.scrollTop = body.scrollHeight;
       ctxFrac = Math.min(0.98, ctxFrac+.04); buildToolbar();
 
