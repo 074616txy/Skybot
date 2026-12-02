@@ -257,7 +257,82 @@ def test_provider_config():
         reset_providers()
 
 
-# ---------- 3. 非流式选模型 ----------
+# ---------- 3. reasoning_content 不泄漏 ----------
+
+
+def test_reasoning_content_clean():
+    """1B 验收：reasoning_content 单独存放，不混进正文和历史消息。"""
+    import app.agents.skybot as skybot_module
+    from app.agents.skybot import Skybot
+    from app.core.llm.types import LLMRequest, LLMResponse
+    from app.memory.session_memory import SessionMemory
+
+    # 1) Provider 边界：SDK 消息里的 reasoning_content 不并入 content
+    class _ReasoningCompletions:
+        def create(self, **kwargs):
+            message = SimpleNamespace(
+                content="干净正文",
+                reasoning_content="内部推理：先列式子",
+                tool_calls=None,
+            )
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=message, finish_reason="stop")]
+            )
+
+    class _ReasoningClient:
+        chat = SimpleNamespace(completions=_ReasoningCompletions())
+
+    saved_client_for = llm.client_for
+    llm.client_for = lambda profile: _ReasoningClient()
+    reset_providers()
+    try:
+        profile = models.resolve("mock-a")
+        response = get_provider(profile).generate(LLMRequest(messages=[]), profile)
+    finally:
+        llm.client_for = saved_client_for
+        reset_providers()
+
+    check("正文只含 content", response.content == "干净正文", response.content)
+    check(
+        "思考内容单独存放",
+        response.reasoning_content == "内部推理：先列式子",
+        str(response.reasoning_content),
+    )
+
+    # 2) Agent 边界：历史消息和下一次请求都不带 reasoning_content
+    class _ReasoningProvider:
+        def __init__(self):
+            self.requests = []
+
+        def generate(self, request, profile):
+            self.requests.append(request)
+            return LLMResponse(content="干净答案", reasoning_content="内部推理：别写进历史")
+
+    provider = _ReasoningProvider()
+    original_provider = skybot_module.get_provider
+    skybot_module.get_provider = lambda profile: provider
+    try:
+        skybot = Skybot(memory=SessionMemory(max_rounds=5))
+        skybot._tools = []
+        skybot._mcp_available = False
+        answer, _ = skybot.chat("问题一")
+        skybot.chat("问题二")
+    finally:
+        skybot_module.get_provider = original_provider
+
+    check("答案不含思考", answer == "干净答案" and "内部推理" not in answer, answer)
+    history = json.dumps(skybot.memory.get_messages(), ensure_ascii=False)
+    check("历史不含思考", "内部推理" not in history, history)
+    check(
+        "第二次请求消息不含思考",
+        all(
+            "内部推理" not in json.dumps(r.messages, ensure_ascii=False)
+            for r in provider.requests
+        ),
+    )
+
+
+# ---------- 4. 非流式选模型 ----------
 
 
 def test_chat_model_selection(client):
@@ -287,7 +362,7 @@ def test_chat_invalid_model(client):
     check("错误里没有密钥", "sk-mock" not in r.text)
 
 
-# ---------- 4. 换模型继续同一会话 ----------
+# ---------- 5. 换模型继续同一会话 ----------
 
 
 def test_switch_model_same_session(client):
@@ -301,7 +376,7 @@ def test_switch_model_same_session(client):
     check("换模型后回答来自 B", second.json()["answer"] == "mock-b-upstream 的最终回答")
 
 
-# ---------- 5. 流式选模型 ----------
+# ---------- 6. 流式选模型 ----------
 
 
 def test_stream_model_selection(client):
@@ -328,7 +403,7 @@ def test_stream_invalid_model(client):
     check("流式非法时没有开始生成", RECORDS == [])
 
 
-# ---------- 6. 前端接线 ----------
+# ---------- 7. 前端接线 ----------
 
 
 def test_frontend_wiring(client):
@@ -349,6 +424,7 @@ def main():
     try:
         test_models_endpoint(client)
         test_provider_config()
+        test_reasoning_content_clean()
         test_chat_model_selection(client)
         test_chat_default_model(client)
         test_chat_invalid_model(client)

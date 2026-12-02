@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app.agents.skybot as skybot_module
 from fastapi.testclient import TestClient
 from app.main import WEB_DIR, app
+from tests._llm_doubles import install_provider
 
 PASSED: list[str] = []
 
@@ -99,14 +100,14 @@ def test_health_and_chat_unchanged():
         content = "我是假 LLM"
         tool_calls = None
 
-    original_chat = skybot_module.chat_with_tools
+    original_provider = skybot_module.get_provider
     original_tools = skybot_module.aihot_mcp.get_tools_definition
     try:
-        skybot_module.chat_with_tools = lambda messages, tools, **kwargs: _Msg()
+        skybot_module.get_provider = install_provider(lambda messages, tools, **kwargs: _Msg())
         skybot_module.aihot_mcp.get_tools_definition = lambda: []
         r2 = client.post("/chat", json={"question": "你好", "session_id": "ui-test"})
     finally:
-        skybot_module.chat_with_tools = original_chat
+        skybot_module.get_provider = original_provider
         skybot_module.aihot_mcp.get_tools_definition = original_tools
 
     check("/chat 仍 200", r2.status_code == 200, r2.text)

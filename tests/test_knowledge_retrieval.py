@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.knowledge.loader import MAX_CHUNK_CHARS, KnowledgeLoader
 from app.knowledge.retriever import KnowledgeRetriever
 from app.tools import knowledge as knowledge_tool
+from tests._llm_doubles import install_provider
 
 PASSED: list[str] = []
 LOG_RECORDS: list[str] = []
@@ -245,13 +246,13 @@ def test_skybot_integration(kb: Path):
             assert any("notes/agent.md" in (c or "") for c in tool_contents), "工具结果没有回喂给 LLM"
             return _Msg(content="会话记忆保存在 data/sessions 目录（来源：notes/agent.md）")
 
-        original_chat = skybot_module.chat_with_tools
-        skybot_module.chat_with_tools = fake_chat_with_tools
+        original_provider = skybot_module.get_provider
+        skybot_module.get_provider = install_provider(fake_chat_with_tools)
         try:
             skybot = Skybot()
             answer, trace = skybot.chat("skybot 的会话记忆存在哪？")
         finally:
-            skybot_module.chat_with_tools = original_chat
+            skybot_module.get_provider = original_provider
 
         check("工具列表里有知识检索", any(
             t["function"]["name"] == "local_search_knowledge" for t in skybot._load_tools()

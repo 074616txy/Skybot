@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app.agents.skybot as skybot_module
 from app.agents.skybot import Skybot
 from app.memory.session_memory import SessionMemory
+from tests._llm_doubles import install_provider
 
 PASSED: list[str] = []
 
@@ -107,12 +108,12 @@ def build_skybot(stream_factory):
 
 
 ORIGINAL_STREAM = skybot_module.chat_with_tools_stream
-ORIGINAL_CHAT = skybot_module.chat_with_tools
+ORIGINAL_PROVIDER = skybot_module.get_provider
 
 
 def restore():
     skybot_module.chat_with_tools_stream = ORIGINAL_STREAM
-    skybot_module.chat_with_tools = ORIGINAL_CHAT
+    skybot_module.get_provider = ORIGINAL_PROVIDER
 
 
 # ---------- 1. 边收边发 ----------
@@ -298,7 +299,9 @@ def test_endpoints():
         tool_calls = None
 
     skybot_module.chat_with_tools_stream = stream_factory
-    skybot_module.chat_with_tools = lambda messages, tools, **kwargs: _Msg()
+    skybot_module.get_provider = install_provider(
+        lambda messages, tools, **kwargs: _Msg()
+    )
     try:
         client = TestClient(app)
 

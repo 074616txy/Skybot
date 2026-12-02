@@ -26,6 +26,7 @@ from app.knowledge.loader import KnowledgeLoader
 from app.tools import calculator as calculator_tool
 from app.tools import knowledge as knowledge_tool
 from app.tools.validation import run_with_validation
+from tests._llm_doubles import install_provider
 
 PASSED: list[str] = []
 LOG_RECORDS: list[str] = []
@@ -176,11 +177,12 @@ def run_skybot_script(script, kb_dir=None):
             return _Msg(content="兜底回答")
         return script.pop(0)
 
-    original_chat = skybot_module.chat_with_tools
+    original_provider = skybot_module.get_provider
     original_tools = skybot_module.aihot_mcp.get_tools_definition
     original_dir = None
     try:
-        skybot_module.chat_with_tools = fake_chat_with_tools
+        # 非流式调用已迁到 Provider：替身也同步迁到 get_provider 注入点
+        skybot_module.get_provider = install_provider(fake_chat_with_tools)
         # 不联网：MCP 工具定义直接给空列表
         skybot_module.aihot_mcp.get_tools_definition = lambda: []
         if kb_dir is not None:
@@ -192,7 +194,7 @@ def run_skybot_script(script, kb_dir=None):
         answer, trace = skybot.chat("测试问题")
         return answer, trace, captured
     finally:
-        skybot_module.chat_with_tools = original_chat
+        skybot_module.get_provider = original_provider
         skybot_module.aihot_mcp.get_tools_definition = original_tools
         if original_dir is not None:
             import app.knowledge.retriever as retriever_module
@@ -313,14 +315,14 @@ def test_skybot_error_message_reaches_model():
             return _Msg(tool_calls=[_ToolCall("local_calculate", "{}")])
         return _Msg(content="我改用正确参数了")
 
-    original_chat = skybot_module.chat_with_tools
+    original_provider = skybot_module.get_provider
     original_tools = skybot_module.aihot_mcp.get_tools_definition
     try:
-        skybot_module.chat_with_tools = fake_chat_with_tools
+        skybot_module.get_provider = install_provider(fake_chat_with_tools)
         skybot_module.aihot_mcp.get_tools_definition = lambda: []
         skybot_module.Skybot().chat("算一下")
     finally:
-        skybot_module.chat_with_tools = original_chat
+        skybot_module.get_provider = original_provider
         skybot_module.aihot_mcp.get_tools_definition = original_tools
 
     second_round = captured_messages[1]
@@ -349,15 +351,15 @@ def test_chat_endpoint_survives_bad_tool_args():
 
     from fastapi.testclient import TestClient
 
-    original_chat = skybot_module.chat_with_tools
+    original_provider = skybot_module.get_provider
     original_tools = skybot_module.aihot_mcp.get_tools_definition
     try:
-        skybot_module.chat_with_tools = fake_chat_with_tools
+        skybot_module.get_provider = install_provider(fake_chat_with_tools)
         skybot_module.aihot_mcp.get_tools_definition = lambda: []
         client = TestClient(app)
         r = client.post("/chat", json={"question": "算一下", "session_id": "tool-validation"})
     finally:
-        skybot_module.chat_with_tools = original_chat
+        skybot_module.get_provider = original_provider
         skybot_module.aihot_mcp.get_tools_definition = original_tools
 
     check("/chat 坏参数仍 200", r.status_code == 200, r.text)

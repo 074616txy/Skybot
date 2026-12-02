@@ -1,7 +1,10 @@
 import json
 import logging
 
-from app.core.llm import chat_with_tools, chat_with_tools_stream, SYSTEM_PROMPT
+from app.core.llm import SYSTEM_PROMPT, chat_with_tools_stream
+from app.core.llm.registry import get_provider
+from app.core.llm.types import LLMRequest
+from app.core.models import resolve as resolve_model
 from app.memory.session_memory import SessionMemory
 from app.mcp import aihot as aihot_mcp
 from app.tools import calculator as calculator_tool
@@ -316,31 +319,55 @@ class Skybot:
         # 4. 工具循环：最多循环 N 轮，防止 LLM 无限调工具卡死
         #    首次调用时懒加载工具定义（P0-3，不再在 __init__ 同步拉 MCP）
         tools = self._load_tools()
+        # 非流式调用统一走 Provider：Agent 只消费标准 LLMResponse，
+        # 不再接触 OpenAI SDK 的对象。profile=None 时仍按老行为用默认档。
+        resolved = profile if profile is not None else resolve_model(None)
+        provider = get_provider(resolved)
         answer = ""  # 兜底；正常会在循环内被赋值
         call_count = 0  # 累计工具调用次数，用于 P1-6 兜底文案
         trace: list[dict] = []  # 本轮轨迹，只在当轮有效
         for _ in range(MAX_TOOL_ITERATIONS):
             # 4a. 带全部工具定义发给 LLM（profile 决定这次用哪个模型/服务；
             #     同一轮里的所有工具回合都用同一个 profile，避免中途"换模型跑一半"）
-            message = chat_with_tools(messages, tools, profile=profile)
+            result = provider.generate(
+                LLMRequest(messages=messages, tools=tools), resolved
+            )
 
             # 4b. 如果 LLM 没有想调工具，说明给出了最终回答，结束循环
-            if not message.tool_calls:
-                answer = message.content
+            #     reasoning_content 只作为 Provider 的独立字段存放，绝不并入正文
+            if not result.tool_calls:
+                answer = result.content
                 break
 
-            # 4c. 把 LLM 这次的"调用意图"写回 messages（这是对话记录的一部分）
-            messages.append(message)
+            # 4c. 把 LLM 这次的"调用意图"写回 messages（这是对话记录的一部分）。
+            #     历史消息统一为纯 dict，杜绝 SDK 对象混入；reasoning_content 不写回。
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": result.content or None,
+                    "tool_calls": [
+                        {
+                            "id": call.id,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": call.raw_arguments,
+                            },
+                        }
+                        for call in result.tool_calls
+                    ],
+                }
+            )
 
             # 4d. 逐个执行 LLM 要调的工具（可能有多个）
-            for tool_call in message.tool_calls:
-                tool_name = tool_call.function.name
+            for tool_call in result.tool_calls:
+                tool_name = tool_call.name
                 call_count += 1
 
                 # P1-5：LLM 给的 arguments 是 JSON 字符串，可能非法（截断/幻觉），
                 #       必须 fail-soft：解析失败时给 LLM 回一条 tool 消息让它自纠，而不是抛异常中断整轮
                 try:
-                    tool_args = json.loads(tool_call.function.arguments)
+                    tool_args = json.loads(tool_call.raw_arguments)
                 except json.JSONDecodeError:
                     # 记一个 error 轨迹，客户端能看到哪里出问题
                     trace.append(
@@ -348,7 +375,7 @@ class Skybot:
                     )
                     error_note = (
                         f"工具参数解析失败（不是我方问题，是 arguments 不是合法 JSON）："
-                        f"{tool_call.function.arguments!r}。请修正参数后重试。"
+                        f"{tool_call.raw_arguments!r}。请修正参数后重试。"
                     )
                     messages.append(
                         {

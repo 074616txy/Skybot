@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.memory.session_memory import SessionMemory
 from app.memory.session_store import SessionStore
+from tests._llm_doubles import install_provider
 
 # 把 warning 收集起来，断言"降级时确实留了日志"
 LOG_RECORDS: list[str] = []
@@ -209,8 +210,10 @@ def test_chat_survives_storage_failure(tmp: Path):
         content = "我是假 LLM 的回答"
         tool_calls = None
 
-    original = skybot_module.chat_with_tools
-    skybot_module.chat_with_tools = lambda messages, tools, **kwargs: FakeMessage()
+    original_provider = skybot_module.get_provider
+    skybot_module.get_provider = install_provider(
+        lambda messages, tools, **kwargs: FakeMessage()
+    )
     try:
         import app.main as main_module
 
@@ -241,7 +244,7 @@ def test_chat_survives_storage_failure(tmp: Path):
         check("正常写入落盘", "我叫小明" in saved_u1)
         check("会话之间文件隔离", "我叫小红" not in saved_u1)
     finally:
-        skybot_module.chat_with_tools = original
+        skybot_module.get_provider = original_provider
 
 
 def main():
