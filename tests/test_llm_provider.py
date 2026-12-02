@@ -12,6 +12,7 @@
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -32,6 +33,14 @@ from app.core.llm.errors import (
 from app.core.llm.providers import DeepSeekProvider, OpenAIProvider
 from app.core.llm.providers.openai_compat import OpenAICompatibleProvider
 from app.core.llm.registry import create_client, reset_providers
+from app.core.llm.retry import RetryPolicy
+from app.core.llm.types import (
+    LLMRequest,
+    StreamDoneEvent,
+    TextDeltaEvent,
+    ToolCallData,
+    ToolCallsReadyEvent,
+)
 from app.core.models import ModelProfile
 
 PASSED: list[str] = []
@@ -204,10 +213,189 @@ def test_http_and_sse_mapping():
         sessions.delete_session("llm-error-map")
 
 
+# ---------- 1E 显式重试 ----------
+
+
+def _chunk(text=None, reasoning=None, finish=None):
+    delta = SimpleNamespace(content=text, reasoning_content=reasoning, tool_calls=None)
+    return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=finish)])
+
+
+class _ScriptedStream:
+    def __init__(self, chunks=(), error_after=None, error=None):
+        self._chunks = list(chunks)
+        self._error_after = error_after
+        self._error = error
+        self.closed = False
+        self.consumed = 0
+
+    def __iter__(self):
+        for chunk in self._chunks:
+            self.consumed += 1
+            yield chunk
+            if self._error_after is not None and self.consumed == self._error_after:
+                raise self._error or RuntimeError("流断了")
+        if self._error_after == 0:
+            raise self._error or RuntimeError("流断了")
+
+    def close(self):
+        self.closed = True
+
+
+class _ScriptedClient:
+    def __init__(self, create):
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
+
+
+def _provider_with(create):
+    profile = _profile()
+    provider = OpenAICompatibleProvider(profile)
+    provider._client_for = lambda p: _ScriptedClient(create)
+    provider.retry_policy = RetryPolicy(base_delay=0.0, jitter=0.0)
+    return provider, profile
+
+
+def test_sdk_retry_disabled():
+    reset_providers()
+    client = create_client(_profile())
+    check("SDK 隐式重试关闭", client.max_retries == 0, str(client.max_retries))
+    reset_providers()
+
+
+def test_retry_before_first_event():
+    request = httpx.Request("POST", "https://relay.example/v1/chat/completions")
+    calls = {"n": 0}
+
+    def create(**kwargs):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise openai.APITimeoutError(request=request)
+        return _ScriptedStream([_chunk(text="重试后成功"), _chunk(finish="stop")])
+
+    provider, profile = _provider_with(create)
+    events = list(provider.stream(LLMRequest(messages=[]), profile))
+    check("首包前失败重试两次", calls["n"] == 3, str(calls["n"]))
+    check(
+        "重试后正常产出文字",
+        any(isinstance(e, TextDeltaEvent) and e.text == "重试后成功" for e in events),
+        str(events),
+    )
+    check("重试后正常 done", isinstance(events[-1], StreamDoneEvent))
+
+
+def test_failed_stream_closed_before_retry():
+    request = httpx.Request("POST", "https://relay.example/v1/chat/completions")
+    failed = _ScriptedStream([], error_after=0, error=openai.APITimeoutError(request=request))
+    calls = {"n": 0}
+
+    def create(**kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return failed
+        return _ScriptedStream([_chunk(text="ok"), _chunk(finish="stop")])
+
+    provider, profile = _provider_with(create)
+    events = list(provider.stream(LLMRequest(messages=[]), profile))
+    check("失败流已关闭再重试", failed.closed is True)
+    check("第二次请求成功", calls["n"] == 2 and any(isinstance(e, TextDeltaEvent) for e in events))
+
+
+def test_no_retry_after_first_event():
+    stream = _ScriptedStream([_chunk(text="已发")], error_after=1, error=RuntimeError("后段断了"))
+    calls = {"n": 0}
+
+    def create(**kwargs):
+        calls["n"] += 1
+        return stream
+
+    provider, profile = _provider_with(create)
+    error = None
+    try:
+        list(provider.stream(LLMRequest(messages=[]), profile))
+    except LLMStreamInterruptedError as exc:
+        error = exc
+    check("已输出后中断抛 StreamInterrupted", error is not None, str(error))
+    check("已输出后不重试", calls["n"] == 1, str(calls["n"]))
+    check("中断后上游流仍被关闭", stream.closed is True)
+
+
+def test_no_retry_when_prior_output():
+    request = httpx.Request("POST", "https://relay.example/v1/chat/completions")
+    calls = {"n": 0}
+
+    def create(**kwargs):
+        calls["n"] += 1
+        raise openai.APITimeoutError(request=request)
+
+    provider, profile = _provider_with(create)
+    error = None
+    try:
+        list(provider.stream(LLMRequest(messages=[], allow_retry=False), profile))
+    except LLMTimeoutError as exc:
+        error = exc
+    check("前序已发 trace 时后续回合不重试", calls["n"] == 1 and error is not None, str(calls["n"]))
+
+
+def test_backoff_bounds():
+    policy = RetryPolicy()
+    check("退避上限 5 秒", policy.delay_for(10) <= 5.0, str(policy.delay_for(10)))
+    delay = policy.delay_for(0)
+    check("首次退避含抖动且不为负", 0.8 <= delay <= 1.2, str(delay))
+    check("默认最多重试 2 次", policy.max_retries == 2, str(policy.max_retries))
+
+
+def test_agent_passes_retry_flag_across_rounds():
+    """Agent：首轮产出 trace 后，第二轮请求必须 allow_retry=False。"""
+    from app.agents.skybot import Skybot
+    from app.memory.session_memory import SessionMemory
+
+    class _Provider:
+        def __init__(self):
+            self.flags = []
+
+        def stream(self, request, profile):
+            self.flags.append(request.allow_retry)
+            if len(self.flags) == 1:
+                yield ToolCallsReadyEvent(
+                    tool_calls=[
+                        ToolCallData(
+                            id="call_1",
+                            name="local_calculate",
+                            raw_arguments='{"expression": "1+1"}',
+                        )
+                    ]
+                )
+                yield StreamDoneEvent(finish_reason="tool_calls")
+                return
+            yield TextDeltaEvent(text="答案是 2")
+            yield StreamDoneEvent(finish_reason="stop")
+
+    provider = _Provider()
+    original_provider = skybot_module.get_provider
+    skybot_module.get_provider = lambda profile: provider
+    try:
+        skybot = Skybot(memory=SessionMemory(max_rounds=5))
+        skybot._tools = []
+        skybot._mcp_available = False
+        events = list(skybot.stream_chat("1+1"))
+    finally:
+        skybot_module.get_provider = original_provider
+
+    check("首轮允许重试", provider.flags == [True, False], str(provider.flags))
+    check("第二轮回合正常完成", any(e["type"] == "done" for e in events))
+
+
 def main():
     test_client_timeouts()
     test_error_mapping()
     test_http_and_sse_mapping()
+    test_sdk_retry_disabled()
+    test_retry_before_first_event()
+    test_failed_stream_closed_before_retry()
+    test_no_retry_after_first_event()
+    test_no_retry_when_prior_output()
+    test_backoff_bounds()
+    test_agent_passes_retry_flag_across_rounds()
 
     print(f"\n全部通过（{len(PASSED)} 项）")
     for name in PASSED:

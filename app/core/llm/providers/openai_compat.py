@@ -11,6 +11,7 @@ OpenAI、DeepSeek 都走 Chat Completions 协议，公共部分放在这里：
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,7 @@ from app.core.llm.errors import (
     LLMStreamInterruptedError,
     LLMTimeoutError,
 )
+from app.core.llm.retry import DEFAULT_RETRY_POLICY, RetryPolicy
 from app.core.llm.types import (
     LLMRequest,
     LLMResponse,
@@ -45,16 +47,29 @@ if TYPE_CHECKING:
 
 class OpenAICompatibleProvider(BaseLLMProvider):
     provider_name = "openai_compat"
+    # 测试可替换成零延迟策略
+    retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY
 
     def generate(self, request: LLMRequest, profile: "ModelProfile") -> LLMResponse:
-        """非流式调用：调用上游并把 SDK 响应收敛成标准 LLMResponse。"""
+        """非流式调用：调用上游并把 SDK 响应收敛成标准 LLMResponse。
+
+        重试只发生在整次调用失败、且 Agent 允许静默重试时；
+        失败响应没有对外产出，所以这里不涉及“已输出”红线。
+        """
         client = self._client_for(profile)
         payload = self._build_payload(request, profile, stream=False)
-        try:
-            response = client.chat.completions.create(**payload)
-        except Exception as exc:  # noqa: BLE001 - 交给 _normalize_error 归类
-            raise self._normalize_error(exc, profile, emitted_any=False) from exc
-        return self._to_llm_response(response)
+        attempt = 0
+        while True:
+            try:
+                response = client.chat.completions.create(**payload)
+                return self._to_llm_response(response)
+            except Exception as exc:  # noqa: BLE001 - 交给 _normalize_error 归类
+                error = self._normalize_error(exc, profile, emitted_any=False)
+                if not getattr(request, "allow_retry", True) or not self.retry_policy.should_retry(error, attempt):
+                    raise error from exc
+                delay = self.retry_policy.delay_for(attempt, self._retry_after(exc))
+                attempt += 1
+                time.sleep(delay)
 
     def stream(
         self, request: LLMRequest, profile: "ModelProfile"
@@ -68,60 +83,93 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         - 重复的非空 ID 取最后一次（沿用现行行为）；
         - ToolCallData 保留 raw_arguments，不做 json.loads 强校验；
         - 推理内容只走 ReasoningDeltaEvent，不并入文本。
+        - 重试红线：本次流一旦产出过任何事件，就不再重试；
+          Agent 跨回合的“已输出文字 / trace”通过 request.allow_retry 传入。
         - 用 try/finally 关闭上游流：正常结束、异常、客户端断连都会释放连接。
         """
         client = self._client_for(profile)
         payload = self._build_payload(request, profile, stream=True)
-        stream = None
-        emitted_any = False
-        try:
-            stream = client.chat.completions.create(**payload, stream=True)
-            calls: dict[int, dict[str, str]] = {}
-            finish_reason = "stop"
-            for chunk in stream:
-                if not getattr(chunk, "choices", None):
-                    continue
-                choice = chunk.choices[0]
-                if getattr(choice, "finish_reason", None):
-                    finish_reason = choice.finish_reason
+        attempt = 0
+        while True:
+            stream = None
+            emitted_any = False
+            try:
+                stream = client.chat.completions.create(**payload, stream=True)
+                calls: dict[int, dict[str, str]] = {}
+                finish_reason = "stop"
+                for chunk in stream:
+                    if not getattr(chunk, "choices", None):
+                        continue
+                    choice = chunk.choices[0]
+                    if getattr(choice, "finish_reason", None):
+                        finish_reason = choice.finish_reason
 
-                delta = getattr(choice, "delta", None)
-                if delta is None:
-                    continue
+                    delta = getattr(choice, "delta", None)
+                    if delta is None:
+                        continue
 
-                reasoning = getattr(delta, "reasoning_content", None)
-                if reasoning:
+                    reasoning = getattr(delta, "reasoning_content", None)
+                    if reasoning:
+                        emitted_any = True
+                        yield ReasoningDeltaEvent(text=reasoning)
+
+                    content = getattr(delta, "content", None)
+                    if content:
+                        emitted_any = True
+                        yield TextDeltaEvent(text=content)
+
+                    for piece in getattr(delta, "tool_calls", None) or []:
+                        self._merge_tool_piece(calls, piece)
+
+                if calls:
                     emitted_any = True
-                    yield ReasoningDeltaEvent(text=reasoning)
-
-                content = getattr(delta, "content", None)
-                if content:
-                    emitted_any = True
-                    yield TextDeltaEvent(text=content)
-
-                for piece in getattr(delta, "tool_calls", None) or []:
-                    self._merge_tool_piece(calls, piece)
-
-            if calls:
+                    yield ToolCallsReadyEvent(
+                        tool_calls=[
+                            ToolCallData(
+                                id=slot["id"],
+                                name=slot["name"],
+                                raw_arguments=slot["arguments"],
+                            )
+                            for _, slot in sorted(calls.items())
+                        ]
+                    )
                 emitted_any = True
-                yield ToolCallsReadyEvent(
-                    tool_calls=[
-                        ToolCallData(
-                            id=slot["id"],
-                            name=slot["name"],
-                            raw_arguments=slot["arguments"],
-                        )
-                        for _, slot in sorted(calls.items())
-                    ]
+                yield StreamDoneEvent(finish_reason=finish_reason or "stop")
+                return
+            except Exception as exc:  # noqa: BLE001 - 统一映射后再决定是否重试
+                error = self._normalize_error(
+                    exc, profile, emitted_any=emitted_any
                 )
-            emitted_any = True
-            yield StreamDoneEvent(finish_reason=finish_reason or "stop")
-        except Exception as exc:  # noqa: BLE001 - 统一映射后再抛
-            raise self._normalize_error(exc, profile, emitted_any=emitted_any) from exc
-        finally:
-            close = getattr(stream, "close", None)
-            if callable(close):
-                close()
+                can_retry = (
+                    not emitted_any
+                    and getattr(request, "allow_retry", True)
+                    and self.retry_policy.should_retry(error, attempt)
+                )
+                if not can_retry:
+                    raise error from exc
+                delay = self.retry_policy.delay_for(attempt, self._retry_after(exc))
+                attempt += 1
+                # 先关闭失败的上游流（finally），退避后再发起新请求
+                time.sleep(delay)
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+
+    @staticmethod
+    def _retry_after(exc: BaseException) -> float | None:
+        """读取上游 Retry-After（秒）；解析不了就返回 None 走指数退避。"""
+        response = getattr(exc, "response", None)
+        headers = getattr(response, "headers", None)
+        if not headers:
+            return None
+        raw = headers.get("retry-after")
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _merge_tool_piece(calls: dict[int, dict[str, str]], piece: Any) -> None:

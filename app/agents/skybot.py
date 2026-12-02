@@ -191,11 +191,14 @@ class Skybot:
         trace: list[dict] = []
         answer = ""
         call_count = 0
+        # 1E 红线：整次 SSE 请求是否已向前端发过文字或 trace。
+        # 用可变的 dict 让内层生成器也能更新它。
+        state = {"emitted": False}
 
         try:
             for _ in range(MAX_TOOL_ITERATIONS):
                 content_text, pending_calls = yield from self._consume_stream_once(
-                    messages, tools, provider, resolved
+                    messages, tools, provider, resolved, state
                 )
                 if not pending_calls:
                     answer = content_text
@@ -220,7 +223,7 @@ class Skybot:
 
                 for call in pending_calls:
                     call_count += 1
-                    yield from self._run_stream_tool_call(call, messages, trace)
+                    yield from self._run_stream_tool_call(call, messages, trace, state)
 
             if not answer:
                 # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
@@ -253,7 +256,7 @@ class Skybot:
                 "message": f"生成中断：{type(e).__name__}: {e}。已显示的内容保留，可以直接重试。",
             }
 
-    def _consume_stream_once(self, messages: list[dict], tools: list, provider, profile):
+    def _consume_stream_once(self, messages: list[dict], tools: list, provider, profile, state):
         """消费一次模型流（生成器）：把 Provider 的标准事件转成 delta 事件。
 
         用 `yield from` 调用它，既能实时把 delta 抛给上层，又能拿到 return 的汇总值。
@@ -262,12 +265,19 @@ class Skybot:
         """
         content_parts: list[str] = []
         tool_calls: list[ToolCallData] = []
-        events = provider.stream(LLMRequest(messages=messages, tools=tools), profile)
+        request = LLMRequest(
+            messages=messages,
+            tools=tools,
+            # 本次 SSE 已发过任何内容时，后续所有模型回合都禁止静默重试
+            allow_retry=not state["emitted"],
+        )
+        events = provider.stream(request, profile)
         try:
             for event in events:
                 if isinstance(event, TextDeltaEvent):
                     # 文字增量：来了就发，不等整句
                     content_parts.append(event.text)
+                    state["emitted"] = True
                     yield {"type": "delta", "text": event.text}
                 elif isinstance(event, ReasoningDeltaEvent):
                     # 推理内容隔离：不发给前端，也不并入正文
@@ -284,13 +294,16 @@ class Skybot:
                 close()
         return "".join(content_parts), tool_calls
 
-    def _run_stream_tool_call(self, slot: ToolCallData, messages: list[dict], trace: list[dict]):
+    def _run_stream_tool_call(
+        self, slot: ToolCallData, messages: list[dict], trace: list[dict], state: dict
+    ):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
         校验、分发、异常兜底全部复用 _execute_tool，和 /chat 的行为保持一致。
         raw_arguments 保持上游原文：这里才尝试解析，坏 JSON 继续软失败回喂。
         """
         tool_name = slot.name
+        state["emitted"] = True
         try:
             tool_args = json.loads(slot.raw_arguments or "{}")
         except json.JSONDecodeError:

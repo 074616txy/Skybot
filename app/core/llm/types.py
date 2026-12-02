@@ -36,6 +36,9 @@ class LLMRequest:
     tools: list[dict[str, Any]] | None = None
     temperature: float | None = None
     max_tokens: int | None = None
+    # 1E 重试红线：本次调用是否允许静默重试。
+    # Agent 在本次 SSE 请求已输出过文字 / 工具轨迹后，会把后续回合置为 False。
+    allow_retry: bool = True
 
 
 @dataclass(frozen=True)

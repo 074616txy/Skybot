@@ -11,6 +11,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
+from app.core import config
 from app.core.llm.errors import LLMError
 
 
@@ -38,7 +39,7 @@ class RetryPolicy:
         return attempt < self.max_retries and bool(getattr(error, "retryable", False))
 
 
-DEFAULT_RETRY_POLICY = RetryPolicy()
+DEFAULT_RETRY_POLICY = RetryPolicy(max_retries=config.LLM_MAX_RETRIES)
 
 
 class StreamRetryGuard:

@@ -81,6 +81,7 @@ def create_client(profile: Any) -> OpenAI:
 
     1D：分段超时。connect 管建连，read 在流式下同时是首包超时与分片空闲超时，
     不会因为整轮回答耗时长而被误杀。
+    1E：关闭 SDK 隐式重试（max_retries=0），重试完全由 retry.py 决定。
     测试通过替换本函数注入假客户端。
     """
     key = provider_cache_key(profile)
@@ -89,6 +90,7 @@ def create_client(profile: Any) -> OpenAI:
         client = OpenAI(
             api_key=profile.api_key,
             base_url=profile.base_url,
+            max_retries=0,
             timeout=httpx.Timeout(
                 connect=profile.connect_timeout,
                 read=profile.read_timeout,
