@@ -21,7 +21,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.core.config as config
-import app.core.llm as llm
+import app.core.llm.registry as llm_registry
 import app.core.models as models
 from app.core.llm.registry import get_provider, reset_providers
 from fastapi.testclient import TestClient
@@ -127,8 +127,9 @@ def install_mocks():
     )
     models.reset_registry()
     fake = _FakeClient()
-    llm.client_for = lambda profile: fake  # type: ignore[assignment]
-    llm._clients.clear()
+    # 1D 起 Provider 从 registry 取客户端；替身也迁到这个注入点
+    llm_registry.create_client = lambda profile: fake  # type: ignore[assignment]
+    reset_providers()
     # 不联网：MCP 工具定义直接给空列表（否则 Skybot 首次 chat 会去连 AIHOT）
     import app.agents.skybot as skybot_module
 
@@ -282,14 +283,14 @@ def test_reasoning_content_clean():
     class _ReasoningClient:
         chat = SimpleNamespace(completions=_ReasoningCompletions())
 
-    saved_client_for = llm.client_for
-    llm.client_for = lambda profile: _ReasoningClient()
+    saved_create_client = llm_registry.create_client
+    llm_registry.create_client = lambda profile: _ReasoningClient()
     reset_providers()
     try:
         profile = models.resolve("mock-a")
         response = get_provider(profile).generate(LLMRequest(messages=[]), profile)
     finally:
-        llm.client_for = saved_client_for
+        llm_registry.create_client = saved_create_client
         reset_providers()
 
     check("正文只含 content", response.content == "干净正文", response.content)

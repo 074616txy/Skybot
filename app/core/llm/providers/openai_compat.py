@@ -14,7 +14,20 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+import httpx
+import openai
+
 from app.core.llm.base import BaseLLMProvider
+from app.core.llm.errors import (
+    LLMAuthError,
+    LLMContextLengthError,
+    LLMError,
+    LLMInvalidRequestError,
+    LLMRateLimitError,
+    LLMServiceUnavailableError,
+    LLMStreamInterruptedError,
+    LLMTimeoutError,
+)
 from app.core.llm.types import (
     LLMRequest,
     LLMResponse,
@@ -60,6 +73,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         client = self._client_for(profile)
         payload = self._build_payload(request, profile, stream=True)
         stream = None
+        emitted_any = False
         try:
             stream = client.chat.completions.create(**payload, stream=True)
             calls: dict[int, dict[str, str]] = {}
@@ -77,16 +91,19 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
                 reasoning = getattr(delta, "reasoning_content", None)
                 if reasoning:
+                    emitted_any = True
                     yield ReasoningDeltaEvent(text=reasoning)
 
                 content = getattr(delta, "content", None)
                 if content:
+                    emitted_any = True
                     yield TextDeltaEvent(text=content)
 
                 for piece in getattr(delta, "tool_calls", None) or []:
                     self._merge_tool_piece(calls, piece)
 
             if calls:
+                emitted_any = True
                 yield ToolCallsReadyEvent(
                     tool_calls=[
                         ToolCallData(
@@ -97,7 +114,10 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                         for _, slot in sorted(calls.items())
                     ]
                 )
+            emitted_any = True
             yield StreamDoneEvent(finish_reason=finish_reason or "stop")
+        except Exception as exc:  # noqa: BLE001 - 统一映射后再抛
+            raise self._normalize_error(exc, profile, emitted_any=emitted_any) from exc
         finally:
             close = getattr(stream, "close", None)
             if callable(close):
@@ -128,14 +148,10 @@ class OpenAICompatibleProvider(BaseLLMProvider):
     # ---------- 内部步骤 ----------
 
     def _client_for(self, profile: "ModelProfile") -> Any:
-        """复用兼容门面的客户端缓存。
+        """从 registry 取客户端：超时与连接池按档案区分，测试替换 registry.create_client。"""
+        from app.core.llm import registry
 
-        1B 先不重做连接池；1D 再按 Provider / 地址 / 凭据 / 超时拆分，
-        届时测试替身也一起迁到新注入点。
-        """
-        from app.core import llm as llm_facade
-
-        return llm_facade.client_for(profile)
+        return registry.create_client(profile)
 
     def _build_payload(
         self, request: LLMRequest, profile: "ModelProfile", *, stream: bool
@@ -184,5 +200,56 @@ class OpenAICompatibleProvider(BaseLLMProvider):
     def _normalize_error(
         self, exc: BaseException, profile: "ModelProfile", *, emitted_any: bool = False
     ) -> BaseException:
-        """把 SDK 异常转成 errors.py 里的标准异常（1D 接入）。"""
-        return exc
+        """把 SDK / httpx 异常映射成统一 LLMError。
+
+        - 已经吐过内容的中断不能再伪装成“可重试”，统一成 LLMStreamInterruptedError；
+        - user_message 只写面向用户的中文，不包含密钥、地址和堆栈；
+        - 原始异常信息只进 detail，供服务端日志使用。
+        """
+        if isinstance(exc, LLMError):
+            return exc
+
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        detail = f"{type(exc).__name__}: {exc}"
+        common = {
+            "detail": detail,
+            "provider": getattr(profile, "provider", ""),
+            "upstream_status": status,
+        }
+
+        if emitted_any:
+            return LLMStreamInterruptedError(**common)
+
+        if isinstance(exc, (openai.APITimeoutError, httpx.TimeoutException)):
+            return LLMTimeoutError(**common)
+        if isinstance(exc, openai.APIConnectionError):
+            return LLMServiceUnavailableError(**common)
+        if isinstance(exc, openai.APIStatusError):
+            if status in (401, 403):
+                return LLMAuthError(**common)
+            if status == 429:
+                return LLMRateLimitError(**common)
+            if status == 400:
+                body = str(getattr(exc, "body", "") or "")
+                text = f"{exc} {body}".lower()
+                if any(
+                    marker in text
+                    for marker in (
+                        "context_length",
+                        "maximum context",
+                        "too many tokens",
+                        "上下文",
+                        "token 上限",
+                    )
+                ):
+                    return LLMContextLengthError(**common)
+                return LLMInvalidRequestError(**common)
+            if status is not None and status >= 500:
+                return LLMServiceUnavailableError(**common)
+            return LLMInvalidRequestError(**common)
+
+        return LLMError(
+            code="llm_error",
+            user_message="模型调用失败，请稍后重试。",
+            **common,
+        )

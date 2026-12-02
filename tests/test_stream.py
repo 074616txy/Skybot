@@ -21,7 +21,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.agents.skybot as skybot_module
-import app.core.llm as llm
+import app.core.llm.registry as llm_registry
 from app.agents.skybot import Skybot
 from app.memory.session_memory import SessionMemory
 
@@ -133,16 +133,16 @@ def build_skybot(stream_factory):
     skybot = Skybot(memory=SessionMemory(max_rounds=5))
     skybot._tools = []          # 跳过 MCP 拉取
     skybot._mcp_available = False
-    # 1C：流式也走 Provider，测试替身从 chat_with_tools_stream 迁到 llm.client_for
-    llm.client_for = lambda profile: _FakeClient(stream_factory)
+    # 1C：流式也走 Provider，测试替身从 chat_with_tools_stream 迁到 llm_registry.create_client
+    llm_registry.create_client = lambda profile: _FakeClient(stream_factory)
     return skybot
 
 
-ORIGINAL_CLIENT = llm.client_for
+ORIGINAL_CLIENT = llm_registry.create_client
 
 
 def restore():
-    llm.client_for = ORIGINAL_CLIENT
+    llm_registry.create_client = ORIGINAL_CLIENT
 
 
 # ---------- 1. 边收边发 ----------
@@ -285,7 +285,13 @@ def test_stream_failure():
 
     deltas = [e["text"] for e in events if e["type"] == "delta"]
     check("失败前已发出的增量保留", deltas == ["我先说", "一半"], str(deltas))
-    check("失败发 error 事件", events[-1]["type"] == "error" and "生成中断" in events[-1]["message"], str(events[-1]))
+    check(
+        "失败发 error 事件",
+        events[-1]["type"] == "error" and "生成中途中断" in events[-1]["message"],
+        str(events[-1]),
+    )
+    check("错误带统一 code", events[-1].get("code") == "llm_stream_interrupted", str(events[-1]))
+    check("错误带 retryable", events[-1].get("retryable") is False, str(events[-1]))
     check("失败不写记忆", skybot.memory.get_messages() == [], str(skybot.memory.get_messages()))
     check("失败不发 done", all(e["type"] != "done" for e in events))
 
@@ -369,7 +375,7 @@ def test_duplicate_tool_id_last_wins():
         tool_chunk(0, id="call_new", name="ulate", arguments='ion": "1+1"}'),
         _Chunk(_Delta(), finish_reason="tool_calls"),
     ]
-    llm.client_for = lambda profile: _FakeClient(
+    llm_registry.create_client = lambda profile: _FakeClient(
         lambda messages, tools, **kwargs: FakeStream(chunks)
     )
     reset_providers()
@@ -462,7 +468,7 @@ def test_http_disconnect_closes_upstream():
 
     original_mcp = skybot_module.aihot_mcp.get_tools_definition
     skybot_module.aihot_mcp.get_tools_definition = lambda: []
-    llm.client_for = lambda profile: _FakeClient(stream_factory)
+    llm_registry.create_client = lambda profile: _FakeClient(stream_factory)
 
     server = None
     server_thread = None
@@ -540,7 +546,7 @@ def test_endpoints():
     def stream_factory(messages, tools, **kwargs):
         return FakeStream([text_chunk("流"), text_chunk("式"), _Chunk(_Delta(), finish_reason="stop")])
 
-    llm.client_for = lambda profile: _FakeClient(stream_factory)
+    llm_registry.create_client = lambda profile: _FakeClient(stream_factory)
     try:
         client = TestClient(app)
 

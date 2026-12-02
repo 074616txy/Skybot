@@ -2,6 +2,7 @@ import json
 import logging
 
 from app.core.llm import SYSTEM_PROMPT
+from app.core.llm.errors import LLMError
 from app.core.llm.registry import get_provider
 from app.core.llm.types import (
     LLMRequest,
@@ -235,6 +236,16 @@ class Skybot:
             # 客户端断开（关页面/取消请求）：直接收尾，不写记忆
             logger.info("[流式] 客户端断开，已停止本轮生成")
             raise
+        except LLMError as e:
+            # 统一错误体系：message 保持可读，code / retryable 供前端做重试按钮；
+            # 事件名仍是 error，现有前端只读 message 也不受影响。
+            logger.warning(f"[流式] 模型调用失败：{e.code} {e.detail}")
+            yield {
+                "type": "error",
+                "code": e.code,
+                "message": e.user_message,
+                "retryable": e.retryable,
+            }
         except Exception as e:  # noqa: BLE001 - 流内失败只影响这一轮
             logger.warning(f"[流式] 生成失败：{type(e).__name__}: {e}")
             yield {

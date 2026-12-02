@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -6,8 +7,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from app.core import models
+from app.core.llm.errors import LLMError
 from app.core.session_manager import SessionManager
 from app.schemas.chat import ChatRequest, ChatResponse
+
+logger = logging.getLogger(__name__)
 
 # FastAPI 入口：把 Skybot 暴露成 HTTP 接口，同时托管最小 Web UI。
 
@@ -60,9 +64,14 @@ def chat(request: ChatRequest):
     profile = _resolve_profile(request.model_id)
     # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
     # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
-    answer, trace = skybot.chat(
-        question=request.question, user_context=request.user_context, profile=profile
-    )
+    try:
+        answer, trace = skybot.chat(
+            question=request.question, user_context=request.user_context, profile=profile
+        )
+    except LLMError as e:
+        # 统一错误体系 -> HTTP 状态码；只回 user_message，不泄漏上游堆栈和密钥
+        logger.warning(f"[chat] 模型调用失败：{e.code} {e.detail}")
+        raise HTTPException(status_code=e.http_status, detail=e.user_message)
 
     return ChatResponse(answer=answer, trace=trace)
 

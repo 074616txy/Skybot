@@ -13,6 +13,9 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
+from openai import OpenAI
+
 from app.core.llm.base import BaseLLMProvider
 from app.core.llm.providers import DeepSeekProvider, OpenAICompatibleProvider, OpenAIProvider
 from app.core.llm.types import ProviderKind
@@ -59,6 +62,7 @@ def normalize_provider(value: Any) -> ProviderKind | None:
 # ---------- Provider 实例缓存 ----------
 
 _instances: dict[tuple, BaseLLMProvider] = {}
+_clients: dict[tuple, OpenAI] = {}
 
 
 def provider_cache_key(profile: Any) -> tuple:
@@ -70,6 +74,30 @@ def provider_cache_key(profile: Any) -> tuple:
         profile.connect_timeout,
         profile.read_timeout,
     )
+
+
+def create_client(profile: Any) -> OpenAI:
+    """按档案建 OpenAI 客户端（带缓存）。
+
+    1D：分段超时。connect 管建连，read 在流式下同时是首包超时与分片空闲超时，
+    不会因为整轮回答耗时长而被误杀。
+    测试通过替换本函数注入假客户端。
+    """
+    key = provider_cache_key(profile)
+    client = _clients.get(key)
+    if client is None:
+        client = OpenAI(
+            api_key=profile.api_key,
+            base_url=profile.base_url,
+            timeout=httpx.Timeout(
+                connect=profile.connect_timeout,
+                read=profile.read_timeout,
+                write=10.0,
+                pool=10.0,
+            ),
+        )
+        _clients[key] = client
+    return client
 
 
 def get_provider(profile: Any) -> BaseLLMProvider:
@@ -84,5 +112,6 @@ def get_provider(profile: Any) -> BaseLLMProvider:
 
 
 def reset_providers() -> None:
-    """清空实例缓存；测试改配置后要用它。"""
+    """清空实例缓存与客户端缓存；测试改配置后要用它。"""
     _instances.clear()
+    _clients.clear()
