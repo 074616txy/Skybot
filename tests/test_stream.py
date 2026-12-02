@@ -16,13 +16,14 @@
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.agents.skybot as skybot_module
+import app.core.llm as llm
 from app.agents.skybot import Skybot
 from app.memory.session_memory import SessionMemory
-from tests._llm_doubles import install_provider
 
 PASSED: list[str] = []
 
@@ -50,9 +51,10 @@ class _ToolPiece:
 
 
 class _Delta:
-    def __init__(self, content=None, tool_calls=None):
+    def __init__(self, content=None, tool_calls=None, reasoning_content=None):
         self.content = content
         self.tool_calls = tool_calls
+        self.reasoning_content = reasoning_content
 
 
 class _Choice:
@@ -98,22 +100,49 @@ class FakeStream:
         self.closed = True
 
 
+class _FakeCompletions:
+    """把脚本化流包装成 OpenAI SDK 的 completions 接口。
+
+    流式返回 stream_factory 造的 FakeStream；非流式返回固定回答。
+    这样测试仍然从 Provider 边界往里灌原始分片，能覆盖 1C 的组装逻辑。
+    """
+
+    def __init__(self, stream_factory):
+        self._stream_factory = stream_factory
+
+    def create(self, *, model, messages, tools=None, stream=False, **kwargs):
+        if stream:
+            return self._stream_factory(messages, tools or [], **kwargs)
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="非流式回答", tool_calls=None),
+                    finish_reason="stop",
+                )
+            ]
+        )
+
+
+class _FakeClient:
+    def __init__(self, stream_factory):
+        self.chat = SimpleNamespace(completions=_FakeCompletions(stream_factory))
+
+
 def build_skybot(stream_factory):
     """造一个 Skybot：工具列表空（不碰 MCP），LLM 换成脚本化流。"""
     skybot = Skybot(memory=SessionMemory(max_rounds=5))
     skybot._tools = []          # 跳过 MCP 拉取
     skybot._mcp_available = False
-    skybot_module.chat_with_tools_stream = stream_factory
+    # 1C：流式也走 Provider，测试替身从 chat_with_tools_stream 迁到 llm.client_for
+    llm.client_for = lambda profile: _FakeClient(stream_factory)
     return skybot
 
 
-ORIGINAL_STREAM = skybot_module.chat_with_tools_stream
-ORIGINAL_PROVIDER = skybot_module.get_provider
+ORIGINAL_CLIENT = llm.client_for
 
 
 def restore():
-    skybot_module.chat_with_tools_stream = ORIGINAL_STREAM
-    skybot_module.get_provider = ORIGINAL_PROVIDER
+    llm.client_for = ORIGINAL_CLIENT
 
 
 # ---------- 1. 边收边发 ----------
@@ -284,7 +313,224 @@ def test_client_disconnect_closes_upstream():
     check("断开不写记忆", skybot.memory.get_messages() == [])
 
 
-# ---------- 7. 接口层：SSE 事件格式 + /chat 兼容 ----------
+def test_malformed_tool_json_soft_fails():
+    """流式下坏 JSON 参数不抛异常：记 error 轨迹，回喂后继续生成。"""
+    rounds: list[str] = []
+
+    def stream_factory(messages, tools, **kwargs):
+        if not rounds:
+            rounds.append("tool")
+            return FakeStream(
+                [
+                    tool_chunk(
+                        0,
+                        id="call_bad",
+                        name="local_calculate",
+                        arguments='{"expression":',
+                    ),
+                    _Chunk(_Delta(), finish_reason="tool_calls"),
+                ]
+            )
+        rounds.append("answer")
+        # 确认坏参数说明以 tool 消息回喂给了模型
+        assert any(m.get("role") == "tool" for m in messages if isinstance(m, dict))
+        return FakeStream([text_chunk("我重新算"), _Chunk(_Delta(), finish_reason="stop")])
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = list(skybot.stream_chat("算一下"))
+    finally:
+        restore()
+
+    errors = [
+        event["item"]
+        for event in events
+        if event["type"] == "trace" and event["item"]["type"] == "error"
+    ]
+    check(
+        "坏 JSON 发 error 轨迹",
+        bool(errors) and "不是合法 JSON" in errors[0]["message"],
+        str(errors),
+    )
+    check("坏 JSON 后仍能继续生成", any(e["type"] == "done" for e in events), str(events[-2:]))
+
+
+# ---------- 7. 分片重复 ID / 推理隔离 / 真实 HTTP 断连 ----------
+
+
+def test_duplicate_tool_id_last_wins():
+    """Provider 层：同一 index 重复出现非空 ID 时，以最后一次为准。"""
+    from app.core.llm.registry import get_provider, reset_providers
+    from app.core.llm.types import LLMRequest, ToolCallsReadyEvent
+    from app.core.models import ModelProfile
+
+    chunks = [
+        tool_chunk(0, id="call_old", name="local_calc", arguments='{"express'),
+        tool_chunk(0, id="call_new", name="ulate", arguments='ion": "1+1"}'),
+        _Chunk(_Delta(), finish_reason="tool_calls"),
+    ]
+    llm.client_for = lambda profile: _FakeClient(
+        lambda messages, tools, **kwargs: FakeStream(chunks)
+    )
+    reset_providers()
+    try:
+        profile = ModelProfile("dup-id", "重复 ID", "m", "https://relay.example/v1", "k")
+        events = list(get_provider(profile).stream(LLMRequest(messages=[]), profile))
+    finally:
+        reset_providers()
+        restore()
+
+    ready = [event for event in events if isinstance(event, ToolCallsReadyEvent)]
+    check("产出一 ToolCallsReady", len(ready) == 1, str(ready))
+    call = ready[0].tool_calls[0]
+    check("重复非空 ID 取最后一次", call.id == "call_new", call.id)
+    check("分片名字拼回", call.name == "local_calculate", call.name)
+    check(
+        "分片参数拼回且保留原文",
+        call.raw_arguments == '{"expression": "1+1"}',
+        call.raw_arguments,
+    )
+
+
+def test_reasoning_isolated_in_stream():
+    def stream_factory(messages, tools, **kwargs):
+        return FakeStream(
+            [
+                _Chunk(_Delta(reasoning_content="内部推理")),
+                text_chunk("干净回答"),
+                _Chunk(_Delta(), finish_reason="stop"),
+            ]
+        )
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = list(skybot.stream_chat("问题"))
+    finally:
+        restore()
+
+    deltas = "".join(e["text"] for e in events if e["type"] == "delta")
+    check("推理不进正文", deltas == "干净回答", deltas)
+    check(
+        "推理不进历史",
+        "内部推理" not in json.dumps(skybot.memory.get_messages(), ensure_ascii=False),
+    )
+
+
+def test_http_disconnect_closes_upstream():
+    """真实 HTTP 断连：响应层把 GeneratorExit 传到 Agent，再关闭上游流。"""
+    import logging
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from app.main import app, sessions
+
+    class SlowStream:
+        """每 50ms 吐一段：客户端断开时服务端一定还在写。"""
+
+        def __init__(self):
+            self.closed = False
+            self.yielded = 0
+
+        def __iter__(self):
+            for i in range(100):
+                self.yielded += 1
+                time.sleep(0.05)
+                yield text_chunk(f"第{i}段")
+
+        def close(self):
+            self.closed = True
+
+    holder: dict[str, SlowStream] = {}
+
+    def stream_factory(messages, tools, **kwargs):
+        holder["stream"] = SlowStream()
+        return holder["stream"]
+
+    logs: list[str] = []
+
+    class _Collect(logging.Handler):
+        def emit(self, record):
+            logs.append(record.getMessage())
+
+    handler = _Collect()
+    agent_logger = logging.getLogger("app.agents.skybot")
+    agent_logger.addHandler(handler)
+    agent_logger.setLevel(logging.INFO)
+
+    original_mcp = skybot_module.aihot_mcp.get_tools_definition
+    skybot_module.aihot_mcp.get_tools_definition = lambda: []
+    llm.client_for = lambda profile: _FakeClient(stream_factory)
+
+    server = None
+    server_thread = None
+    try:
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+
+        server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+        )
+        server_thread = threading.Thread(target=server.run, daemon=True)
+        server_thread.start()
+        deadline = time.time() + 10
+        while not server.started and time.time() < deadline:
+            time.sleep(0.05)
+        check("测试服务器已启动", server.started)
+
+        body = json.dumps({"question": "慢慢说", "session_id": "http-disconnect"}).encode("utf-8")
+        request = (
+            f"POST /chat/stream HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{port}\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("ascii") + body
+
+        client = socket.create_connection(("127.0.0.1", port), timeout=5)
+        client.sendall(request)
+        received = b""
+        deadline = time.time() + 5
+        while b"event: delta" not in received and time.time() < deadline:
+            chunk = client.recv(4096)
+            if not chunk:
+                break
+            received += chunk
+        check("断连前已收到首个 delta", b"event: delta" in received, received[:120])
+
+        started = time.time()
+        client.close()  # 真实 TCP 断连
+
+        deadline = time.time() + 4
+        while time.time() < deadline:
+            stream = holder.get("stream")
+            if stream is not None and stream.closed:
+                break
+            time.sleep(0.05)
+        elapsed = time.time() - started
+        check("断连后上游流被关闭", bool(holder.get("stream")) and holder["stream"].closed)
+        check("关闭及时（不是等自然结束）", elapsed < 3.0, f"{elapsed:.2f}s")
+        check(
+            "GeneratorExit 到达 Agent 未被吞",
+            any("客户端断开" in message for message in logs),
+            str(logs[-3:]),
+        )
+    finally:
+        if server is not None:
+            server.should_exit = True
+        if server_thread is not None:
+            server_thread.join(timeout=5)
+        skybot_module.aihot_mcp.get_tools_definition = original_mcp
+        agent_logger.removeHandler(handler)
+        restore()
+        sessions.delete_session("http-disconnect")
+
+
+# ---------- 8. 接口层：SSE 事件格式 + /chat 兼容 ----------
 
 
 def test_endpoints():
@@ -294,14 +540,7 @@ def test_endpoints():
     def stream_factory(messages, tools, **kwargs):
         return FakeStream([text_chunk("流"), text_chunk("式"), _Chunk(_Delta(), finish_reason="stop")])
 
-    class _Msg:
-        content = "非流式回答"
-        tool_calls = None
-
-    skybot_module.chat_with_tools_stream = stream_factory
-    skybot_module.get_provider = install_provider(
-        lambda messages, tools, **kwargs: _Msg()
-    )
+    llm.client_for = lambda profile: _FakeClient(stream_factory)
     try:
         client = TestClient(app)
 
@@ -335,6 +574,10 @@ def main():
     test_tool_error_event()
     test_stream_failure()
     test_client_disconnect_closes_upstream()
+    test_malformed_tool_json_soft_fails()
+    test_duplicate_tool_id_last_wins()
+    test_reasoning_isolated_in_stream()
+    test_http_disconnect_closes_upstream()
     test_endpoints()
 
     print(f"\n全部通过（{len(PASSED)} 项）")

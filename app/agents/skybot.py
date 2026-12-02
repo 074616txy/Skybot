@@ -1,9 +1,16 @@
 import json
 import logging
 
-from app.core.llm import SYSTEM_PROMPT, chat_with_tools_stream
+from app.core.llm import SYSTEM_PROMPT
 from app.core.llm.registry import get_provider
-from app.core.llm.types import LLMRequest
+from app.core.llm.types import (
+    LLMRequest,
+    ReasoningDeltaEvent,
+    StreamDoneEvent,
+    TextDeltaEvent,
+    ToolCallData,
+    ToolCallsReadyEvent,
+)
 from app.core.models import resolve as resolve_model
 from app.memory.session_memory import SessionMemory
 from app.mcp import aihot as aihot_mcp
@@ -172,11 +179,14 @@ class Skybot:
         设计要点：
           1. 只有完整跑完一轮才写记忆（user + assistant 各一次），
              失败的残片绝不进历史 —— 否则下次对话会带着半句"我算一下…"继续。
-          2. 工具调用的名字/ID/参数是分片到达的，按 index 拼接，收齐后才执行。
+          2. 分片组装已下沉到 Provider；Agent 只消费标准事件，再执行工具。
           3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
         """
         messages = self._build_messages(question, user_context)
         tools = self._load_tools()
+        # 流式与非流式共用同一个 Provider 入口；profile=None 仍用默认档
+        resolved = profile if profile is not None else resolve_model(None)
+        provider = get_provider(resolved)
         trace: list[dict] = []
         answer = ""
         call_count = 0
@@ -184,31 +194,32 @@ class Skybot:
         try:
             for _ in range(MAX_TOOL_ITERATIONS):
                 content_text, pending_calls = yield from self._consume_stream_once(
-                    messages, tools, profile
+                    messages, tools, provider, resolved
                 )
                 if not pending_calls:
                     answer = content_text
                     break
 
                 # 模型这一轮要调工具：先把"调用意图"写回历史（OpenAI 要求 assistant 的 tool_calls 在 tool 消息之前）
+                # 历史消息统一为纯 dict；reasoning_content 不写回。
                 messages.append(
                     {
                         "role": "assistant",
                         "content": content_text or None,
                         "tool_calls": [
                             {
-                                "id": slot["id"],
+                                "id": call.id,
                                 "type": "function",
-                                "function": {"name": slot["name"], "arguments": slot["arguments"]},
+                                "function": {"name": call.name, "arguments": call.raw_arguments},
                             }
-                            for _, slot in sorted(pending_calls.items())
+                            for call in pending_calls
                         ],
                     }
                 )
 
-                for _, slot in sorted(pending_calls.items()):
+                for call in pending_calls:
                     call_count += 1
-                    yield from self._run_stream_tool_call(slot, messages, trace)
+                    yield from self._run_stream_tool_call(call, messages, trace)
 
             if not answer:
                 # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
@@ -231,55 +242,46 @@ class Skybot:
                 "message": f"生成中断：{type(e).__name__}: {e}。已显示的内容保留，可以直接重试。",
             }
 
-    def _consume_stream_once(self, messages: list[dict], tools: list, profile=None):
-        """消费一次模型流（生成器）：边解析边 yield delta 事件，返回(本轮文字, 合并后的工具调用)。
+    def _consume_stream_once(self, messages: list[dict], tools: list, provider, profile):
+        """消费一次模型流（生成器）：把 Provider 的标准事件转成 delta 事件。
 
         用 `yield from` 调用它，既能实时把 delta 抛给上层，又能拿到 return 的汇总值。
-        工具调用分片的合并规则：按 index 分组，id 只取第一次出现的，name/arguments 累加。
+        工具调用分片由 Provider 按 index 拼好，这里只收 ToolCallsReady 的成品；
+        reasoning 事件直接丢弃，绝不进入正文和历史。
         """
         content_parts: list[str] = []
-        calls: dict[int, dict] = {}
-        stream = chat_with_tools_stream(messages, tools, profile=profile)
+        tool_calls: list[ToolCallData] = []
+        events = provider.stream(LLMRequest(messages=messages, tools=tools), profile)
         try:
-            for chunk in stream:
-                if not getattr(chunk, "choices", None):
+            for event in events:
+                if isinstance(event, TextDeltaEvent):
+                    # 文字增量：来了就发，不等整句
+                    content_parts.append(event.text)
+                    yield {"type": "delta", "text": event.text}
+                elif isinstance(event, ReasoningDeltaEvent):
+                    # 推理内容隔离：不发给前端，也不并入正文
                     continue
-                choice = chunk.choices[0]
-                delta = getattr(choice, "delta", None)
-                if delta is None:
+                elif isinstance(event, ToolCallsReadyEvent):
+                    tool_calls = event.tool_calls
+                elif isinstance(event, StreamDoneEvent):
+                    # 结束标记：工具结果已在事件里给过，这里不需要额外动作
                     continue
-
-                # 1) 文字增量：来了就发，不等整句
-                if getattr(delta, "content", None):
-                    content_parts.append(delta.content)
-                    yield {"type": "delta", "text": delta.content}
-
-                # 2) 工具调用分片：名字和参数都可能被切开，按 index 拼回去
-                for piece in getattr(delta, "tool_calls", None) or []:
-                    slot = calls.setdefault(piece.index, {"id": "", "name": "", "arguments": ""})
-                    if getattr(piece, "id", None):
-                        slot["id"] = piece.id
-                    function = getattr(piece, "function", None)
-                    if function is not None:
-                        if getattr(function, "name", None):
-                            slot["name"] += function.name
-                        if getattr(function, "arguments", None):
-                            slot["arguments"] += function.arguments
         finally:
-            # 正常结束、异常、客户端断连都会走到这里：关闭上游流，释放连接
-            close = getattr(stream, "close", None)
+            # 正常结束、异常、客户端断连都会走到这里：关闭上游事件流
+            close = getattr(events, "close", None)
             if callable(close):
                 close()
-        return "".join(content_parts), calls
+        return "".join(content_parts), tool_calls
 
-    def _run_stream_tool_call(self, slot: dict, messages: list[dict], trace: list[dict]):
+    def _run_stream_tool_call(self, slot: ToolCallData, messages: list[dict], trace: list[dict]):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
         校验、分发、异常兜底全部复用 _execute_tool，和 /chat 的行为保持一致。
+        raw_arguments 保持上游原文：这里才尝试解析，坏 JSON 继续软失败回喂。
         """
-        tool_name = slot["name"]
+        tool_name = slot.name
         try:
-            tool_args = json.loads(slot["arguments"] or "{}")
+            tool_args = json.loads(slot.raw_arguments or "{}")
         except json.JSONDecodeError:
             item = {"type": "error", "name": tool_name, "message": f"工具 {tool_name} 的参数不是合法 JSON"}
             trace.append(item)
@@ -288,9 +290,9 @@ class Skybot:
             messages.append(
                 {
                     "role": "tool",
-                    "tool_call_id": slot["id"],
+                    "tool_call_id": slot.id,
                     "content": (
-                        f"工具参数解析失败（arguments 不是合法 JSON）：{slot['arguments']!r}。请修正参数后重试。"
+                        f"工具参数解析失败（arguments 不是合法 JSON）：{slot.raw_arguments!r}。请修正参数后重试。"
                     ),
                 }
             )
@@ -309,7 +311,7 @@ class Skybot:
         yield {"type": "trace", "item": item}
 
         messages.append(
-            {"role": "tool", "tool_call_id": slot["id"], "content": outcome.content}
+            {"role": "tool", "tool_call_id": slot.id, "content": outcome.content}
         )
 
     def chat(self, question: str, user_context: dict | None = None, profile=None) -> tuple[str, list[dict]]:

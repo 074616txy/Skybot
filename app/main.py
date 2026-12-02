@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from app.core import models
 from app.core.session_manager import SessionManager
@@ -83,6 +84,17 @@ def _sse(event: dict) -> str:
     return f"event: {event_type}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
+_STREAM_END = object()
+
+
+def _next_event(stream):
+    """在线程里取下一个 Agent 事件；StopIteration 不能跨线程传播，用哨兵代替。"""
+    try:
+        return next(stream)
+    except StopIteration:
+        return _STREAM_END
+
+
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
     """流式聊天：同一套 ChatRequest，事件流回传 delta / trace / done / error。
@@ -96,13 +108,25 @@ def chat_stream(request: ChatRequest):
     # 同样在建流之前校验模型：非法 ID 直接 400 JSON，而不是流里发一个 error 事件
     profile = _resolve_profile(request.model_id)
 
-    def events():
-        # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
-        # 中文会乱码，所以这里统一由 json.dumps(ensure_ascii=False) + 下面的编码处理。
-        for event in skybot.stream_chat(
+    async def events():
+        # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
+        # finally 里显式关闭 Agent 生成器：HTTP 客户端断开时把 GeneratorExit
+        # 一路传给 Provider，再关闭上游模型流，不让请求在后台白跑。
+        stream = skybot.stream_chat(
             question=request.question, user_context=request.user_context, profile=profile
-        ):
-            yield _sse(event).encode("utf-8")
+        )
+        try:
+            while True:
+                event = await run_in_threadpool(_next_event, stream)
+                if event is _STREAM_END:
+                    break
+                # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
+                # 中文会乱码，所以统一由 json.dumps(ensure_ascii=False) + 这里的编码处理。
+                yield _sse(event).encode("utf-8")
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
 
     return StreamingResponse(
         events(),

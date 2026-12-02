@@ -15,7 +15,16 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
 from app.core.llm.base import BaseLLMProvider
-from app.core.llm.types import LLMRequest, LLMResponse, LLMStreamEvent, ToolCallData
+from app.core.llm.types import (
+    LLMRequest,
+    LLMResponse,
+    LLMStreamEvent,
+    ReasoningDeltaEvent,
+    StreamDoneEvent,
+    TextDeltaEvent,
+    ToolCallData,
+    ToolCallsReadyEvent,
+)
 
 if TYPE_CHECKING:
     from app.core.models import ModelProfile
@@ -37,7 +46,84 @@ class OpenAICompatibleProvider(BaseLLMProvider):
     def stream(
         self, request: LLMRequest, profile: "ModelProfile"
     ) -> Iterator[LLMStreamEvent]:
-        raise NotImplementedError("流式 Provider 调用将在 1C 接入")
+        """流式调用：按 index 组装工具分片，产出归一化事件。
+
+        事件顺序：文本 / 推理增量按到达顺序即时产出；
+        工具分片全部收齐后一次产出 ToolCallsReadyEvent；
+        最后产出 StreamDoneEvent。
+
+        - 重复的非空 ID 取最后一次（沿用现行行为）；
+        - ToolCallData 保留 raw_arguments，不做 json.loads 强校验；
+        - 推理内容只走 ReasoningDeltaEvent，不并入文本。
+        - 用 try/finally 关闭上游流：正常结束、异常、客户端断连都会释放连接。
+        """
+        client = self._client_for(profile)
+        payload = self._build_payload(request, profile, stream=True)
+        stream = None
+        try:
+            stream = client.chat.completions.create(**payload, stream=True)
+            calls: dict[int, dict[str, str]] = {}
+            finish_reason = "stop"
+            for chunk in stream:
+                if not getattr(chunk, "choices", None):
+                    continue
+                choice = chunk.choices[0]
+                if getattr(choice, "finish_reason", None):
+                    finish_reason = choice.finish_reason
+
+                delta = getattr(choice, "delta", None)
+                if delta is None:
+                    continue
+
+                reasoning = getattr(delta, "reasoning_content", None)
+                if reasoning:
+                    yield ReasoningDeltaEvent(text=reasoning)
+
+                content = getattr(delta, "content", None)
+                if content:
+                    yield TextDeltaEvent(text=content)
+
+                for piece in getattr(delta, "tool_calls", None) or []:
+                    self._merge_tool_piece(calls, piece)
+
+            if calls:
+                yield ToolCallsReadyEvent(
+                    tool_calls=[
+                        ToolCallData(
+                            id=slot["id"],
+                            name=slot["name"],
+                            raw_arguments=slot["arguments"],
+                        )
+                        for _, slot in sorted(calls.items())
+                    ]
+                )
+            yield StreamDoneEvent(finish_reason=finish_reason or "stop")
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+
+    @staticmethod
+    def _merge_tool_piece(calls: dict[int, dict[str, str]], piece: Any) -> None:
+        """把一个工具分片合并进按 index 分组的槽位。
+
+        name / arguments 是增量，累加；
+        ID 重复出现时以最后一次非空值为准（现有测试与线上行为都依赖这一点）。
+        """
+        index = getattr(piece, "index", 0)
+        slot = calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
+        piece_id = getattr(piece, "id", None)
+        if piece_id:
+            slot["id"] = piece_id
+        function = getattr(piece, "function", None)
+        if function is None:
+            return
+        name = getattr(function, "name", None)
+        if name:
+            slot["name"] += name
+        arguments = getattr(function, "arguments", None)
+        if arguments:
+            slot["arguments"] += arguments
 
     # ---------- 内部步骤 ----------
 
