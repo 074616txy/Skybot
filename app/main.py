@@ -153,12 +153,21 @@ def chat_stream(request: ChatRequest):
 # 只挂在 /ui 下，和 /chat 同源：页面里的 fetch("/chat") 不需要处理跨域，
 # 也不需要任何代理配置。
 
-# 静态资源单独放在 /ui/static，避免和 /ui 页面本身抢路由
-app.mount("/ui/static", StaticFiles(directory=WEB_DIR), name="ui-static")
+# Vite 构建产物在 app/web/dist/；静态资源（JS/CSS/assets）挂在 /ui/static
+DIST_DIR = WEB_DIR / "dist"
+_USE_DIST = DIST_DIR.is_dir()
+
+if _USE_DIST:
+    # 新 React 栈：挂 dist 目录，SPA 兜底用 /ui 路由返回 index.html
+    app.mount("/ui/static", StaticFiles(directory=DIST_DIR), name="ui-static")
+else:
+    # 降级：旧原生文件（dist 不存在时）
+    app.mount("/ui/static", StaticFiles(directory=WEB_DIR), name="ui-static")
 
 
 def _ui_page() -> FileResponse:
-    # 每次请求都读一次 index.html，改完刷新即可看到（开发体验简单直接）
+    if _USE_DIST:
+        return FileResponse(DIST_DIR / "index.html", media_type="text/html; charset=utf-8")
     return FileResponse(WEB_DIR / "index.html", media_type="text/html; charset=utf-8")
 
 
@@ -169,7 +178,12 @@ def ui() -> FileResponse:
 
 @app.get("/ui/", include_in_schema=False)
 def ui_with_slash() -> FileResponse:
-    # 两种写法都给页面，避免浏览器 307 跳转带来的相对路径问题
+    return _ui_page()
+
+
+# SPA 兜底：/ui/* 路径（前端路由）都返回 index.html
+@app.get("/ui/{full_path:path}", include_in_schema=False)
+def ui_spa(full_path: str) -> FileResponse:
     return _ui_page()
 
 
