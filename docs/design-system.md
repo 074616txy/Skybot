@@ -163,7 +163,71 @@
 
 ---
 
-## 六、待补章节
+## 六、App 外壳与页面切换
+
+### 结构
+图标轨为全局常驻外壳，宽度双档：展开 `--rail-w-full: 59px` / 收起 `--rail-w-slim: 35px`，点击底部切换按钮持久化到 localStorage。主内容区 `grid-area: 1/1`，多页叠放，切换时 opacity 淡入淡出（`--tr-page: 240ms ease`），框架不刷新。
+
+### 页面键
+| 键      | 内容         |
+|---------|--------------|
+| `chat`  | 聊天主页     |
+| `map`   | 团队地图     |
+| 其余    | 建设中占位页 |
+
+### 页面切换规则
+1. 点击图标轨图标 → `switchPage(key)`
+2. 当前页 `opacity: 0`，目标页 `display:flex` 后 rAF 双帧淡入至 `opacity: 1`
+3. 图标轨选中态跟随切换
+
+---
+
+## 七、可拖面板与去框化
+
+### 可拖面板
+- 左面板：`--left-w-min: 160px`，`--left-w-default: 220px`，`--left-w-max: 255px`
+- 右面板：`--right-w-min: 140px`，`--right-w-default: 200px`，`--right-w-max: 265px`
+- 拖柄宽 `--drag-w: 4px`，hover/拖动时高亮 accent；`mousedown → mousemove → mouseup` 全局监听
+- 宽度写入 localStorage，刷新后从 CSS 变量恢复
+
+### 去框化（聊天区顶栏 + 底栏）
+- `.chat-header` 和 `.chat-footer` 均设 `background: transparent`，无独立边框
+- 顶栏内容（标签页 + 胶囊）直接浮于 `bg-base` 之上；标签页 active 态用 `bg-raised` 底色区分
+- 底栏输入框保留自身边框，工具条按钮保留浮起感，整体与聊天区融为一体
+
+### Bot 身份胶囊（Zone 8）
+- 形如 MausBot 参照图：圆形头像 22px + bot 名字（600 weight）+ 彩色角色徽章
+- 容器：`border-radius: var(--r-full)`，`bg-raised` 底，`border: 1px solid gray-5`
+- 右对齐，`margin-left: auto`，宽度随内容自适应，最大 220px 文字截断
+
+---
+
+## 八、尺寸约束与适配规则
+
+### 窗口极值
+| 形态  | 宽度            | 适配行为                                                        |
+|-------|-----------------|---------------------------------------------------------------- |
+| 最小  | 900px / 高540px | 左面板160px，右面板140px，胶囊徽章隐藏，时间戳隐藏，工具条标签隐藏 |
+| 中间  | 1101–1400px     | 左190px，右170px                                                |
+| 最大  | ≥1600px         | 气泡最宽800px，聊天区 max-width 1100px 居中                      |
+
+### 拖动过程各区适配
+| 区域     | 收窄行为                               | 拉宽行为            |
+|----------|----------------------------------------|---------------------|
+| 左面板   | 会话名截断 ellipsis，时间戳隐藏         | 恢复显示            |
+| 右面板   | bot 名截断，任务名换行                  | 自然延展，不超265px |
+| 聊天主区 | 气泡跟随 `min(bubble-max, 92%)`，最窄320px | 气泡不超 bubble-max |
+| 状态卡   | 名字/签名/任务截断                      | 自然延展            |
+| 图标轨   | 双档切换，不受拖动影响                  | 仅两档，无中间态    |
+
+### 防溢出规则
+- 所有文字列均设 `min-width:0 + overflow:hidden + text-overflow:ellipsis + white-space:nowrap`
+- 消息气泡内文字 `word-break:break-word`，代码块 `overflow-x:auto`
+- 不允许出现全局横向滚动条（`body: overflow:hidden`）
+
+---
+
+## 九、待补章节
 
 - 深色/浅色主题切换（规格明确不做，占位）
 - 移动端响应式（目前仅桌面宽度）
