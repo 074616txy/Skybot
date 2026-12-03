@@ -5,6 +5,8 @@ import { ChatPage } from './components/ChatPage'
 import { TeamMapPage } from './components/TeamMapPage'
 import { WipPage } from './components/WipPage'
 import { SettingsPage } from './components/SettingsPage'
+import { FilesPage } from './components/FilesPage'
+import { SkillsPage } from './components/SkillsPage'
 
 export function App() {
   const activeView = useStore(s => s.activeView)
@@ -17,7 +19,9 @@ export function App() {
         {activeView === 'chat'    && <ChatPage />}
         {activeView === 'map'     && <TeamMapPage />}
         {activeView === 'setting' && <SettingsPage />}
-        {activeView !== 'chat' && activeView !== 'map' && activeView !== 'setting' && <WipPage view={activeView} />}
+        {activeView === 'files'   && <FilesPage />}
+        {activeView === 'idea'    && <SkillsPage />}
+        {activeView !== 'chat' && activeView !== 'map' && activeView !== 'setting' && activeView !== 'files' && activeView !== 'idea' && <WipPage view={activeView} />}
       </div>
     </div>
   )

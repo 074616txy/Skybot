@@ -2,7 +2,65 @@ import { useRef, useState, useCallback, useEffect } from 'react'
 import { useStore, useShallow, getActiveConvId } from '../store'
 import { BOTS, CONVS, BOT_REPLIES, MODEL_OPTIONS, PERM_OPTIONS, STATUS_META, type ChatMessage } from '../data'
 import { RightPanel } from './RightPanel'
-import { Plus, X } from 'lucide-react'
+import { Plus, X, Copy, MoreHorizontal, ArrowDown, Check } from 'lucide-react'
+
+// ── Day separator (C4) ────────────────────────────────────────────────────
+function DaySeparator({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 py-1">
+      <div className="flex-1 h-px bg-[#1a1a22]" />
+      <span className="text-[12px] text-[#3e3e4e] select-none">{label}</span>
+      <div className="flex-1 h-px bg-[#1a1a22]" />
+    </div>
+  )
+}
+
+// ── Empty chat state (C3) ──────────────────────────────────────────────────
+function EmptyChatState({ botName, sign }: { botName: string; sign: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-24 text-center">
+      <div className="w-16 h-16 rounded-2xl bg-[#22222c] bg-cover bg-center flex-shrink-0"
+        style={{ backgroundImage: "url('/ui/static/dog-avatar.png')" }} />
+      <div className="text-[17px] font-semibold text-[#e8e8f0]">{botName}</div>
+      <div className="max-w-[320px] text-[14px] text-[#5a5a70] leading-relaxed">{sign || '有什么我可以帮你的？'}</div>
+    </div>
+  )
+}
+
+// ── Message actions (C1) ───────────────────────────────────────────────────
+function MsgActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  function copy() {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    }).catch(() => {})
+  }
+  return (
+    <div className="absolute -top-7 right-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-[180ms] pointer-events-none group-hover:pointer-events-auto z-10">
+      <div className="flex items-center gap-0.5 bg-[#14141a] border border-[#2e2e3a] rounded-full px-1 py-0.5 shadow-md">
+        <button type="button" onClick={copy} title={copied ? '已复制' : '复制'}
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#5a5a70] hover:bg-[#22222c] hover:text-[#c8c8d8] transition-colors duration-[180ms]">
+          {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.5} />}
+        </button>
+        <button type="button" title="更多"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#5a5a70] hover:bg-[#22222c] hover:text-[#c8c8d8] transition-colors duration-[180ms]">
+          <MoreHorizontal size={13} strokeWidth={1.5} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ── Jump to latest (C2) ────────────────────────────────────────────────────
+function JumpToLatest({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label="跳到最新消息" title="跳到最新消息"
+      className="absolute left-1/2 bottom-4 -translate-x-1/2 z-10 flex items-center justify-center w-9 h-9 rounded-full border border-[#2e2e3a] bg-[#1a1a22] text-[#c8c8d8] shadow-lg hover:bg-[#22222c] transition-colors duration-[180ms]">
+      <ArrowDown size={18} strokeWidth={1.5} aria-hidden="true" />
+    </button>
+  )
+}
 
 // ── Tab bar ────────────────────────────────────────────────────────────────
 function TabBar() {
@@ -112,7 +170,7 @@ function TraceCard({ trace }: { trace: NonNullable<ChatMessage['trace']> }) {
 function MsgBubble({ msg }: { msg: ChatMessage & { streaming?: boolean } }) {
   const isUser = msg.role === 'user'
   return (
-    <div className={`flex items-start gap-3 max-w-[640px] ${isUser ? 'self-end flex-row-reverse' : 'self-start'}`}>
+    <div className={`group relative flex items-start gap-3 max-w-[640px] ${isUser ? 'self-end flex-row-reverse' : 'self-start'}`}>
       <div className="w-8 h-8 rounded-full bg-[#22222c] bg-cover bg-center flex-shrink-0 mt-0.5"
         style={{ backgroundImage: "url('/ui/static/dog-avatar.png')" }} />
       <div className={`rounded-[10px] px-3 py-2 text-[14px] leading-relaxed word-break-all min-w-0 ${
@@ -125,6 +183,7 @@ function MsgBubble({ msg }: { msg: ChatMessage & { streaming?: boolean } }) {
           <span className="inline-block text-[#7c9ef8] animate-[blink_900ms_step-end_infinite]">▍</span>
         )}
       </div>
+      <MsgActions text={msg.text} />
     </div>
   )
 }
@@ -211,15 +270,30 @@ export function ChatPage() {
 
   const convId = tabs.find(t => t.id === activeTabId)?.convId ?? 'c1'
   const msgs = history[convId] ?? []
+  const conv = CONVS.find(c => c.id === convId)
+  const bot = conv ? BOTS.find(b => b.id === conv.botId) : BOTS[0]
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
+  const [showJump, setShowJump] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+    setShowJump(false)
   }, [msgs, convId])
+
+  function handleScroll() {
+    const el = bodyRef.current; if (!el) return
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    setShowJump(!atBottom)
+  }
+
+  function jumpToLatest() {
+    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+    setShowJump(false)
+  }
 
   function autoGrow() {
     const el = textareaRef.current; if (!el) return
@@ -284,8 +358,14 @@ export function ChatPage() {
         </header>
 
         {/* Messages */}
-        <div ref={bodyRef} className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 flex flex-col gap-5">
-          {msgs.map((msg, i) => <MsgBubble key={i} msg={msg} />)}
+        <div ref={bodyRef} onScroll={handleScroll} className="relative flex-1 overflow-y-auto overscroll-contain px-5 py-4 flex flex-col gap-5">
+          {msgs.length === 0 && !sending
+            ? <EmptyChatState botName={bot?.name ?? 'Bot'} sign={bot?.sign ?? ''} />
+            : <>
+                <DaySeparator label="今天" />
+                {msgs.map((msg, i) => <MsgBubble key={i} msg={msg} />)}
+              </>
+          }
           {sending && (
             <div className="self-start flex items-center gap-3 max-w-[640px]">
               <div className="w-8 h-8 rounded-full bg-[#22222c] bg-cover bg-center flex-shrink-0"
@@ -293,6 +373,7 @@ export function ChatPage() {
               <div className="rounded-[10px] rounded-tl-[6px] px-3 py-2 bg-[#1a1a22] border border-[#22222c] text-[#7c9ef8] animate-[blink_900ms_step-end_infinite]">▍</div>
             </div>
           )}
+          {showJump && <JumpToLatest onClick={jumpToLatest} />}
         </div>
 
         {/* Footer: input (去框化，transparent) */}
