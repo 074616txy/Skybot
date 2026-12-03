@@ -7,6 +7,9 @@ import { WipPage } from './components/WipPage'
 import { SettingsPage } from './components/SettingsPage'
 import { FilesPage } from './components/FilesPage'
 import { SkillsPage } from './components/SkillsPage'
+import { AutomationsPage } from './components/AutomationsPage'
+import { InboxPage } from './components/InboxPage'
+import { CommandPalette } from './components/CommandPalette'
 
 export function App() {
   const activeView = useStore(s => s.activeView)
@@ -21,8 +24,13 @@ export function App() {
         {activeView === 'setting' && <SettingsPage />}
         {activeView === 'files'   && <FilesPage />}
         {activeView === 'idea'    && <SkillsPage />}
-        {activeView !== 'chat' && activeView !== 'map' && activeView !== 'setting' && activeView !== 'files' && activeView !== 'idea' && <WipPage view={activeView} />}
+        {activeView === 'note'    && <AutomationsPage />}
+        {activeView === 'search'  && <InboxPage />}
+        {activeView !== 'chat' && activeView !== 'map' && activeView !== 'setting'
+          && activeView !== 'files' && activeView !== 'idea' && activeView !== 'note'
+          && activeView !== 'search' && <WipPage view={activeView} />}
       </div>
+      <CommandPalette />
     </div>
   )
 }

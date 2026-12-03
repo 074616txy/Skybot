@@ -18,6 +18,7 @@ export interface Conv {
   name: string
   time: string
   botId: string
+  unread?: number
 }
 
 export interface Tab {
@@ -59,11 +60,11 @@ export const BOTS: Bot[] = [
 ]
 
 export const CONVS: Conv[] = [
-  { id: 'c1', icon: '📁', name: 'Q4 研究项目',   time: '2m ago',  botId: 'b1' },
-  { id: 'c2', icon: '💬', name: '网站重设计对话', time: '12m ago', botId: 'b2' },
+  { id: 'c1', icon: '📁', name: 'Q4 研究项目',   time: '2m ago',  botId: 'b1', unread: 3 },
+  { id: 'c2', icon: '💬', name: '网站重设计对话', time: '12m ago', botId: 'b2', unread: 1 },
   { id: 'c3', icon: '📄', name: '数据清洗脚本',   time: '1h ago',  botId: 'b3' },
   { id: 'c4', icon: '💬', name: '头脑风暴会话',   time: '3h ago',  botId: 'b1' },
-  { id: 'c5', icon: '📁', name: 'API 重构任务',   time: '昨天',    botId: 'b4' },
+  { id: 'c5', icon: '📁', name: 'API 重构任务',   time: '昨天',    botId: 'b4', unread: 7 },
 ]
 
 export const PERM_OPTIONS = [

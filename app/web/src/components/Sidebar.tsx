@@ -81,6 +81,11 @@ export function Sidebar() {
                 <span className="text-[12px] flex-shrink-0">{c.icon}</span>
                 <span className="flex-1 truncate">{c.name}</span>
                 <span className="text-[11px] text-[#3e3e4e] flex-shrink-0 hidden sm:block">{c.time}</span>
+                {(c.unread ?? 0) > 0 && (
+                  <span className="flex-shrink-0 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-[#7c9ef8] text-[#0e0e11] text-[10px] font-bold px-1">
+                    {c.unread! > 99 ? '99+' : c.unread}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
