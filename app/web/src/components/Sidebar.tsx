@@ -1,14 +1,14 @@
 import { useRef } from 'react'
-import { useStore } from '../store'
+import { useStore, useShallow } from '../store'
 import { BOTS, CONVS, STATUS_META } from '../data'
 import { BotStatusZone } from './BotStatusZone'
 
 export function Sidebar() {
-  const { leftW, setLeftW, tabs, activeTabId, convs, switchConv } = useStore(s => ({
+  const { leftW, setLeftW, tabs, activeTabId, convs, switchConv } = useStore(useShallow(s => ({
     leftW: s.leftW, setLeftW: s.setLeftW,
     tabs: s.tabs, activeTabId: s.activeTabId,
     convs: s.convs, switchConv: s.switchConv,
-  }))
+  })))
 
   const activeConvId = tabs.find(t => t.id === activeTabId)?.convId ?? 'c1'
 

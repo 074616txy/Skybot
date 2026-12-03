@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStore } from '../store'
+import { useStore, useShallow } from '../store'
 import { BOTS, STATUS_META, type TaskItem } from '../data'
 
 function TaskGroup({ title, items, needsAction, collapsed, onToggle, onCheck, onConfirm }: {
@@ -64,10 +64,10 @@ function TaskGroup({ title, items, needsAction, collapsed, onToggle, onCheck, on
 }
 
 export function RightPanel() {
-  const { rightW, rpBotId, tasks, toggleTask, confirmTask } = useStore(s => ({
+  const { rightW, rpBotId, tasks, toggleTask, confirmTask } = useStore(useShallow(s => ({
     rightW: s.rightW, rpBotId: s.rpBotId,
     tasks: s.tasks, toggleTask: s.toggleTask, confirmTask: s.confirmTask,
-  }))
+  })))
 
   const bot = BOTS.find(b => b.id === rpBotId) ?? BOTS[0]
   const st = STATUS_META[bot.status]

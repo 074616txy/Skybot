@@ -1,11 +1,11 @@
-import { useStore } from '../store'
+import { useStore, useShallow } from '../store'
 import { BOTS, STATUS_META } from '../data'
 
 export function BotStatusZone() {
-  const { botCardsOpen, toggleBotCards } = useStore(s => ({
+  const { botCardsOpen, toggleBotCards } = useStore(useShallow(s => ({
     botCardsOpen: s.botCardsOpen,
     toggleBotCards: s.toggleBotCards,
-  }))
+  })))
 
   return (
     <div className="flex-shrink-0 border-b border-[#1a1a22]">

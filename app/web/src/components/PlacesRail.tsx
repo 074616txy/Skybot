@@ -1,4 +1,4 @@
-import { type ActiveView, useStore } from '../store'
+import { type ActiveView, useStore, useShallow } from '../store'
 import { MessageSquare, Map, Search, FileText, Lightbulb, NotebookPen, Settings, Shirt, BookOpen, ChevronLeft } from 'lucide-react'
 
 const NAV_ITEMS: { view: ActiveView; icon: React.ReactNode; label: string }[] = [
@@ -14,12 +14,12 @@ const NAV_ITEMS: { view: ActiveView; icon: React.ReactNode; label: string }[] = 
 ]
 
 export function PlacesRail() {
-  const { activeView, setActiveView, railSlim, toggleRailSlim } = useStore(s => ({
+  const { activeView, setActiveView, railSlim, toggleRailSlim } = useStore(useShallow(s => ({
     activeView: s.activeView,
     setActiveView: s.setActiveView,
     railSlim: s.railSlim,
     toggleRailSlim: s.toggleRailSlim,
-  }))
+  })))
 
   const w = railSlim ? 'w-9' : 'w-[59px]'
 

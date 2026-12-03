@@ -1,15 +1,15 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
-import { useStore, getActiveConvId } from '../store'
+import { useStore, useShallow, getActiveConvId } from '../store'
 import { BOTS, CONVS, BOT_REPLIES, MODEL_OPTIONS, PERM_OPTIONS, STATUS_META, type ChatMessage } from '../data'
 import { RightPanel } from './RightPanel'
 import { Plus, X } from 'lucide-react'
 
 // ── Tab bar ────────────────────────────────────────────────────────────────
 function TabBar() {
-  const { tabs, activeTabId, switchTab, closeTab, addTab } = useStore(s => ({
+  const { tabs, activeTabId, switchTab, closeTab, addTab } = useStore(useShallow(s => ({
     tabs: s.tabs, activeTabId: s.activeTabId,
     switchTab: s.switchTab, closeTab: s.closeTab, addTab: s.addTab,
-  }))
+  })))
   return (
     <div className="flex items-end gap-0.5 overflow-x-auto scrollbar-none flex-shrink-0 min-w-0">
       {tabs.map(tab => (
@@ -47,7 +47,7 @@ function TabBar() {
 
 // ── Bot capsule ────────────────────────────────────────────────────────────
 function BotCapsule() {
-  const { tabs, activeTabId } = useStore(s => ({ tabs: s.tabs, activeTabId: s.activeTabId }))
+  const { tabs, activeTabId } = useStore(useShallow(s => ({ tabs: s.tabs, activeTabId: s.activeTabId })))
   const convId = tabs.find(t => t.id === activeTabId)?.convId ?? 'c1'
   const conv = CONVS.find(c => c.id === convId)
   const bot = conv ? BOTS.find(b => b.id === conv.botId) : BOTS[0]
@@ -200,14 +200,14 @@ function CtxRing({ frac, model }: { frac: number; model: string }) {
 
 // ── Main chat page ─────────────────────────────────────────────────────────
 export function ChatPage() {
-  const { tabs, activeTabId, history, pushMessage, selPerm, setSelPerm, selModel, setSelModel, ctxFrac, bumpCtx, rightW, setRightW } = useStore(s => ({
+  const { tabs, activeTabId, history, pushMessage, selPerm, setSelPerm, selModel, setSelModel, ctxFrac, bumpCtx, rightW, setRightW } = useStore(useShallow(s => ({
     tabs: s.tabs, activeTabId: s.activeTabId,
     history: s.history, pushMessage: s.pushMessage,
     selPerm: s.selPerm, setSelPerm: s.setSelPerm,
     selModel: s.selModel, setSelModel: s.setSelModel,
     ctxFrac: s.ctxFrac, bumpCtx: s.bumpCtx,
     rightW: s.rightW, setRightW: s.setRightW,
-  }))
+  })))
 
   const convId = tabs.find(t => t.id === activeTabId)?.convId ?? 'c1'
   const msgs = history[convId] ?? []
