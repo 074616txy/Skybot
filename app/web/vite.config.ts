@@ -4,7 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
 
 export default defineConfig({
-  mode: 'development',
   plugins: [
     react(),
     tailwindcss(),
