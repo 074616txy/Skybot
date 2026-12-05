@@ -48,7 +48,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-[#0A0A0A]">
+    <div className="flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative">
+      {/* 悬浮渐隐顶栏：absolute，不占流内高度 */}
       <TopBar
         running={running}
         onToggleDemo={() => setRunning(r => !r)}
