@@ -1,0 +1,5341 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+app/
+  agents/
+    skybot.py
+  core/
+    config.py
+    llm.py
+    models.py
+    session_manager.py
+  knowledge/
+    loader.py
+    retriever.py
+  mcp/
+    __init__.py
+    aihot.py
+  memory/
+    session_memory.py
+    session_store.py
+  schemas/
+    chat.py
+  tools/
+    __init__.py
+    calculator.py
+    knowledge.py
+    validation.py
+  web/
+    app.js
+    index.html
+    style.css
+  main.py
+docs/
+  project-brief.md
+  tasks.md
+tests/
+  test_knowledge_retrieval.py
+  test_models.py
+  test_session_persistence.py
+  test_stream.py
+  test_tool_validation.py
+  test_ui.py
+.gitignore
+.repomixignore
+README.md
+requirements.txt
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path=".repomixignore">
+# 密钥与运行时数据
+.env
+.env.*
+data/
+*.key
+*.pem
+
+# Python 环境与缓存
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 编辑器与本机文件
+.idea/
+.acl-fix/
+AGENT-ALIGNMENT.md
+
+# Git 与打包产物
+.git/
+node_modules/
+repomix-output*
+
+# 杂项
+*.db
+*.sqlite
+*.log
+</file>
+
+<file path="app/core/models.py">
+# app/core/models.py
+# =====================================================
+# 模型档案表：哪些模型可以选、每个怎么连。
+#
+# 为什么要单独一层？
+#   "可选模型"不是写死在接口里的常量，而是配置：默认档沿用旧的 LLM_* 三个变量，
+#   额外档用 LLM_MODELS（JSON 数组）声明。这样换模型/加模型不用改代码。
+#
+# 三条安全约定：
+#   1. 密钥只留在服务端：ModelProfile 不出接口，对外只露 id / label；
+#   2. 客户端只能传 id，不能传地址和密钥 —— 否则等于让调用方决定请求打到哪；
+#   3. 非法 id 在"开始生成之前"就报错，不要等流开了再中断。
+# =====================================================
+
+import json
+import logging
+from dataclasses import dataclass
+
+from app.core import config
+
+logger = logging.getLogger(__name__)
+
+# 默认档的固定 ID：客户端不传 model_id 时就用它
+DEFAULT_MODEL_ID = "default"
+
+
+class UnknownModelError(ValueError):
+    """请求里的 model_id 不在可选列表里。"""
+
+
+@dataclass(frozen=True)
+class ModelProfile:
+    """一套"怎么调这个模型"的完整配置（含密钥，只在服务端流转）。"""
+
+    id: str
+    label: str
+    model: str
+    base_url: str
+    api_key: str
+
+
+def _default_profile() -> ModelProfile:
+    """默认档：沿用项目原有的 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL_ID。"""
+    return ModelProfile(
+        id=DEFAULT_MODEL_ID,
+        label="默认模型",
+        model=config.LLM_MODEL or "",
+        base_url=config.LLM_BASE_URL or "",
+        api_key=config.LLM_API_KEY or "",
+    )
+
+
+def _parse_profiles(raw: str | None) -> list[ModelProfile]:
+    """解析 LLM_MODELS。任何一条坏配置都只跳过并记 warning，不让服务起不来。"""
+    if not raw:
+        return []
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        logger.warning(f"[模型配置] LLM_MODELS 不是合法 JSON，已忽略：{e}")
+        return []
+
+    if not isinstance(data, list):
+        logger.warning("[模型配置] LLM_MODELS 必须是 JSON 数组，已忽略")
+        return []
+
+    profiles: list[ModelProfile] = []
+    for item in data:
+        if not isinstance(item, dict):
+            logger.warning(f"[模型配置] 跳过非法条目（不是对象）：{item!r}")
+            continue
+
+        model_id = str(item.get("id") or "").strip()
+        model = str(item.get("model") or "").strip()
+        # base_url / api_key 允许省略：省略就继承默认档，方便"同一个服务换模型名"
+        base_url = str(item.get("base_url") or config.LLM_BASE_URL or "").strip()
+        api_key = str(item.get("api_key") or config.LLM_API_KEY or "").strip()
+
+        if not model_id or model_id == DEFAULT_MODEL_ID:
+            logger.warning(f"[模型配置] 跳过无效或与默认档冲突的 id：{model_id!r}")
+            continue
+        if not model:
+            logger.warning(f"[模型配置] 跳过缺少 model 字段的配置：{model_id!r}")
+            continue
+        if not base_url:
+            logger.warning(f"[模型配置] 跳过缺少服务地址的配置：{model_id!r}")
+            continue
+
+        profiles.append(
+            ModelProfile(
+                id=model_id,
+                label=str(item.get("label") or model_id),
+                model=model,
+                base_url=base_url,
+                api_key=api_key,
+            )
+        )
+    return profiles
+
+
+_registry: dict[str, ModelProfile] | None = None
+
+
+def reset_registry() -> None:
+    """清掉缓存，下次重新读配置。测试改环境变量后要用它。"""
+    global _registry
+    _registry = None
+
+
+def registry() -> dict[str, ModelProfile]:
+    """可选模型表：default 档 + LLM_MODELS 里的额外档（按配置顺序）。"""
+    global _registry
+    if _registry is None:
+        profiles = {DEFAULT_MODEL_ID: _default_profile()}
+        for profile in _parse_profiles(config.LLM_MODELS):
+            if profile.id in profiles:
+                logger.warning(f"[模型配置] 重复的模型 id，已跳过：{profile.id}")
+                continue
+            profiles[profile.id] = profile
+        _registry = profiles
+    return _registry
+
+
+def resolve(model_id: str | None) -> ModelProfile:
+    """把客户端传的 model_id 换成配置；None / 空串用默认档。"""
+    if model_id is None or not str(model_id).strip():
+        return registry()[DEFAULT_MODEL_ID]
+    key = str(model_id).strip()
+    profile = registry().get(key)
+    if profile is None:
+        raise UnknownModelError(f"未知的模型 ID：{key}")
+    return profile
+
+
+def public_models() -> list[dict]:
+    """对外暴露的列表：只有 id 和显示名，绝不带地址和密钥。"""
+    return [{"id": p.id, "label": p.label} for p in registry().values()]
+</file>
+
+<file path="app/core/session_manager.py">
+# app/core/session_manager.py
+# =====================================================
+# 会话注册表：按 session_id 隔离对话记忆。
+#
+# 为什么需要它？
+#   之前 app/main.py 用全局单例 `skybot = Skybot()`，所有用户/请求共用一个 Skybot，
+#   从而共用一个 SessionMemory —— A 问的问题 B 能看到，数据"串台"。
+#
+# 解决思路：每个 session_id 拥有属于自己的 Skybot 实例（含独立 SessionMemory），
+#   不同 session_id 之间完全隔离。谁来过就记谁的，按 ID 各自取回。
+#
+# 何时清理会话？
+#   会话是带记忆的，不能无限增长（否则内存泄漏）。这里用一个"有序字典 + 数量上限"：
+#   超过 max_sessions 时，淘汰最久没用的会话（LRU，Least Recently Used）。
+#
+# 与磁盘的关系（记忆持久化后新增）：
+#   · 内存里的 Skybot 被 LRU 淘汰，只是"忘了这个人"，磁盘文件不动；
+#     下次同一 session_id 再来，会从磁盘恢复历史，对话可以接着聊。
+#   · 也就是说：内存是缓存，磁盘才是记忆的家。缓存可以丢，家不能丢。
+# =====================================================
+
+import logging
+from collections import OrderedDict
+
+from app.agents.skybot import Skybot
+from app.memory.session_memory import SessionMemory
+from app.memory.session_store import SessionStore
+
+logger = logging.getLogger(__name__)
+
+
+class SessionManager:
+    def __init__(self, max_sessions: int = 100, store: SessionStore | None = None, max_rounds: int = 5):
+        # OrderedDict：既能当字典用，又能记住"插入顺序"，LRU 淘汰靠它
+        self.max_sessions = max_sessions
+        # 每个会话保留几轮记忆（内存裁剪和磁盘恢复共用同一个值）
+        self.max_rounds = max_rounds
+        # 存储层可注入：线上用默认 data/sessions，测试时传临时目录
+        self.store = store if store is not None else SessionStore()
+        # key=session_id, value=Skybot 实例
+        self._sessions: "OrderedDict[str, Skybot]" = OrderedDict()
+
+    def get_session(self, session_id: str) -> Skybot:
+        """取某个会话的 Skybot；若不存在则惰性创建，并做 LRU 淘汰。"""
+        # 已存在：从队尾"挪到队尾"表示"最近用过"（LRU 关键操作）
+        if session_id in self._sessions:
+            skybot = self._sessions.pop(session_id)   # 先取出
+            self._sessions[session_id] = skybot       # 再插回 = 变成最新
+            return skybot
+
+        # 不存在：从磁盘恢复历史（没有文件就是新会话），再造一个独立 Skybot
+        skybot = Skybot(memory=self._build_memory(session_id))
+        self._sessions[session_id] = skybot
+
+        # 超过上限：淘汰最久没用过的（队首）
+        if len(self._sessions) > self.max_sessions:
+            evicted_id, _ = self._sessions.popitem(last=False)   # popitem(last=False) 弹队首
+            # 只淘汰内存实例，磁盘文件保留：下次再来还能恢复（见文件头说明）
+            logger.info(f"[会话] LRU 淘汰内存会话 {evicted_id}（磁盘历史保留）")
+
+        return skybot
+
+    def _build_memory(self, session_id: str) -> SessionMemory:
+        """从磁盘恢复一段历史，并挂上"变了就落盘"的回调。"""
+        history = self.store.load(session_id)
+        if history:
+            logger.info(f"[记忆持久化] 会话 {session_id} 已从磁盘恢复 {len(history)} 条消息")
+
+        # 用默认参数把 session_id 绑进闭包，避免循环里变量被后面改写
+        def save(messages: list[dict], sid: str = session_id) -> None:
+            self.store.save(sid, messages)
+
+        return SessionMemory(
+            max_rounds=self.max_rounds,
+            initial_messages=history,
+            on_change=save,
+        )
+
+    # 可选：测试 / 运维时主动清理某个会话的内存实例（磁盘历史保留）
+    def remove_session(self, session_id: str):
+        self._sessions.pop(session_id, None)
+
+    # 可选：彻底删除某个会话——内存实例和磁盘文件一起清掉
+    def delete_session(self, session_id: str) -> bool:
+        self.remove_session(session_id)
+        return self.store.delete(session_id)
+
+    # 可选：当前会话数量
+    def __len__(self) -> int:
+        return len(self._sessions)
+</file>
+
+<file path="app/knowledge/loader.py">
+# app/knowledge/loader.py
+# =====================================================
+# 【知识库读取层】递归读取本地 Markdown / TXT，切成带来源信息的片段。
+#
+# 为什么先切分再检索？
+#   LLM 的上下文有限，整篇文档塞进去既贵又吵。检索的最小单位是"片段"（chunk），
+#   每个片段都要能回答两个问题：内容是什么？出自哪个文件的哪一节？
+#   所以片段里必须带元数据（相对路径 + 标题链），否则答完没法让人去核对出处。
+#
+# 安全边界（本阶段硬性要求）：
+#   1. 只读：这里没有任何写文件、改文件、删文件的代码。
+#   2. 只读根目录内的 .md / .txt：路径先 resolve，再确认仍在根目录内，
+#      防止符号链接或 ../ 把读取范围扩到知识库之外。
+#   3. 用户文件不进 Git：data/knowledge/ 已在 .gitignore 里。
+#
+# 切分策略：
+#   · Markdown 按标题层级切成"节"，标题链（如 "安装 > Windows"）作为片段标题；
+#   · 一节太长就按空行（段落）继续切，单段仍超长则硬切并带少量重叠，
+#     保证片段不会大到把上下文撑爆，也不会在句中断得太碎。
+# =====================================================
+
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# 只认这两种后缀：其他格式（pdf/docx）需要额外解析库，本阶段明确不做
+SUPPORTED_SUFFIXES = (".md", ".txt")
+
+# 单个片段的目标长度（字符数）。太小会把一句话切断，太大又会挤占上下文。
+MAX_CHUNK_CHARS = 600
+
+# 硬切长段落时的重叠长度：让跨切点的句子在两块里都出现，避免检索漏掉
+CHUNK_OVERLAP_CHARS = 80
+
+# Markdown 标题：1~6 级，允许 "## 标题 ##" 这种收尾井号
+_HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+
+
+@dataclass
+class Chunk:
+    """一个可检索的片段。"""
+
+    # 相对知识库根目录的路径（用 / 分隔，跨平台稳定，也方便人直接定位）
+    rel_path: str
+    # 标题链，如 "安装 > Windows"；纯 TXT 没有标题时用文件名
+    title: str
+    # 片段正文
+    text: str
+    # 本节内第几块（从 0 开始），仅用于排查重复
+    ordinal: int = 0
+    # 预留：将来加向量检索时放相似度等附加信息，现在不用
+    extra: dict = field(default_factory=dict)
+
+
+class KnowledgeLoader:
+    def __init__(self, root: str | Path, max_chunk_chars: int = MAX_CHUNK_CHARS):
+        self.root = Path(root)
+        self.max_chunk_chars = max(1, max_chunk_chars)
+
+    # ---------- 文件发现 ----------
+
+    def _iter_files(self) -> list[Path]:
+        """列出根目录内所有可读资料；目录缺失时返回空列表（不抛异常）。"""
+        if not self.root.is_dir():
+            logger.warning(f"[知识库] 资料目录不存在或不是目录：{self.root}")
+            return []
+
+        root_resolved = self.root.resolve()
+        files: list[Path] = []
+        for path in sorted(self.root.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                continue
+            # 关键防线：resolve() 后必须仍在根目录内。
+            # 符号链接、junction 指到外部目录时，这里会把它们挡掉。
+            try:
+                path.resolve().relative_to(root_resolved)
+            except ValueError:
+                logger.warning(f"[知识库] 跳过根目录之外的文件：{path}")
+                continue
+            files.append(path)
+        return files
+
+    def _read_text(self, path: Path) -> str | None:
+        """读文件；编码错误 / 无权限 / 空文件都只记 warning 并跳过，不打断整次检索。"""
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            # 常见于 Windows 记事本另存的 GBK 文件：先试带 BOM 的 UTF-8，再放弃
+            try:
+                text = path.read_text(encoding="utf-8-sig")
+            except (UnicodeDecodeError, OSError) as e:
+                logger.warning(f"[知识库] 编码无法识别，跳过 {path}：{e}")
+                return None
+        except OSError as e:
+            logger.warning(f"[知识库] 读取失败，跳过 {path}：{e}")
+            return None
+
+        if not text.strip():
+            logger.info(f"[知识库] 空文件，跳过 {path}")
+            return None
+        return text
+
+    # ---------- 对外入口 ----------
+
+    def load_chunks(self) -> list[Chunk]:
+        """读取并切分全部资料。
+
+        每次都重新读盘：文件改了，下一次检索立刻生效，不需要重启服务。
+        代价是要重复分词建索引——资料量小的时候完全可以接受，这一点写在 README 里。
+        """
+        chunks: list[Chunk] = []
+        for path in self._iter_files():
+            text = self._read_text(path)
+            if text is None:
+                continue
+            rel_path = path.relative_to(self.root).as_posix()
+            chunks.extend(self._split_markdown(rel_path, text))
+        return chunks
+
+    # ---------- 切分 ----------
+
+    def _split_markdown(self, rel_path: str, text: str) -> list[Chunk]:
+        """按标题切节，再把过长的节按段落切开。"""
+        lines = text.splitlines()
+        is_markdown = rel_path.lower().endswith(".md")
+
+        chunks: list[Chunk] = []
+        heading_stack: list[tuple[int, str]] = []  # [(级别, 标题)]
+        body: list[str] = []
+
+        def flush():
+            """把当前累积的正文按标题链切块落盘（内部函数，直接改外层局部变量）。"""
+            if not body:
+                return
+            section_text = "\n".join(body).strip()
+            body.clear()
+            if not section_text:
+                return
+            title = self._title_of(heading_stack, rel_path)
+            for ordinal, piece in enumerate(self._piecewise(section_text)):
+                chunks.append(
+                    Chunk(rel_path=rel_path, title=title, text=piece, ordinal=ordinal)
+                )
+
+        for line in lines:
+            match = _HEADING_PATTERN.match(line) if is_markdown else None
+            if not match:
+                body.append(line)
+                continue
+
+            # 遇到新标题：先把上一节收尾
+            flush()
+            level = len(match.group(1))
+            heading_text = match.group(2).strip()
+            # 同级或更高级的标题，把栈里比它深/等的标题弹掉，保持"标题链"正确
+            while heading_stack and heading_stack[-1][0] >= level:
+                heading_stack.pop()
+            heading_stack.append((level, heading_text))
+
+        flush()
+        return chunks
+
+    @staticmethod
+    def _title_of(heading_stack: list[tuple[int, str]], rel_path: str) -> str:
+        if heading_stack:
+            return " > ".join(text for _, text in heading_stack)
+        # 纯 TXT 或 Markdown 开头没有标题：用文件名兜底，至少能定位到文件
+        return Path(rel_path).stem
+
+    def _piecewise(self, text: str) -> list[str]:
+        """把一节切成不超过 max_chunk_chars 的若干块。
+
+        先按空行分段，能装下就合并；单段本身超长就硬切（带重叠）。
+        """
+        if len(text) <= self.max_chunk_chars:
+            return [text]
+
+        pieces: list[str] = []
+        buffer = ""
+
+        def push_buffer():
+            nonlocal buffer
+            if buffer.strip():
+                pieces.append(buffer.strip())
+            buffer = ""
+
+        for para in re.split(r"\n\s*\n", text):
+            para = para.strip()
+            if not para:
+                continue
+            # 单段就超长：先收掉缓冲，再硬切这一段
+            if len(para) > self.max_chunk_chars:
+                push_buffer()
+                pieces.extend(self._hard_split(para))
+                continue
+            # 合并后超长：先把缓冲落一块，再从这里重新累积
+            if len(buffer) + len(para) + 2 > self.max_chunk_chars:
+                push_buffer()
+            buffer = f"{buffer}\n\n{para}" if buffer else para
+
+        push_buffer()
+        return pieces
+
+    def _hard_split(self, para: str) -> list[str]:
+        """按固定长度硬切，并在切点处向后重叠一点，避免跨块的句子两边都没有。"""
+        step = self.max_chunk_chars - CHUNK_OVERLAP_CHARS
+        return [para[i : i + self.max_chunk_chars] for i in range(0, len(para), step)]
+</file>
+
+<file path="app/knowledge/retriever.py">
+# app/knowledge/retriever.py
+# =====================================================
+# 【检索层】用 jieba 分词 + BM25 给片段排序。
+#
+# 为什么是 BM25 而不是向量检索？
+#   BM25 是经典的关键词打分算法，效果稳定、零训练、本地跑、可解释：
+#   它能告诉你"命中了哪些词、分怎么来的"。第一版先用它把链路跑通，
+#   只有实测发现"问法换了词就搜不到"这类语义问题，才值得升级到 Embedding。
+#   本阶段明确不做向量库（详见 docs/tasks.md 的边界）。
+#
+# BM25 的三个直觉（公式不用背，理解这三件事就够）：
+#   1. TF：查询词在片段里出现越多分越高，但有饱和——出现 10 次不会比 3 次高 3 倍；
+#   2. IDF：越少见的词越值钱。"的""是"这种到处都是的词几乎不加分；
+#   3. 长度归一：长片段天然命中更多词，所以按长度做惩罚，避免长文通吃。
+#
+# 每次检索都重建索引：文件改了立刻生效，不需要重启进程。
+# 资料量还小的时候这点开销可以忽略；资料变大后再谈增量索引或缓存。
+# =====================================================
+
+import logging
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import jieba
+from rank_bm25 import BM25Okapi
+
+from app.core.config import KNOWLEDGE_DIR
+from app.knowledge.loader import Chunk, KnowledgeLoader
+
+logger = logging.getLogger(__name__)
+
+# jieba 首次加载会往 stderr 打一行"Building prefix dict..."，关掉免得污染日志
+jieba.setLogLevel(logging.WARNING)
+
+# 停用词：这些词几乎每个片段都有，留着只会稀释真正的关键词
+# （只收最少必要的一批，避免误杀"本地""资料"这类有信息量的词）
+_STOPWORDS = {
+    "的", "了", "是", "在", "和", "与", "及", "或", "我", "你", "他", "她", "它",
+    "我们", "你们", "他们", "这", "那", "这个", "那个", "一个", "一下", "什么",
+    "怎么", "如何", "为什么", "吗", "呢", "吧", "啊", "呀", "的话", "就", "都",
+    "也", "还", "有", "没有", "有没", "可以", "能", "会", "要", "请", "帮我",
+    "告诉", "问", "问题", "the", "a", "an", "of", "to", "is", "are", "and",
+    "or", "in", "on", "for", "with", "what", "how", "why", "do", "does",
+}
+
+# 纯符号 / 空白：分词结果里常出现，去掉
+_PUNCT_ONLY = re.compile(r"^[\W_]+$", re.UNICODE)
+
+
+def tokenize(text: str) -> list[str]:
+    """把中英文文本切成 BM25 用的词元。
+
+    jieba 的精确模式对中文友好，英文单词会被整体保留；
+    统一小写后，英文大小写不影响匹配。
+    """
+    if not text:
+        return []
+    tokens: list[str] = []
+    for raw in jieba.lcut(text.lower()):
+        token = raw.strip()
+        if not token or token in _STOPWORDS or _PUNCT_ONLY.match(token):
+            continue
+        tokens.append(token)
+    return tokens
+
+
+@dataclass
+class SearchHit:
+    chunk: Chunk
+    score: float
+
+
+class KnowledgeRetriever:
+    def __init__(self, root: str | Path | None = None, top_k: int = 5):
+        # 不传 root 就用配置里的 KNOWLEDGE_DIR（默认项目下 data/knowledge/）
+        self.root = Path(root) if root is not None else Path(KNOWLEDGE_DIR)
+        self.top_k = top_k
+        self.loader = KnowledgeLoader(self.root)
+
+    @property
+    def available(self) -> bool:
+        """资料目录是否存在。目录不在时，工具可以直接给出"资料库未配置"的回答。"""
+        return self.root.is_dir()
+
+    def search(self, query: str, top_k: int | None = None) -> list[SearchHit]:
+        """检索并返回得分最高的片段；没有命中就返回空列表（不编造结果）。"""
+        if not isinstance(query, str) or not query.strip():
+            return []
+
+        chunks = self.loader.load_chunks()
+        if not chunks:
+            return []
+
+        query_tokens = tokenize(query)
+        if not query_tokens:
+            # 整句都是停用词/标点（比如"你好吗"），算不出有效关键词，
+            # 与其乱给结果，不如老实返回空
+            return []
+
+        # 每个片段的词元 = 标题词元 ×2 + 正文词元。
+        # 标题重复一次是刻意的"轻量加权"：标题命中通常比正文某处提及更相关。
+        # 过滤掉分词后为空的片段：BM25 遇到空文档会算出除零/NaN，直接不参与打分。
+        indexed: list[tuple[Chunk, list[str]]] = []
+        for chunk in chunks:
+            tokens = tokenize(chunk.title) * 2 + tokenize(chunk.text)
+            if tokens:
+                indexed.append((chunk, tokens))
+        if not indexed:
+            return []
+
+        scorer = BM25Okapi([tokens for _, tokens in indexed])
+        scores = scorer.get_scores(query_tokens)
+
+        limit = self.top_k if top_k is None else max(1, top_k)
+        ranked = sorted(
+            (
+                SearchHit(chunk=chunk, score=float(score))
+                for (chunk, _), score in zip(indexed, scores)
+                if score > 0
+            ),
+            key=lambda hit: hit.score,
+            reverse=True,
+        )
+        return ranked[:limit]
+
+
+def default_retriever() -> KnowledgeRetriever:
+    """给工具层用的默认检索器（每次调用都新读盘，保证看到最新文件）。"""
+    return KnowledgeRetriever()
+</file>
+
+<file path="app/mcp/__init__.py">
+
+</file>
+
+<file path="app/mcp/aihot.py">
+# app/mcp/aihot.py
+# =====================================================
+# 【外部工具接入层】AIHOT 情报站，通过 MCP 协议接入。
+#
+# 为什么放在 app/mcp/ 而不是 app/tools/？
+#   MCP 负责"怎么连外部服务"，而 tools 负责"agent 能用哪些能力"，
+#   两者是不同的东西。以后还可能有 sqlite、github、搜索引擎等
+#   更多 MCP 服务，每个单独一个文件放这里，tools 里不堆这些"连接物"。
+#
+# 职责：
+#   1. 连接 AIHOT 的 MCP 端点（HTTP 传输，非本地 stdio）
+#   2. 把 MCP 工具定义 转成 LLM 能懂的 OpenAI Function Calling 格式
+#   3. 提供 call_tool() 同步入口，让 agent 能真实调用工具、取回数据
+#
+# 为什么用 MCP？
+#   MCP 是"AI 应用 ↔ 外部工具"的标准协议（类比 USB）。
+#   我们不必自己写 AIHOT 的 HTTP 请求，而是当一个 MCP Client，
+#   AIHOT 已经实现了 MCP Server，暴露了一堆"情报工具"。
+#
+# 同步 / 异步的桥接：
+#   MCP 客户端是异步的（asyncio）。但 skybot.chat() 是同步函数。
+#   这里用一个巧妙的"桥"：在 call_tool() 内部用 asyncio.run() 跑异步逻辑，
+#   对外仍是普通同步函数，调用方无感。这是 agent 工程里常用的手段。
+# =====================================================
+
+import asyncio
+import threading
+
+import httpx2
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from app.core.config import AIHOT_MCP_URL
+
+
+def _make_client() -> httpx2.AsyncClient:
+    """构造一个"直连"的 HTTP 客户端。
+
+    为什么必须直连？
+    这套开发的 Windows 机器上设置了系统代理(127.0.0.1:12450)，
+    但代理软件没启动。httpx 默认会读取系统代理，导致走到死代理、
+    "目标计算机积极拒绝"，所有外网请求失败。
+    这里显式传 proxy=None，强制不走代理、直连 AIHOT。
+
+    注意：mcp 库内部用的是 httpx2（httpx2 与 httpx 是两套独立库），
+    所以这里必须返回 httpx2.AsyncClient，切勿换成 httpx。
+    """
+    return httpx2.AsyncClient(proxy=None, trust_env=False)
+
+
+# ------------------------------------------------------------------
+# 同步/异步桥接：MCP 是 asyncio 的，但 skybot.chat() / FastAPI 同步路由是同步的。
+# ------------------------------------------------------------------
+def _run_sync(coro):
+    """在一个可用的 event loop 里执行异步协程，对调用方表现为同步。
+
+    为什么要专门封装而不是直接 asyncio.run()？
+    - asyncio.run() 只能在没有 running loop 的地方用。
+    - 当前 /chat 是同步路由，FastAPI 会把它丢进线程池执行，
+      线程池线程里通常没有 running loop，直接 asyncio.run() 可以。
+    - 但若将来某处从 async 上下文（async 路由、或另一个 loop 里）调用本函数，
+      asyncio.run() 会直接抛 RuntimeError，且每次新建/销毁 loop 也有开销。
+    因此这里做两层处理：
+      1. 若调用方不在 running loop 中 → 直接 asyncio.run（干净、最简）。
+      2. 若调用方已在 running loop 中 → 另起一个后台线程，在线程里跑
+         asyncio.run，避免与正在运行的 loop 冲突（这也是 mcp 常见做法）。
+
+    ⚠️ 局限（不宣称"巧妙"）：这是"同步方法调用异步 MCP"的妥协。
+       每次调用都会连接一次 AIHOT（见 _call_tool_async），属于低频工具调用，
+       可接受。若未来要高频调用，应把整个链路改成 async 并复用连接。
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        # 没有 running loop → 最简单路径，直接开一个新 loop 执行
+        return asyncio.run(coro)
+
+    # 已在 running loop 中 → 新起线程，让线程里独立建 loop 执行，互不干扰
+    result_holder = {}
+
+    def _runner():
+        result_holder["result"] = asyncio.run(coro)
+
+    thread = threading.Thread(target=_runner)
+    thread.start()
+    thread.join()
+    return result_holder["result"]
+
+# ------------------------------------------------------------------
+# 1) 我们暴露给 LLM 的 AIHOT 工具白名单
+#
+# 刻意只挑几个够用的，而不是把 AIHOT 全部 11 个工具都丢给 LLM。
+# 原因：工具越少，LLM 越不容易选错（指令遵循更稳），维护也简单。
+# 等以后需要更多，再逐个加上即可。
+# ------------------------------------------------------------------
+TOOL_WHITELIST = [
+    "aihot_get_latest",     # 最近 24h / 7d 的情报精选（验收主工具）
+    "aihot_search",         # 按关键词搜索历史情报
+    "aihot_get_hot_topics", # 当前热点话题
+]
+
+
+# Smart cache：避免每次对话都重新握手连接 MCP
+async def _get_tools() -> list:
+    """从 MCP Server 拉取所有工具定义。"""
+    client = _make_client()
+    async with streamable_http_client(AIHOT_MCP_URL, http_client=client) as (read, write):
+        async with ClientSession(read, write) as session:
+            result = await session.list_tools()
+            return result.tools
+
+
+# ------------------------------------------------------------------
+# 2) 工具定义转换：MCP(JSON Schema) → OpenAI Function Calling
+#
+# 其实两者都基于 JSON Schema，结构几乎一样，只需对字段做一层映射：
+#   MCP Tool:  name / description / input_schema
+#   OpenAI:    type=function, function.{name, description, parameters}
+# ------------------------------------------------------------------
+def _to_openai_function(tool) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": tool.input_schema,  # 直接复用 MCP 的 JSON Schema
+        },
+    }
+
+
+def get_tools_definition() -> list:
+    """返回传给 LLM 的 tools= 参数（按白名单筛出，并转成 OpenAI 格式）。"""
+    # 每次连接拉取工具定义（带一次进程内缓存，降低握手成本）
+    if not hasattr(get_tools_definition, "_cache"):
+        tools = _run_sync(_get_tools())
+        get_tools_definition._cache = tools
+    return [
+        _to_openai_function(t)
+        for t in get_tools_definition._cache
+        if t.name in TOOL_WHITELIST
+    ]
+
+
+# ------------------------------------------------------------------
+# 3) 执行工具：真正的异步 MCP 调用，包一层同步门面（facade）
+# ------------------------------------------------------------------
+async def _call_tool_async(name: str, arguments: dict) -> str:
+    client = _make_client()
+    async with streamable_http_client(AIHOT_MCP_URL, http_client=client) as (read, write):
+        async with ClientSession(read, write) as session:
+            result = await session.call_tool(name, arguments)
+            # AIHOT 的返回是 text 类型的 content，拼成字符串返回
+            texts = [c.text for c in result.content if hasattr(c, "text")]
+            return "\n".join(texts)
+
+
+def call_tool(name: str, arguments: dict) -> str:
+    """同步入口：执行一个工具调用，返回工具文本结果。"""
+    return _run_sync(_call_tool_async(name, arguments))
+</file>
+
+<file path="app/memory/session_memory.py">
+# 会话记忆模块
+# 作用：让 Skybot 记住对话上下文，能连续对话。
+#
+# 原理：LLM 本身无状态，它只看到这一次发给它的 Prompt。
+#       "记忆"就是把之前若干轮的对话历史存起来，下次提问前拼进 Prompt 再发给 LLM。
+#
+# 当前实现：短期会话记忆，只保留最近 max_rounds 轮。
+#   内存里仍是这份 messages 列表（快），每次变化后通过 on_change 回调交给 SessionStore
+#   落盘（慢 IO 不写进本类）。这样"记什么、留几轮"的逻辑和"怎么存文件"的职责分开。
+#
+#   为什么要 on_change 回调，而不是在本类里直接 import SessionStore？
+#     因为记忆逻辑不该知道存储介质是 JSON、数据库还是别的。
+#     本类只管"变了，通知一声"，存哪儿由外部（SessionManager）决定。
+
+class SessionMemory:
+    def __init__(self, max_rounds: int = 5, initial_messages: list | None = None, on_change=None):
+        # 最多记住多少轮对话
+        self.max_rounds = max_rounds
+        # 变化通知回调：签名 on_change(messages: list[dict])，可为 None（纯内存模式）
+        self._on_change = on_change
+        # 消息列表，每条是 {"role": "user"|"assistant", "content": str}
+        # initial_messages 用于从磁盘恢复历史；没有就是空记忆（新会话）
+        self.messages = list(initial_messages or [])
+        # 恢复出来的历史可能超过当前 max_rounds（比如配置从 10 调到 5），
+        # 这里按同一套规则先裁一次，保证内存里的份量始终受控。
+        self._trim()
+
+    def add_user(self, content: str):
+        self.messages.append({"role": "user", "content": content})
+        self._trim()
+        self._persist()
+
+    def add_assistant(self, content: str):
+        self.messages.append({"role": "assistant", "content": content})
+        self._trim()
+        self._persist()
+
+    # 返回完整的消息历史（通常传给 LLM 作为 messages 的一部分）
+    def get_messages(self) -> list:
+        return list(self.messages)
+
+    # 返回最近几轮的"对话历史文本"，方便拼进 Prompt
+    def get_context_text(self) -> str:
+        if not self.messages:
+            return ""
+        lines = []
+        for msg in self.messages:
+            role = "用户" if msg["role"] == "user" else "Skybot"
+            lines.append(f"{role}: {msg['content']}")
+        return "\n".join(lines)
+
+    def clear(self):
+        self.messages.clear()
+        self._persist()
+
+    # 只保留最近 max_rounds 轮（每轮占 user + assistant 两条）
+    def _trim(self):
+        max_messages = self.max_rounds * 2
+        if len(self.messages) > max_messages:
+            self.messages = self.messages[-max_messages:]
+
+    # 通知外部"记忆变了"，把保存动作交给存储层。
+    # 传副本（list(...)）是刻意的：存储层即使改动这个列表，也不会反作用到内存状态。
+    # 存储层内部已经吞掉异常，所以这里不需要 try/except，保存失败不会打断 /chat。
+    def _persist(self):
+        if self._on_change is None:
+            return
+        self._on_change(list(self.messages))
+</file>
+
+<file path="app/memory/session_store.py">
+# app/memory/session_store.py
+# =====================================================
+# 会话持久化存储：把一段对话历史（list[dict]）读写成本地 JSON 文件。
+#
+# 为什么要把"存储"单独成一层？
+#   SessionMemory 只负责"记什么、留几轮"（会话逻辑）；
+#   本模块只负责"怎么落到磁盘、坏了怎么办"（存储职责）。
+#   两边职责分开，将来换数据库只改这一层，会话逻辑不用动。
+#
+# 目录布局：data/sessions/<session_id>.json，每个会话一个文件。
+#   {"session_id": "user-alice", "messages": [{"role": "user", "content": "..."}]}
+#
+# 三条硬性要求（对应任务清单第一阶段的边界）：
+#   1. session_id 来自客户端，绝不能让它跳出存储目录（目录穿越）。
+#   2. 写文件不能留下"半截 JSON"（先写临时文件，再原子替换）。
+#   3. 存储故障不能把 /chat 打挂：读失败降级为空记忆，写失败只记 warning。
+# =====================================================
+
+import json
+import logging
+import os
+import re
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# 项目根目录：本文件在 app/memory/ 下，向上两级就是 skybot-agent/。
+# 用绝对路径做默认值，避免"从别的目录启动 uvicorn"时把数据写到意想不到的地方。
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_BASE_DIR = _PROJECT_ROOT / "data" / "sessions"
+
+# session_id 白名单：首字符必须是字母或数字，后续允许字母、数字、下划线、短横线、点，最长 64。
+# 为什么要白名单而不是拉黑 "../"？因为客户端可以变着法编码路径，
+# 只有"只允许安全字符"才能根本杜绝 session_id 拼进路径时的目录穿越。
+_SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+# 只接受对话历史里合法的角色：工具轨迹（trace）不进长期记忆，
+# 所以这里不需要 tool/system。读到别的角色一律丢弃（防止外部文件注入奇怪内容）。
+_ALLOWED_ROLES = ("user", "assistant")
+
+
+class SessionStore:
+    def __init__(self, base_dir: str | os.PathLike | None = None):
+        # base_dir 可注入：测试时传临时目录，线上用默认的 data/sessions
+        self.base_dir = Path(base_dir) if base_dir is not None else DEFAULT_BASE_DIR
+        # 每个会话一把锁：同一会话的并发写在进程内串行，避免互相覆盖。
+        # （跨进程的并发由"原子替换"兜底：最坏结果是后写覆盖先写，但文件本身始终完整。）
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+
+    # ---------- 路径与校验 ----------
+
+    def _lock_for(self, session_id: str) -> threading.Lock:
+        """取某个会话专属的写锁；不存在则惰性创建。"""
+        with self._locks_guard:
+            lock = self._locks.get(session_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._locks[session_id] = lock
+            return lock
+
+    def _path_for(self, session_id: str) -> Path:
+        """把 session_id 换成磁盘路径；非法 ID 直接抛 ValueError。
+
+        为什么抛而不是返回 None？让调用方（load/save/delete）自己决定怎么降级，
+        校验失败属于"调用方传错了参数"，不是存储故障。
+        """
+        if not isinstance(session_id, str) or not _SESSION_ID_PATTERN.match(session_id):
+            raise ValueError(f"非法的 session_id: {session_id!r}")
+
+        path = self.base_dir / f"{session_id}.json"
+
+        # 双保险：即使上面的正则将来被人放宽了，这里再确认最终路径仍在存储目录内。
+        # 注意：这里刻意用 abspath/normcase 做纯字符串比较，而不是 resolve()。
+        #   Windows 上 resolve() 会尝试打开文件句柄去解析真实路径：
+        #     · 并发写时会让另一个线程的 os.replace 报 WinError 5（访问被拒绝）；
+        #     · 目标文件刚被原子替换时，它返回的路径形式不稳定，偶发判定"逃出目录"。
+        #   目录穿越的真正防线是上面的白名单（不允许分隔符、不允许首字符是点），
+        #   这里只是再兜一层，不需要碰文件系统。
+        target_parent = os.path.dirname(os.path.abspath(str(path)))
+        base_abs = os.path.abspath(str(self.base_dir))
+        if os.path.normcase(target_parent) != os.path.normcase(base_abs):
+            raise ValueError(f"session_id 试图逃出存储目录: {session_id!r}")
+
+        return path
+
+    @staticmethod
+    def _sanitize(messages: list, session_id: str) -> list[dict]:
+        """清洗磁盘上读到的消息：只保留 role 合法、content 是字符串的条目。"""
+        cleaned: list[dict] = []
+        for item in messages:
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role")
+            content = item.get("content")
+            if role in _ALLOWED_ROLES and isinstance(content, str):
+                cleaned.append({"role": role, "content": content})
+            else:
+                logger.warning(f"[记忆持久化] 会话 {session_id} 中有非法消息，已丢弃：{item!r}")
+        return cleaned
+
+    # ---------- 对外三个方法：load / save / delete ----------
+
+    def load(self, session_id: str) -> list[dict]:
+        """读取会话历史。
+
+        返回 list[dict]：读失败也返回 []（新会话效果），绝不抛异常——
+        因为调用发生在 /chat 的请求路径上，存储挂了也要让聊天继续。
+        """
+        try:
+            path = self._path_for(session_id)
+        except ValueError as e:
+            logger.warning(f"[记忆持久化] {e}，按新会话处理")
+            return []
+
+        # 文件不存在 = 这个会话还没落过盘，属于正常情况，不报警
+        if not path.exists():
+            return []
+
+        # 读也走同一把会话锁：Windows 上若一个线程正在 os.replace，
+        # 另一个线程同时 read_text，可能撞出 WinError 5（文件被占用）。
+        with self._lock_for(session_id):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                # 损坏 / 无权限 / 被占用：降级为空记忆，并留下 warning 便于排查
+                logger.warning(f"[记忆持久化] 读取会话 {session_id} 失败，降级为空记忆：{e}")
+                return []
+
+        # 兼容两种形状：带外层包装的 dict，或直接是消息数组
+        messages = data.get("messages") if isinstance(data, dict) else data
+        if not isinstance(messages, list):
+            logger.warning(f"[记忆持久化] 会话 {session_id} 的 JSON 结构不对，降级为空记忆")
+            return []
+
+        return self._sanitize(messages, session_id)
+
+    def save(self, session_id: str, messages: list[dict]) -> bool:
+        """保存会话历史；成功返回 True，失败返回 False（只记 warning，不抛）。"""
+        try:
+            path = self._path_for(session_id)
+        except ValueError as e:
+            logger.warning(f"[记忆持久化] {e}，本次不落盘")
+            return False
+
+        payload = {"session_id": session_id, "messages": messages}
+        tmp_name = None  # 记录临时文件，失败时清理
+
+        with self._lock_for(session_id):
+            try:
+                # 目录按需创建：没有会话时不产生空目录
+                self.base_dir.mkdir(parents=True, exist_ok=True)
+
+                # 关键点 1：临时文件必须和目标文件在同一个目录（同一文件系统），
+                #           这样 os.replace 才是原子的；跨盘 replace 会退化成复制。
+                with tempfile.NamedTemporaryFile(
+                    "w",
+                    encoding="utf-8",
+                    dir=self.base_dir,
+                    prefix=f".{session_id}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as f:
+                    tmp_name = f.name
+                    # ensure_ascii=False：中文按原样存，文件可读、体积更小
+                    json.dump(payload, f, ensure_ascii=False)
+                    f.flush()
+                    # 关键点 2：先让操作系统把数据写到磁盘，再替换，
+                    #           避免断电后"文件存在但内容是空的"。
+                    os.fsync(f.fileno())
+
+                # 关键点 3：原子替换。读者要么读到旧文件、要么读到新文件，
+                #           永远不会读到写了一半的 JSON。
+                #           Windows 上若别的进程正好打开着目标文件，replace 会短暂报
+                #           WinError 5；重试几次就能过去（跨进程并发只在这个位置兜底）。
+                for attempt in range(3):
+                    try:
+                        os.replace(tmp_name, path)
+                        break
+                    except PermissionError:
+                        if attempt == 2:
+                            raise
+                        time.sleep(0.02 * (attempt + 1))
+                tmp_name = None  # 替换成功后临时文件已不存在，不用清理
+                return True
+
+            except (OSError, TypeError, ValueError) as e:
+                logger.warning(
+                    f"[记忆持久化] 保存会话 {session_id} 失败，本轮只留在内存：{e}"
+                )
+                return False
+
+            finally:
+                # 任何异常路径都要把临时文件删掉，别在 data/sessions/ 里堆垃圾
+                if tmp_name is not None:
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
+
+    def delete(self, session_id: str) -> bool:
+        """删除某个会话的磁盘文件；文件本来就不存在也算成功。"""
+        try:
+            path = self._path_for(session_id)
+        except ValueError as e:
+            logger.warning(f"[记忆持久化] {e}，无法删除")
+            return False
+
+        with self._lock_for(session_id):
+            try:
+                path.unlink(missing_ok=True)
+                return True
+            except OSError as e:
+                logger.warning(f"[记忆持久化] 删除会话 {session_id} 失败：{e}")
+                return False
+</file>
+
+<file path="app/tools/__init__.py">
+
+</file>
+
+<file path="app/tools/calculator.py">
+# app/tools/calculator.py
+# =====================================================
+# 【内部工具】本地计算器。
+#
+# 放在 app/tools/ 而不是 app/mcp/：因为它是"本地 Python 函数"，
+# 不通过网络连任何外部服务，属于 Agent 自己的"内部能力"。
+# 这正是"内部工具"与"MCP 外部工具"的区别示范。
+#
+# 一个内部工具 = 三样东西：
+#   1. DEFINITIONS：传给 LLM 的工具"说明书"（OpenAI Function Calling 格式）
+#   2. execute()：真正干活的 Python 函数
+#   3. 一个名字（如 local_calculate），让 LLM 能指认它
+# =====================================================
+
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
+
+
+# 参数模型：真正执行前用 Pydantic 校验一遍（见 app/tools/validation.py）。
+#  - StrictStr：数字/布尔不能被"顺手"转成字符串，类型错了就要报错；
+#  - min_length=1：空表达式没有意义，直接拒；
+#  - extra="forbid"：模型多塞字段（比如 expression 之外又给了 path）一律拒绝。
+class CalculateArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expression: StrictStr = Field(
+        min_length=1,
+        description="要计算的数学表达式，如 '7 * 8'。仅支持 + - * / // % 与括号。",
+    )
+
+
+# 工具名（前缀 local_ 表示"内部/本地工具"，方便 agent 统一分发时分辨来源）
+TOOL_NAME = "local_calculate"
+
+# 工具定义：告诉 LLM 这个工具是干嘛的、要传什么参数（JSON Schema 格式）
+CALCULATOR_DEFINITION = {
+    "type": "function",
+    "function": {
+        "name": TOOL_NAME,
+        "description": (
+            "算术计算器，支持四则运算、取整、求余。"
+            "当用户想算数学题时调用它。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "expression": {
+                    "type": "string",
+                    "description": "要计算的数学表达式，如 '7 * 8' 或 '10 + 5'。仅支持 + - * /、取整 //、求余 %。不要包含变量名。",
+                }
+            },
+            "required": ["expression"],
+        },
+    },
+}
+
+# 把本工具的定义暴露给统一注册处（agent 会把所有工具的 DEFINITION 合并传给 LLM）
+LOCAL_TOOL_DEFINITIONS = [CALCULATOR_DEFINITION]
+
+
+def _safe_eval(expr: str):
+    """安全地计算一个表达式。
+
+    绝不能用 eval()（会执行任意代码，有安全风险）。
+    这里先把表达式里的数字、运算符等"白名单字符"过滤出来，
+    只允许 数字 和 + - * / ( ) % // 空格，再交给 Python 计算。
+    """
+    cleaned = re.sub(r"[^0-9+\-*/().%\s]", "", expr)
+    # 用 eval 但只作用于清洗后的、纯数字和运算符的字符串（无任何标识符）
+    # 因为已经剔除了字母、下划线等，这里不可能被执行函数/变量名，相对安全。
+    # 真实项目建议用 ast 解析或用专门的表达式求值库；此 demo 用白名单清洗即可。
+    result = eval(cleaned)  # noqa: S307
+    # 尽量返回整数形式（如果是整数结果就不要 .0）
+    if isinstance(result, float) and result.is_integer():
+        result = int(result)
+    return result
+
+
+def execute(expression: str) -> str:
+    """真正执行内部工具的 Python 函数：输入表达式，返回计算结果字符串。"""
+    try:
+        return str(_safe_eval(expression))
+    except Exception as e:
+        return f"计算失败：{e}"
+</file>
+
+<file path="app/tools/knowledge.py">
+# app/tools/knowledge.py
+# =====================================================
+# 【内部工具】本地资料检索（轻量 RAG 的"检索"这一半）。
+#
+# 和计算器一样，一个内部工具 = 三样东西：
+#   1. DEFINITION：给 LLM 看的说明书（OpenAI Function Calling 格式）
+#   2. execute()：真正干活
+#   3. 一个 local_ 前缀的工具名，方便 agent 统一分发
+#
+# 设计上的三条硬约束（对应 docs/tasks.md 阶段二）：
+#   · 工具只接收查询文本，绝不接收文件路径 —— 路径由服务端配置决定，
+#     否则模型（或提示注入）就能让它读任意文件。
+#   · 结果必须带来源（相对路径 + 标题），回答才能被核对；
+#   · 没检索到就明确说没找到，不拿编造内容凑数。
+#
+# 返回给 LLM 的是"纯文本 + 结构提示"，不是 JSON：模型读一段带编号的来源清单，
+# 比读嵌套 JSON 更容易照着写引用。
+# =====================================================
+
+import logging
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+
+from app.knowledge.retriever import default_retriever
+
+logger = logging.getLogger(__name__)
+
+# 默认返回几段：3~5 段通常够回答，再多就是噪声、还会挤占上下文
+DEFAULT_TOP_K = 4
+
+# 参数模型：执行前校验（见 app/tools/validation.py）。
+#  - 只收 query / top_k；extra="forbid" 是关键防线：
+#    模型如果想"顺便"传 path 或 dir 来读别的文件，会在校验阶段被直接拒绝。
+#  - top_k 限制 1~10：防止模型传 1000 段把上下文撑爆。
+class KnowledgeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: StrictStr = Field(min_length=1, description="要检索的关键词或短句。")
+    top_k: StrictInt = Field(default=DEFAULT_TOP_K, ge=1, le=10, description="返回几段，1~10。")
+
+
+# 工具名（local_ 前缀 = 内部/本地工具）
+TOOL_NAME = "local_search_knowledge"
+
+KNOWLEDGE_DEFINITION = {
+    "type": "function",
+    "function": {
+        "name": TOOL_NAME,
+        "description": (
+            "在主人的本地资料库（Markdown/TXT 笔记、文档）中按关键词检索相关片段。"
+            "凡是可能写在主人笔记里的内容——项目、学习记录、配置、计划、个人资料——回答前都先调用它确认，"
+            "不要只凭自己的记忆作答。即使你觉得已经知道答案，也先检索一次作为依据。"
+            "它只接受查询文本，不能指定文件路径。"
+            "回答时必须引用返回结果里的来源路径；如果返回空结果，就直接说资料里没有找到，不要编造。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "要检索的关键词或短句，用资料里可能出现的词，别写成长篇问题。",
+                }
+            },
+            "required": ["query"],
+        },
+    },
+}
+
+# 暴露给统一注册处，由 skybot 合并进工具列表
+LOCAL_TOOL_DEFINITIONS = [KNOWLEDGE_DEFINITION]
+
+
+def _format_hits(query: str, hits) -> str:
+    """把检索结果排成 LLM 好读、也好照抄引用的文本。"""
+    lines = [f"本地资料库检索「{query}」共命中 {len(hits)} 段（来源为相对知识库根目录的路径）："]
+    for index, hit in enumerate(hits, start=1):
+        chunk = hit.chunk
+        # 正文统一压成一行，避免超长空行把提示撑散；截断只是兜底，片段本身已限制长度
+        snippet = " ".join(chunk.text.split())
+        if len(snippet) > 800:
+            snippet = snippet[:800] + "…"
+        lines.append(
+            f"[{index}] 来源：{chunk.rel_path} · 标题：{chunk.title}\n"
+            f"    片段：{snippet}"
+        )
+    lines.append(
+        "（回答要求：依据上面的片段作答，并注明来源路径；片段里没有的内容不要补充。"
+        "要把片段里的说法和你的常识分开说。）"
+    )
+    return "\n".join(lines)
+
+
+def execute(query: str, top_k: int = DEFAULT_TOP_K) -> str:
+    """执行检索，返回给 LLM 的文本。
+
+    任何异常都在这里吞掉并转成"没找到"的说明：
+    知识库出问题不应该让整轮对话失败（和记忆持久化的降级思路一致）。
+    """
+    if not isinstance(query, str) or not query.strip():
+        return "检索失败：query 不能为空。请给出要查的关键词。"
+
+    try:
+        retriever = default_retriever()
+        if not retriever.available:
+            # 目录不存在是配置问题，不是"没查到"：说清楚，避免主人误以为资料里没有
+            return (
+                f"本地资料库目录 {retriever.root} 不存在，暂时无法检索。"
+                "请告诉主人先在 KNOWLEDGE_DIR 指定的目录里放 Markdown/TXT 资料。"
+            )
+        hits = retriever.search(query, top_k=top_k)
+    except Exception as e:  # noqa: BLE001 - 检索故障不该打断对话
+        logger.warning(f"[知识库] 检索出错，按无结果处理：{e}")
+        return f"本地资料检索出错（{e}），本轮请说明暂时无法查阅资料，不要编造内容。"
+
+    if not hits:
+        # 明确空结果：让模型有据可说"资料里没有"，而不是自由发挥
+        return (
+            f"本地资料库中没有检索到与「{query}」相关的内容。"
+            "请直接告诉主人资料里没找到，不要凭记忆编造，也不要引用不存在的文件。"
+        )
+
+    return _format_hits(query, hits)
+</file>
+
+<file path="app/tools/validation.py">
+# app/tools/validation.py
+# =====================================================
+# 【本地工具的参数契约】用 Pydantic 模型在执行前校验参数，并把失败转成 LLM 能处理的文本。
+#
+# 为什么需要这一层？
+#   工具执行的参数是"模型生成的 JSON"，不是人写的代码。模型会犯错：
+#   漏字段、把数字写成字符串、多塞一个它自己发明的字段、传 null。
+#   如果不校验：
+#     · execute(**arguments) 直接抛 TypeError → 整个 /chat 500，整轮对话白费；
+#     · 或者多出来的字段被默默忽略，模型以为"我传了 path 生效了"，行为不可预期。
+#
+# 这层的三个决定：
+#   1. 每个工具自己声明参数模型（tool 模块里的 XxxArgs），校验发生在调用它的地方，
+#      模型只负责"说明书"，代码负责"守门"。
+#   2. extra="forbid"：多余字段一律拒绝。知识检索尤其重要——模型可以借多余字段
+#      尝试指定文件路径，这里必须挡住。
+#   3. 失败不抛异常，而是返回一段"给模型看的中文错误说明"：
+#      模型读到自己的参数哪里错，可以选择修正重试或改用别的方式回答。
+#      同时调用方会把 ok=False 记进 trace，人也能看到这次调用为什么失败。
+# =====================================================
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from pydantic import BaseModel, ValidationError
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ToolOutcome:
+    """工具调用结果：成功与否 + 回喂给 LLM 的文本。"""
+
+    ok: bool
+    content: str
+
+
+# Pydantic 校验错误类型 → 给模型看的中文说明。
+# 不直接暴露英文原文，是因为模型对"Field required"这种提示改写时容易跑偏；
+# 英文原文仍会以括号附在后面，方便人排查。
+_ERROR_HINTS = {
+    "missing": "缺少必填字段",
+    "extra_forbidden": "不支持的多余字段（本工具不接受这个参数，请删掉）",
+    "string_type": "类型不对，需要字符串",
+    "int_type": "类型不对，需要整数",
+    "float_type": "类型不对，需要数字",
+    "bool_type": "类型不对，需要布尔值",
+    "string_too_short": "内容太短（不能为空字符串）",
+    "too_short": "数量太少",
+    "too_long": "数量太多",
+    "greater_than_equal": "数值小于允许的最小值",
+    "less_than_equal": "数值超过允许的最大值",
+    "string_too_long": "字符串太长",
+    "none_required": "这里不接受 null",
+}
+
+_TYPE_NAMES = {str: "string（字符串）", int: "integer（整数）", float: "number（数字）", bool: "boolean（布尔）"}
+
+
+def _type_label(annotation: Any) -> str:
+    return _TYPE_NAMES.get(annotation, getattr(annotation, "__name__", str(annotation)))
+
+
+def _describe_fields(model: type[BaseModel]) -> str:
+    """把模型的参数清单压成一行，附在错误信息里，模型照着改就行。"""
+    required: list[str] = []
+    optional: list[str] = []
+    for name, field in model.model_fields.items():
+        label = f"{name}: {_type_label(field.annotation)}"
+        if field.is_required():
+            required.append(label)
+        else:
+            optional.append(f"{label}（可选，默认 {field.default!r}）")
+    parts = required + optional
+    return "、".join(parts) if parts else "无（本工具不接受任何参数）"
+
+
+def _format_validation_error(tool_name: str, model: type[BaseModel], error: ValidationError) -> str:
+    lines = [f"[参数校验失败] 工具 {tool_name} 拒绝了本次调用（未执行）。"]
+    for item in error.errors():
+        loc = ".".join(str(part) for part in item["loc"]) or "(整体)"
+        raw_msg = item.get("msg", "")
+        hint = _ERROR_HINTS.get(item.get("type", ""), raw_msg)
+        lines.append(f"- 参数 {loc}：{hint}（原始：{raw_msg}）")
+    lines.append(f"允许的参数：{_describe_fields(model)}。")
+    lines.append("请按上面的说明修正参数后重试；多余字段不要传，也不要传 null 占位。")
+    return "\n".join(lines)
+
+
+def run_with_validation(
+    *,
+    tool_name: str,
+    model: type[BaseModel],
+    handler: Callable[..., str],
+    raw_args: Any,
+) -> ToolOutcome:
+    """校验 → 执行 → 兜住异常，三步都不会把异常抛给 /chat。"""
+    # 1) 参数必须是 JSON 对象。模型偶尔会传一个 JSON 数组或裸字符串，先兜住
+    if not isinstance(raw_args, dict):
+        logger.warning(f"[工具校验] {tool_name} 的参数不是对象：{type(raw_args).__name__}")
+        return ToolOutcome(
+            ok=False,
+            content=(
+                f"[参数校验失败] 工具 {tool_name} 的参数必须是 JSON 对象，"
+                f"收到的是 {type(raw_args).__name__}。允许的参数：{_describe_fields(model)}。"
+            ),
+        )
+
+    # 2) 校验：缺字段 / 错类型 / 多余字段都在这里被挡住
+    try:
+        parsed = model.model_validate(raw_args)
+    except ValidationError as e:
+        logger.warning(f"[工具校验] {tool_name} 参数不合法：{e.errors()}")
+        return ToolOutcome(ok=False, content=_format_validation_error(tool_name, model, e))
+
+    # 3) 执行：工具内部炸了也只影响这一次调用，不能让整轮请求挂掉
+    try:
+        return ToolOutcome(ok=True, content=handler(**parsed.model_dump()))
+    except Exception as e:  # noqa: BLE001 - 这里要兜住工具的任何异常
+        logger.warning(f"[工具执行] {tool_name} 执行失败：{type(e).__name__}: {e}")
+        return ToolOutcome(
+            ok=False,
+            content=(
+                f"[工具执行失败] {tool_name} 抛出了异常：{type(e).__name__}: {e}。"
+                "请告诉主人这个工具这次没成功，或换一种方式回答，不要编造结果。"
+            ),
+        )
+</file>
+
+<file path="app/web/app.js">
+// app/web/app.js
+// =====================================================
+// 最小聊天前端：只做四件事
+//   1. 在浏览器本地保存并复用 session_id（刷新/重开同一会话）
+//   2. 用 fetch + ReadableStream 读取 /chat/stream 的 SSE，边收边显示
+//   3. 把工具轨迹、资料来源渲染出来
+//   4. 网络/服务出错时保留已显示的文字，给出可读提示，页面还能继续用
+//
+// 安全约定：所有模型返回的内容一律用 textContent 写入 DOM，不用 innerHTML。
+// 模型输出里可能带 <script> 或 Markdown/HTML 片段，一旦当 HTML 插入就可能是 XSS。
+// 界面上需要的"结构"（气泡、轨迹、来源标签）都是我们自己建的元素。
+// =====================================================
+
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "skybot.session_id";
+  var messagesEl = document.getElementById("messages");
+  var formEl = document.getElementById("composer");
+  var inputEl = document.getElementById("question");
+  var sendEl = document.getElementById("send");
+  var sessionEl = document.getElementById("session-id");
+  var newSessionEl = document.getElementById("new-session");
+  var modelEl = document.getElementById("model");
+
+  var sessionId = loadSessionId();
+  sessionEl.textContent = sessionId;
+  sessionEl.title = sessionId;
+
+  // ---------- 模型选择 ----------
+  // 可用模型由服务端 GET /models 决定（客户端不能自己编一个）；
+  // 选择保存在 localStorage，刷新后还用它，同一会话可以随时换模型继续聊。
+
+  var MODEL_KEY = "skybot.model_id";
+
+  function loadModels() {
+    fetch("/models")
+      .then(function (res) {
+        if (!res.ok) throw new Error("GET /models 返回 " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        var list = Array.isArray(data.models) ? data.models : [];
+        modelEl.textContent = "";
+        list.forEach(function (item) {
+          var option = document.createElement("option");
+          option.value = item.id;
+          option.textContent = item.label || item.id;
+          modelEl.appendChild(option);
+        });
+        var saved = null;
+        try {
+          saved = window.localStorage.getItem(MODEL_KEY);
+        } catch (e) {
+          /* 忽略 */
+        }
+        // 保存的选择可能已经不在列表里（服务端改了配置），那就退回默认档
+        var exists = list.some(function (item) {
+          return item.id === saved;
+        });
+        modelEl.value = exists ? saved : data.default || (list[0] && list[0].id) || "";
+        modelEl.dataset.default = data.default || "";
+      })
+      .catch(function () {
+        // 拿不到列表也不阻塞聊天：保留一个"默认模型"选项，请求里不带 model_id
+        modelEl.textContent = "";
+        var option = document.createElement("option");
+        option.value = "";
+        option.textContent = "默认模型";
+        modelEl.appendChild(option);
+      });
+  }
+
+  modelEl.addEventListener("change", function () {
+    try {
+      window.localStorage.setItem(MODEL_KEY, modelEl.value);
+    } catch (e) {
+      /* 忽略 */
+    }
+  });
+
+  loadModels();
+
+  // ---------- session_id：浏览器本地复用 ----------
+
+  function createSessionId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    // 老浏览器兜底：时间戳 + 随机数，够用就行（不是安全标识，只是会话键）
+    return "s-" + Date.now().toString(36) + "-" + Math.random().toString(16).slice(2, 10);
+  }
+
+  function loadSessionId() {
+    try {
+      var saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) return saved;
+    } catch (e) {
+      // 隐私模式下 localStorage 可能不可用，降级为内存里的临时 ID
+    }
+    var created = createSessionId();
+    try {
+      window.localStorage.setItem(STORAGE_KEY, created);
+    } catch (e) {
+      /* 存不了也不影响本次会话 */
+    }
+    return created;
+  }
+
+  function resetSession() {
+    var created = createSessionId();
+    sessionId = created;
+    sessionEl.textContent = created;
+    sessionEl.title = created;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, created);
+    } catch (e) {
+      /* 忽略 */
+    }
+    // 只清界面，不动服务端已有的会话文件
+    messagesEl.textContent = "";
+    addHint("已切换到新会话，之前的对话仍保存在服务端。");
+    inputEl.focus();
+  }
+
+  // ---------- DOM 小工具 ----------
+
+  function addHint(text) {
+    var p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = text;
+    messagesEl.appendChild(p);
+  }
+
+  function scrollToBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function addMessage(role, text) {
+    var wrap = document.createElement("div");
+    wrap.className = "msg " + role;
+
+    var bubble = document.createElement("div");
+    bubble.className = "bubble";
+    // textContent：纯文本安全显示，换行靠 CSS 的 pre-wrap 保留
+    bubble.textContent = text;
+
+    wrap.appendChild(bubble);
+    messagesEl.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+  }
+
+  function setBusy(busy) {
+    sendEl.disabled = busy;
+    inputEl.disabled = busy;
+    sendEl.textContent = busy ? "思考中…" : "发送";
+  }
+
+  // ---------- 渲染 Trace 与来源 ----------
+
+  // 从工具结果文本里抠出"来源：xxx/yyy.md"的相对路径，去重后展示成标签。
+  // 这样"资料来源"不依赖模型是否在回答里写了引用，只要工具返回过就可见。
+  function collectSources(trace) {
+    var found = [];
+    var seen = {};
+    trace.forEach(function (item) {
+      if (!item || !item.content) return;
+      var pattern = /来源：\s*([^\s·、,，)]+)/g;
+      var match;
+      while ((match = pattern.exec(item.content)) !== null) {
+        var path = match[1];
+        if (!seen[path]) {
+          seen[path] = true;
+          found.push(path);
+        }
+      }
+    });
+    return found;
+  }
+
+  function renderTrace(trace) {
+    var details = document.createElement("details");
+    details.className = "trace";
+
+    var summary = document.createElement("summary");
+    summary.textContent = "工具轨迹（" + trace.length + " 条）";
+    details.appendChild(summary);
+
+    trace.forEach(function (item) {
+      var step = document.createElement("div");
+      step.className =
+        "step " + (item.type === "tool_call" ? "call" : item.type === "error" ? "error" : "result");
+
+      var title = document.createElement("div");
+      title.className = "step-title";
+      if (item.type === "tool_call") title.textContent = "调用 " + (item.name || "工具");
+      else if (item.type === "tool_result") title.textContent = "结果 " + (item.name || "工具");
+      else title.textContent = "错误 " + (item.name || "");
+      step.appendChild(title);
+
+      var body =
+        item.type === "tool_call"
+          ? safeJson(item.args)
+          : item.type === "error"
+            ? item.message || "（无错误信息）"
+            : item.content || "";
+
+      if (body) {
+        var pre = document.createElement("pre");
+        pre.textContent = body; // 纯文本
+        step.appendChild(pre);
+      }
+      details.appendChild(step);
+    });
+
+    return details;
+  }
+
+  function safeJson(value) {
+    if (value === undefined || value === null) return "";
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch (e) {
+      return String(value);
+    }
+  }
+
+  // 增量刷新"来源 + 轨迹"：每次收到 trace 事件就整体重画这一小块，
+  // 元素很少，重画比做差量更新简单，也不会出现状态残留。
+  function renderExtras(wrap, trace) {
+    var oldSources = wrap.querySelector(".sources");
+    if (oldSources) oldSources.remove();
+    var oldTrace = wrap.querySelector("details.trace");
+    if (oldTrace) oldTrace.remove();
+
+    var sources = collectSources(trace);
+    if (sources.length) {
+      var box = document.createElement("div");
+      box.className = "sources";
+      sources.forEach(function (path) {
+        var chip = document.createElement("span");
+        chip.className = "source";
+        chip.textContent = path;
+        chip.title = "资料库相对路径";
+        box.appendChild(chip);
+      });
+      wrap.appendChild(box);
+    }
+
+    if (trace.length) wrap.appendChild(renderTrace(trace));
+    scrollToBottom();
+  }
+
+  // ---------- SSE 解析 ----------
+  //
+  // 一帧的格式（多个事件可能挤在一个网络块里，也可能一个事件被切成好几块）：
+  //   event: delta
+  //   data: {"type":"delta","text":"你"}
+  //
+  // 所以必须：先把字节流解码成文本（TextDecoder 处理被切开的 UTF-8 字符），
+  // 再按空行切帧，最后解析 event/data 两行。
+
+  function takeFrame(buffer) {
+    var match = /\r?\n\r?\n/.exec(buffer);
+    if (!match) return null;
+    return {
+      frame: buffer.slice(0, match.index),
+      rest: buffer.slice(match.index + match[0].length),
+    };
+  }
+
+  function parseFrame(raw) {
+    var eventName = "message";
+    var dataLines = [];
+    raw.split("\n").forEach(function (line) {
+      if (line.indexOf("event:") === 0) eventName = line.slice(6).trim();
+      else if (line.indexOf("data:") === 0) dataLines.push(line.slice(5).replace(/^ /, ""));
+    });
+    var payload = null;
+    if (dataLines.length) {
+      try {
+        payload = JSON.parse(dataLines.join("\n"));
+      } catch (e) {
+        payload = null; // 半帧/坏帧：忽略，不影响后面的帧
+      }
+    }
+    return { event: eventName, payload: payload };
+  }
+
+  // ---------- 发送（流式） ----------
+
+  function send(question) {
+    addMessage("user", question);
+
+    var wrap = addMessage("assistant", "思考中…");
+    var bubble = wrap.querySelector(".bubble");
+    bubble.classList.add("pending");
+
+    var answerText = "";
+    var trace = [];
+    var gotText = false;
+    var finished = false;
+
+    setBusy(true);
+
+    // 带上本轮选择的模型；没选（空串）就不传，让服务端用默认档
+    var payload = { question: question, session_id: sessionId };
+    if (modelEl.value) payload.model_id = modelEl.value;
+
+    fetch("/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(payload),
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (raw) {
+            throw new Error("服务返回 " + res.status + (raw ? "：" + raw.slice(0, 200) : ""));
+          });
+        }
+        if (!res.body) throw new Error("当前浏览器不支持流式读取");
+        return consume(res.body);
+      })
+      .catch(function (err) {
+        // 已经显示的文字要保留；只有完全没内容时才把气泡变成错误气泡
+        var message = "请求失败：" + (err && err.message ? err.message : String(err));
+        if (gotText) {
+          addMeta(wrap, message + "（已显示的内容保留，可以直接重试）");
+        } else {
+          bubble.classList.remove("pending");
+          bubble.textContent = message;
+          bubble.classList.add("error-bubble");
+          addMeta(wrap, "请求没有完成，修改问题或直接重试都可以。");
+        }
+      })
+      .finally(function () {
+        setBusy(false);
+        inputEl.focus();
+      });
+
+    function consume(body) {
+      var reader = body.getReader();
+      var decoder = new TextDecoder("utf-8");
+      var buffer = "";
+
+      function pump() {
+        return reader.read().then(function (result) {
+          if (result.done) {
+            buffer += decoder.decode();
+            // 流结束时可能还剩一帧没有以空行收尾，尽量处理掉
+            var tail = buffer.trim();
+            if (tail) handleFrame(parseFrame(tail));
+            finishStream();
+            return;
+          }
+
+          buffer += decoder.decode(result.value, { stream: true });
+          var taken;
+          while ((taken = takeFrame(buffer)) !== null) {
+            buffer = taken.rest;
+            handleFrame(parseFrame(taken.frame));
+          }
+          return pump();
+        });
+      }
+
+      return pump();
+    }
+
+    function handleFrame(parsed) {
+      var payload = parsed.payload;
+      if (!payload) return;
+
+      if (parsed.event === "delta") {
+        if (!payload.text) return;
+        if (!gotText) {
+          gotText = true;
+          bubble.classList.remove("pending");
+          bubble.textContent = "";
+        }
+        answerText += payload.text;
+        bubble.textContent = answerText; // 追加，不是替换
+        scrollToBottom();
+        return;
+      }
+
+      if (parsed.event === "trace" && payload.item) {
+        trace.push(payload.item);
+        renderExtras(wrap, trace);
+        return;
+      }
+
+      if (parsed.event === "done") {
+        finished = true;
+        if (payload.answer && !gotText) {
+          gotText = true;
+          bubble.classList.remove("pending");
+          bubble.textContent = payload.answer;
+          answerText = payload.answer;
+        }
+        if (Array.isArray(payload.trace) && payload.trace.length) {
+          trace = payload.trace;
+        }
+        renderExtras(wrap, trace);
+        addMeta(wrap, "完成");
+        return;
+      }
+
+      if (parsed.event === "error") {
+        finished = true;
+        addMeta(wrap, payload.message || "生成中断，可以直接重试。");
+      }
+    }
+
+    function finishStream() {
+      if (!finished && !gotText) {
+        bubble.classList.remove("pending");
+        bubble.textContent = "连接提前结束，没有收到内容。可以直接重试。";
+        bubble.classList.add("error-bubble");
+      } else if (!finished) {
+        addMeta(wrap, "连接提前结束，已显示的内容保留。");
+      }
+      bubble.classList.remove("pending");
+    }
+  }
+
+  function addMeta(wrap, text) {
+    var meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = text;
+    wrap.appendChild(meta);
+    scrollToBottom();
+  }
+
+  // ---------- 输入框事件 ----------
+
+  formEl.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var question = inputEl.value.trim();
+    if (!question) return;
+    inputEl.value = "";
+    inputEl.style.height = ""; // 收缩回单行高度，避免发完后仍占着大块空白
+    send(question);
+  });
+
+  // 输入框随内容长高（上限由 CSS 的 max-height 控制），长问题不必在小框里挤着看
+  function autoGrow() {
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + "px";
+  }
+  inputEl.addEventListener("input", autoGrow);
+
+  // Enter 发送、Shift+Enter 换行：输入法组合中（中文拼音候选）不误发
+  inputEl.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      formEl.requestSubmit
+        ? formEl.requestSubmit()
+        : formEl.dispatchEvent(new Event("submit", { cancelable: true }));
+    }
+  });
+
+  newSessionEl.addEventListener("click", resetSession);
+
+  inputEl.focus();
+})();
+</file>
+
+<file path="app/web/index.html">
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skybot · 对话</title>
+  <!-- 全部使用绝对路径 /ui/static/...：不管用户访问的是 /ui 还是 /ui/，引用的都是同一份资源 -->
+  <link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Skybot</div>
+    <div class="topbar-right">
+      <label class="model-picker">
+        <span>模型</span>
+        <select id="model" title="本轮使用的模型"></select>
+      </label>
+      <div class="session">
+        <span class="session-label">会话</span>
+        <code id="session-id">…</code>
+        <button id="new-session" type="button" title="换一个新会话（旧会话记录仍留在服务端）">新会话</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="messages" class="messages" aria-live="polite">
+    <p class="hint">问点什么吧。工具调用轨迹和资料来源会显示在回答下方。</p>
+  </main>
+
+  <form id="composer" class="composer">
+    <textarea id="question" rows="2" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea>
+    <button id="send" type="submit">发送</button>
+  </form>
+
+  <script src="/ui/static/app.js"></script>
+</body>
+</html>
+</file>
+
+<file path="app/web/style.css">
+/* app/web/style.css
+   最小聊天界面样式：顶部窄栏 + 可滚动对话区 + 固定底部输入框。
+   设计约束（对应 docs/tasks.md 的 UI 阶段）：
+     · 浅色、层级清晰、无装饰性干扰
+     · 一屏三段：topbar 固定、messages 滚动、composer 固定在底部
+     · 适配窄屏：气泡占满宽度、内边距收紧、输入区不换行挤压
+   没有框架、没有 CSS 变量主题切换（本阶段只做浅色一套）。 */
+
+:root {
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --line: #e3e6ea;
+  --accent: #2563eb;
+  --user-bubble: #2563eb;
+  --user-text: #ffffff;
+  --ok: #16a34a;
+  --error: #b91c1c;
+  --error-bg: #fdecec;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  height: 100dvh;          /* dvh：手机浏览器地址栏收起/展开时不留空隙 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;        /* 只让对话区滚动，页面本身不滚 */
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+/* ---------- 顶部窄栏 ---------- */
+
+.topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand { font-weight: 700; font-size: 16px; letter-spacing: 0.2px; }
+
+.topbar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+
+.model-picker { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+
+.model-picker select {
+  max-width: 22ch;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.session { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--muted); }
+
+.session code {
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.session button {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.session button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- 对话区（唯一滚动区域） ---------- */
+
+.messages {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hint { color: var(--muted); font-size: 13px; text-align: center; margin: 8px 0; }
+
+.msg { display: flex; flex-direction: column; max-width: min(760px, 92%); }
+.msg.user { align-self: flex-end; align-items: flex-end; }
+.msg.assistant { align-self: flex-start; align-items: flex-start; }
+
+.bubble {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  /* pre-wrap：保留换行；内容始终用 textContent 写入，不会被当成 HTML 执行 */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg.user .bubble {
+  background: var(--user-bubble);
+  color: var(--user-text);
+  border-color: transparent;
+  border-bottom-right-radius: 4px;
+}
+
+.msg.assistant .bubble { border-bottom-left-radius: 4px; }
+
+.meta { font-size: 12px; color: var(--muted); margin-top: 4px; padding: 0 4px; }
+
+.pending { color: var(--muted); }
+
+.error-bubble { background: var(--error-bg); color: var(--error); border-color: var(--error); }
+
+/* ---------- 资料来源 ---------- */
+
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.source {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* ---------- 可折叠 Trace ---------- */
+
+details.trace { margin-top: 6px; font-size: 13px; width: 100%; }
+details.trace summary { cursor: pointer; color: var(--muted); }
+details.trace summary:hover { color: var(--accent); }
+
+.step { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--line); }
+.step.call { border-left-color: var(--accent); }
+.step.result { border-left-color: var(--ok); }
+.step.error { border-left-color: var(--error); }
+
+.step-title { font-weight: 600; font-size: 13px; }
+
+.step pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---------- 底部固定输入区 ---------- */
+
+.composer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  min-height: 48px;
+  max-height: 140px;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.composer textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.composer button {
+  flex: 0 0 auto;
+  height: 48px;
+  padding: 0 20px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.composer button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ---------- 窄屏（手机） ---------- */
+
+@media (max-width: 640px) {
+  .topbar { padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
+  .topbar-right { gap: 8px; width: 100%; justify-content: space-between; }
+  .model-picker span { display: none; }
+  .model-picker select { max-width: 40vw; }
+  .session code { max-width: 14ch; }          /* 只留短 ID，完整 ID 在 title 里 */
+  .messages { padding: 12px; gap: 12px; }
+  .msg { max-width: 100%; }                    /* 手机上气泡用满宽度，别与屏幕边缘挤 */
+  .composer { padding: 8px 12px 12px; gap: 8px; }
+  .composer button { padding: 0 14px; }
+  .step pre { max-height: 160px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto; }
+}
+</file>
+
+<file path="docs/project-brief.md">
+# Skybot 项目简报
+
+更新日期：2026-12-01。
+
+## 项目是什么
+
+Skybot 是从零构建的个人单 Agent 助手，也是用来学习 Agent 工程的可运行项目。当前使用 Python、FastAPI、OpenAI 兼容 SDK 和原生 Web 页面。它能文字对话、保存会话记忆、调用本地与 MCP 工具、检索个人笔记、显示工具轨迹、流式输出和按请求切换已配置的模型。长期目标是做成贴合主人背景和资料的个人 AI 工作台。
+
+## 为什么做｜主人原话
+
+> 我的愿景：我这个skybot-agent项目主要是用来学习agent的，我深度使用ai参与进去，然后可以更好了解自建一个agent需要什么，应该怎么去执行，我希望我做完这个项目可以更好地了解agent，拥有底气去找实习参加面试。首先我对它的构思主要是类似于muse这样的ai智能助手或者是像orca这样的多智能体编排工具这两个选择，现在这个项目就是重复造轮子，主要是学习跟上ai工具的发展。它原本可以在orca或者其他开源框架上进行二开，但我没有选择，因为我的基础，我选择从零开始用ai构建，我觉得这挺有必要。所以这个项目可以参考github上有必要参考的地方，并且告知我，让我能学习到。一步步推进学习，或许未来它可能会成为我自己爱不释手的ai工具工作台，我很期待。这就是我想说的，一个属于我的懂我的个性化工作台，可以结合我的背景，个人资料库实现我各个方面的需求，包括编程工作之外的所有事，比如英语啊等等。
+
+> 我懂了，你是想加强这一方面的内容，但是我想的是先做出可运行的最小skybot，所以每个功能差点可以以后加强，但是主要功能不能掉，麻雀虽小五脏俱全，另外关于语音学习助手我想的非常多，首先肯定要整一个语音模型练口语，然后对话啊啥的一大堆，这个放到后面吧，起码放到做ui界面的后面，规划就先按照一个agent助手的基本功能慢慢开启阶段，然后再丰富，最后做ui，最最终再做其他的扩展
+
+## 路线图
+
+1. **可运行的单助手**。按 Muse 式单助手的方向打通文字对话、工具、记忆、个人资料检索和调用轨迹，再加入最小 Web UI、SSE 和多模型切换。此阶段已完成本地基线。
+2. **聊天界面设计**。以当前页面为底，由橘栀出一张主界面稿。主人确认后实现，再由蓝汐联调验收。此阶段待启动。
+3. **语音口语学习**。完成界面后，围绕一项口语练习做出语音输入、对话、反馈和输出闭环，再扩充场景。
+4. **按实际体验扩展**。根据使用情况完善检索、补充其他个人能力。单助手用顺后，再探索 Orca 式多智能体分工和编排。
+
+每次只推进一个明确功能。参考 GitHub 时把仓库链接和具体可学习的设计点告诉主人。编码交付后暂停，有学习价值的阶段由暖桃讲核心原理和取舍。
+
+## 当前进度与交接入口
+
+- **本地项目**：`D:/Develop/UnSky-Agent/skybot-agent`。现有 UI、SSE 和多模型切换均有本地实现。双模型路由通过模拟配置验收，真实第二供应商尚未验证。
+- **个人资料**：已通过本机 `KNOWLEDGE_DIR` 接入真实资料库，主人已确认能检索。命中的资料片段可能随请求发送给本轮使用的模型服务，公开交付只使用测试资料。
+- **公开评审版本**：第一代源码与最小 UI，提交 `72ca0db`，较本地少 SSE 和多模型切换。旧市场项目为 `074616txy/Unsky-market-bot-agent`。 [Skybot](https://github.com/074616txy/Skybot) · [旧市场项目](https://github.com/074616txy/Unsky-market-bot-agent)
+- **代码入口**：`app/main.py` 为路由，`app/agents/skybot.py` 为工具循环，`app/core/models.py` 管理模型配置，`app/memory/` 和 `app/knowledge/` 分别处理会话记忆和资料检索，`app/web/` 为现有界面。README 有启动、配置与测试说明。
+- **接手起点**：读本简报和 `docs/tasks.md`，核对项目工作区的最新状态。当前先从 P1 的主界面稿开始，使用本地最新版作为设计基线。
+
+## Orca 组织与分工
+
+Bot 主聊天框独立于项目，负责日常沟通、讨论、决策和学习。具体项目工作进入 Skybot 的项目会话或旁支工作区，由承担对应角色的 AI 读取任务清单、开展工作并回报验证结果。项目状态随交付写回项目文档，便于其他项目会话接手。
+
+| 角色 | 在 Skybot 的职责 |
+| --- | --- |
+| 主人 | 定愿景、功能优先级与取舍，确认设计稿，体验实际交付。 |
+| 白珑（ChatGPT/Codex） | 项目总协调、产品和架构负责。定范围与验收标准，整理任务清单，协调交接和复核结果。 |
+| 蓝汐 | 执行工程、实现与回归。按任务清单交付后端和常规工程工作，负责 UI 联调、测试和后续小修。 |
+| 暖桃 | 编程教学。结合项目实际代码分步讲核心知识、设计取舍和验证方式，按学习需要记录总结。 |
+| 橘栀（Claude） | UI 与前端设计。先给一个设计方向和一张主界面稿，确认后实现视觉及关键交互。优先把中转额度用在设计和高价值交互，常规联调交给蓝汐。已加入 Orca，设计任务尚未派发。 |
+| Gemini 4（计划加入） | 发挥订阅在整仓阅读、开源调研和场景评审上的价值。加入后先独立评审第一代 Skybot，给出最影响使用的三个问题及依据。 |
+</file>
+
+<file path="tests/test_knowledge_retrieval.py">
+"""阶段二 · 本地个人资料检索 验收脚本（纯标准库，不依赖 pytest）
+
+运行方式（项目根目录）：
+    .venv\\Scripts\\python.exe -X utf8 tests\\test_knowledge_retrieval.py
+
+覆盖 docs/tasks.md 阶段二的验收点：
+    1. 中文 / 英文检索都能命中，并带来源路径与标题
+    2. Markdown 按标题切分，长节按长度再切（带重叠）
+    3. 无相关结果时返回空，不编造
+    4. 文件修改后下一次检索立刻生效
+    5. 目录缺失、空文件、坏编码文件、目录外路径都不会导致崩溃或越界
+    6. 工具只暴露 query 参数；接入 Skybot 后 trace 里能看到检索调用与结果
+"""
+
+import logging
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.knowledge.loader import MAX_CHUNK_CHARS, KnowledgeLoader
+from app.knowledge.retriever import KnowledgeRetriever
+from app.tools import knowledge as knowledge_tool
+
+PASSED: list[str] = []
+LOG_RECORDS: list[str] = []
+
+
+class _Collect(logging.Handler):
+    def emit(self, record):
+        LOG_RECORDS.append(record.getMessage())
+
+
+logging.getLogger().addHandler(_Collect())
+logging.getLogger().setLevel(logging.INFO)
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+AGENT_MD = """# Skybot 笔记
+
+## 会话记忆
+
+Skybot 的会话记忆保存在 data/sessions 目录，每个 session_id 一个 JSON 文件，
+写盘用临时文件加原子替换，服务重启后可以恢复对话。
+
+## 工具系统
+
+内部工具用 local_ 前缀，外部 MCP 工具用 aihot_ 前缀，由 skybot.py 统一分发。
+
+# 部署
+
+## Windows
+
+用 uvicorn app.main:app --reload 启动服务，默认端口 8000。
+"""
+
+ENGLISH_TXT = """BM25 ranks documents by keyword frequency and inverse document frequency.
+Skybot uses jieba for Chinese tokenization before scoring with rank-bm25.
+"""
+
+LONG_MD = "# 长文测试\n\n## 一大段\n\n" + ("这是一段用来测试长度切分的中文内容，包含检索关键词长文标记。" * 40)
+
+
+def build_kb(root: Path) -> Path:
+    (root / "notes").mkdir(parents=True, exist_ok=True)
+    (root / "notes" / "agent.md").write_text(AGENT_MD, encoding="utf-8")
+    (root / "notes" / "english.txt").write_text(ENGLISH_TXT, encoding="utf-8")
+    (root / "long.md").write_text(LONG_MD, encoding="utf-8")
+    (root / "empty.md").write_text("   \n\n", encoding="utf-8")
+    # GBK 编码 + 非 UTF-8 内容：应被跳过，不影响其他文件
+    (root / "broken.md").write_bytes("这是 GBK 编码的文件，检索关键词坏文件。".encode("gbk"))
+    (root / "image.png").write_bytes(b"\x89PNG\r\n")
+    return root
+
+
+def test_chinese_and_english(kb: Path):
+    retriever = KnowledgeRetriever(kb)
+    check("资料目录可用", retriever.available)
+
+    hits = retriever.search("会话记忆保存在哪里")
+    check("中文检索有结果", bool(hits))
+    top = hits[0]
+    check("中文命中正确文件", top.chunk.rel_path == "notes/agent.md", top.chunk.rel_path)
+    check("中文命中正确标题", "会话记忆" in top.chunk.title, top.chunk.title)
+    check("片段包含关键事实", "data/sessions" in top.chunk.text)
+
+    hits_en = retriever.search("BM25 keyword ranking tokenization")
+    check("英文检索有结果", bool(hits_en))
+    check("英文命中正确文件", hits_en[0].chunk.rel_path == "notes/english.txt", hits_en[0].chunk.rel_path)
+
+    # 来源路径必须是相对路径、用 / 分隔，方便直接定位
+    check(
+        "来源是相对路径",
+        all(not hit.chunk.rel_path.startswith(("/", "\\")) and ".." not in hit.chunk.rel_path for hit in hits),
+    )
+
+
+def test_heading_split(kb: Path):
+    chunks = KnowledgeLoader(kb).load_chunks()
+    agent_titles = [c.title for c in chunks if c.rel_path == "notes/agent.md"]
+    check(
+        "Markdown 按标题切出多节",
+        agent_titles.count("Skybot 笔记 > 会话记忆") == 1
+        and agent_titles.count("Skybot 笔记 > 工具系统") == 1
+        and agent_titles.count("部署 > Windows") == 1,
+        str(agent_titles),
+    )
+    # 二级标题换到一级标题时，栈要正确弹空（部署下面不应还挂着 Skybot 笔记）
+    check("标题链没有串级", "Skybot 笔记 > 部署" not in agent_titles)
+
+    txt_titles = [c.title for c in chunks if c.rel_path == "notes/english.txt"]
+    check("TXT 用文件名当标题", txt_titles == ["english"], str(txt_titles))
+
+    long_chunks = [c for c in chunks if c.rel_path == "long.md"]
+    check("长节被切成多块", len(long_chunks) > 1, f"{len(long_chunks)} 块")
+    check("每块不超过上限", all(len(c.text) <= MAX_CHUNK_CHARS for c in long_chunks))
+    # 重叠：第一块尾部的内容应在第二块里再出现一段，避免跨块句子丢失
+    check("硬切有重叠", long_chunks[0].text[-20:] in long_chunks[1].text[:120])
+
+    check("空文件不产生片段", not any(c.rel_path == "empty.md" for c in chunks))
+    check("坏编码文件被跳过", not any(c.rel_path == "broken.md" for c in chunks))
+    check("非 md/txt 文件被忽略", not any(c.rel_path.endswith(".png") for c in chunks))
+
+
+def test_no_result_and_tool_text(kb: Path):
+    retriever = KnowledgeRetriever(kb)
+    check("无关问题返回空", retriever.search("量子纠缠的退相干时间是多少") == [])
+
+    # 工具层：替换检索器根目录，验证给 LLM 的文本形态
+    import app.knowledge.retriever as retriever_module
+
+    original = retriever_module.KNOWLEDGE_DIR
+    retriever_module.KNOWLEDGE_DIR = str(kb)
+    try:
+        text = knowledge_tool.execute("会话记忆")
+        check("工具返回带来源路径", "来源：notes/agent.md" in text, text[:120])
+        check("工具返回带标题", "标题：" in text)
+        check("工具提示需要引用来源", "注明来源路径" in text)
+
+        empty_text = knowledge_tool.execute("量子纠缠的退相干时间")
+        check("无结果时明确说没找到", "没有检索到" in empty_text and "不要" in empty_text, empty_text)
+
+        retriever_module.KNOWLEDGE_DIR = str(Path(tempfile.mkdtemp()) / "not-exist")
+        missing_text = knowledge_tool.execute("会话记忆")
+        check("目录缺失给出配置提示", "不存在" in missing_text and "KNOWLEDGE_DIR" in missing_text, missing_text)
+
+        retriever_module.KNOWLEDGE_DIR = str(kb)
+        check("空 query 给出提示", "不能为空" in knowledge_tool.execute("  "))
+    finally:
+        retriever_module.KNOWLEDGE_DIR = original
+
+    # 工具定义只允许 query，绝不能让模型指定路径（top_k 走代码默认值，不进 schema）
+    params = knowledge_tool.KNOWLEDGE_DEFINITION["function"]["parameters"]["properties"]
+    check("工具参数只有 query", set(params) == {"query"}, str(set(params)))
+
+
+def test_file_update(kb: Path):
+    retriever = KnowledgeRetriever(kb)
+    check("更新前查不到新词", retriever.search("小熊猫") == [])
+
+    target = kb / "notes" / "new.md"
+    target.write_text("# 新增\n\n这条资料里有新加的关键词小熊猫。", encoding="utf-8")
+    hits = retriever.search("小熊猫")
+    check("新增文件下一次检索可见", bool(hits) and hits[0].chunk.rel_path == "notes/new.md")
+
+    (kb / "notes" / "agent.md").write_text("# 改名\n\n会话记忆已经改成别的方案了。", encoding="utf-8")
+    hits2 = retriever.search("会话记忆")
+    check("修改文件下一次检索生效", "别的方案" in hits2[0].chunk.text, hits2[0].chunk.text)
+    target.unlink()
+
+
+def test_boundaries(kb: Path):
+    # 目录不存在
+    missing = KnowledgeRetriever(kb / "not-exist")
+    check("缺失目录 available 为 False", missing.available is False)
+    check("缺失目录检索返回空", missing.search("会话记忆") == [])
+    check("缺失目录不抛异常", True)
+
+    # 目录外的文件无论如何都不能被读到
+    outside = kb.parent / "outside"
+    outside.mkdir(exist_ok=True)
+    (outside / "secret.md").write_text("# 机密\n\n只有目录外才有的词 XYZZY。", encoding="utf-8")
+    retriever = KnowledgeRetriever(kb)
+    check("目录外资料不被检索", retriever.search("XYZZY") == [])
+
+    # 符号链接指到目录外：有权限时应该被挡掉；无权限建链接则跳过这项
+    link = kb / "link.md"
+    try:
+        os.symlink(outside / "secret.md", link)
+    except (OSError, NotImplementedError):
+        check("跳过符号链接测试（无权限）", True)
+    else:
+        check("符号链接指向目录外被挡", retriever.search("XYZZY") == [])
+        link.unlink()
+
+    # ".." 这类路径参数根本进不了工具（工具只有 query）
+    check("工具无 path 参数", "path" not in str(knowledge_tool.KNOWLEDGE_DEFINITION))
+
+
+def test_skybot_integration(kb: Path):
+    """接入 Skybot：模型发起检索 → 分发执行 → 结果回喂 → trace 可见。"""
+    import app.knowledge.retriever as retriever_module
+    from app.agents.skybot import Skybot
+
+    original = retriever_module.KNOWLEDGE_DIR
+    retriever_module.KNOWLEDGE_DIR = str(kb)
+    try:
+        calls: list[str] = []
+
+        class _Fn:
+            def __init__(self, name, arguments):
+                self.name = name
+                self.arguments = arguments
+
+        class _ToolCall:
+            def __init__(self, name, arguments, call_id):
+                self.id = call_id
+                self.function = _Fn(name, arguments)
+
+        class _Msg:
+            def __init__(self, content=None, tool_calls=None):
+                self.content = content
+                self.tool_calls = tool_calls
+
+        # 第一轮：模型要求检索；第二轮：模型根据结果作答
+        import app.agents.skybot as skybot_module
+
+        def fake_chat_with_tools(messages, tools, **kwargs):
+            if not calls:
+                calls.append("tool")
+                return _Msg(
+                    tool_calls=[_ToolCall("local_search_knowledge", '{"query": "会话记忆"}', "call_1")]
+                )
+            calls.append("answer")
+            # 断言工具结果确实被回喂进了 messages
+            tool_contents = [m.get("content") for m in messages if isinstance(m, dict) and m.get("role") == "tool"]
+            assert any("notes/agent.md" in (c or "") for c in tool_contents), "工具结果没有回喂给 LLM"
+            return _Msg(content="会话记忆保存在 data/sessions 目录（来源：notes/agent.md）")
+
+        original_chat = skybot_module.chat_with_tools
+        skybot_module.chat_with_tools = fake_chat_with_tools
+        try:
+            skybot = Skybot()
+            answer, trace = skybot.chat("skybot 的会话记忆存在哪？")
+        finally:
+            skybot_module.chat_with_tools = original_chat
+
+        check("工具列表里有知识检索", any(
+            t["function"]["name"] == "local_search_knowledge" for t in skybot._load_tools()
+        ))
+        check("trace 记录工具调用", any(t.get("name") == "local_search_knowledge" and t["type"] == "tool_call" for t in trace), str(trace))
+        check("trace 记录工具结果", any(t.get("name") == "local_search_knowledge" and t["type"] == "tool_result" for t in trace))
+        check("trace 结果含来源路径", any("notes/agent.md" in (t.get("content") or "") for t in trace))
+        check("回答引用了来源", "notes/agent.md" in answer)
+        check("工具循环按预期走了两轮", calls == ["tool", "answer"], str(calls))
+    finally:
+        retriever_module.KNOWLEDGE_DIR = original
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp(prefix="skybot-kb-"))
+    try:
+        kb = build_kb(tmp / "knowledge")
+        test_chinese_and_english(kb)
+        test_heading_split(kb)
+        test_no_result_and_tool_text(kb)
+        test_file_update(kb)
+        test_boundaries(kb)
+        test_skybot_integration(kb)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="tests/test_models.py">
+"""多模型切换验收脚本（纯标准库 + mock 客户端，不联网、不读真实密钥）
+
+运行方式（项目根目录）：
+    .venv\\Scripts\\python.exe -X utf8 tests\\test_models.py
+
+覆盖 docs/tasks.md 本阶段验收点：
+    1. GET /models 只暴露 id / label / 默认 ID（不含地址和密钥）
+    2. /chat 与 /chat/stream 都能按 model_id 选到对应上游模型
+    3. 不传 model_id 时走默认档
+    4. 非法 model_id 在生成前返回 400，不泄漏密钥
+    5. 同一个工具回合里所有调用都走同一个模型
+    6. 同一会话可以换模型继续
+    7. 原有 /chat JSON 与 SSE 事件契约不变
+"""
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app.core.config as config
+import app.core.llm as llm
+import app.core.models as models
+from fastapi.testclient import TestClient
+
+PASSED: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+# ---------- 假客户端：记录每次请求用的上游模型，并返回可预测的回答 ----------
+
+RECORDS: list[dict] = []
+
+
+class _FakeCompletions:
+    @staticmethod
+    def _role_of(message):
+        """真实工具循环里，assistant 那条消息是 SDK 返回的对象（SimpleNamespace），
+        不是 dict —— 测试替身必须同时兼容两种形状，否则这里会 AttributeError。"""
+        if isinstance(message, dict):
+            return message.get("role")
+        return getattr(message, "role", None)
+
+    def create(self, *, model, messages, tools=None, stream=False):
+        RECORDS.append({"model": model, "stream": stream})
+
+        # 已经拿到过工具结果 → 给最终回答；否则（第一次）先要调计算器
+        has_tool_result = any(self._role_of(m) == "tool" for m in messages)
+
+        if stream:
+            return self._stream(model, has_tool_result)
+        if not has_tool_result:
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content=None,
+                            tool_calls=[
+                                SimpleNamespace(
+                                    id="call_1",
+                                    function=SimpleNamespace(
+                                        name="local_calculate",
+                                        arguments='{"expression": "7 * 8"}',
+                                    ),
+                                )
+                            ],
+                        )
+                    )
+                ]
+            )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=f"{model} 的最终回答", tool_calls=None))]
+        )
+
+    def _stream(self, model, has_tool_result):
+        def gen():
+            if not has_tool_result:
+                # 分片工具调用：名字和参数都切开
+                yield _chunk(delta_tool=SimpleNamespace(index=0, id="call_s", function=SimpleNamespace(name="local_calc", arguments='{"express')))
+                yield _chunk(delta_tool=SimpleNamespace(index=0, id=None, function=SimpleNamespace(name="ulate", arguments='ion": "7 * 8"}')))
+                return
+            yield _chunk(text=f"{model}")
+            yield _chunk(text=" 的流式回答")
+
+        return gen()
+
+
+def _chunk(text=None, delta_tool=None):
+    delta = SimpleNamespace(content=text, tool_calls=[delta_tool] if delta_tool else None)
+    return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=None)])
+
+
+class _FakeClient:
+    def __init__(self):
+        self.chat = SimpleNamespace(completions=_FakeCompletions())
+
+
+def install_mocks():
+    """两套 mock 模型配置 + 假客户端 + 不联网的 MCP 工具列表。"""
+    global RECORDS
+    RECORDS = []
+    config.LLM_MODELS = json.dumps(
+        [
+            {
+                "id": "mock-a",
+                "label": "Mock A",
+                "model": "mock-a-upstream",
+                "base_url": "https://mock-a.invalid/v1",
+                "api_key": "sk-mock-aaa",
+            },
+            {
+                "id": "mock-b",
+                "label": "Mock B",
+                "model": "mock-b-upstream",
+                "base_url": "https://mock-b.invalid/v1",
+                "api_key": "sk-mock-bbb",
+            },
+        ]
+    )
+    models.reset_registry()
+    fake = _FakeClient()
+    llm.client_for = lambda profile: fake  # type: ignore[assignment]
+    llm._clients.clear()
+    # 不联网：MCP 工具定义直接给空列表（否则 Skybot 首次 chat 会去连 AIHOT）
+    import app.agents.skybot as skybot_module
+
+    skybot_module.aihot_mcp.get_tools_definition = lambda: []
+
+
+def parse_sse(raw: str):
+    events = []
+    for frame in raw.split("\n\n"):
+        if not frame.strip():
+            continue
+        name = None
+        data = None
+        for line in frame.split("\n"):
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("data:"):
+                data = json.loads(line[5:].strip())
+        if name:
+            events.append((name, data))
+    return events
+
+
+# ---------- 1. 模型列表 ----------
+
+
+def test_models_endpoint(client):
+    r = client.get("/models")
+    check("GET /models 200", r.status_code == 200)
+    data = r.json()
+    ids = [m["id"] for m in data["models"]]
+    check("默认档在最前", ids[0] == "default", str(ids))
+    check("包含两个 mock 配置", {"mock-a", "mock-b"} <= set(ids), str(ids))
+    check("default 字段正确", data["default"] == "default")
+    check("只暴露 id 和 label", set(data["models"][0]) == {"id", "label"}, str(data["models"][0]))
+
+    body = r.text
+    check("不泄漏密钥", "sk-mock" not in body)
+    check("不泄漏服务地址", "mock-a.invalid" not in body and "mock-b.invalid" not in body)
+
+
+# ---------- 2. 非流式选模型 ----------
+
+
+def test_chat_model_selection(client):
+    RECORDS.clear()
+    r = client.post("/chat", json={"question": "算一下", "session_id": "models-a", "model_id": "mock-a"})
+    check("选 mock-a 请求成功", r.status_code == 200, r.text)
+    check("走的是 mock-a 的上游模型", RECORDS and RECORDS[0]["model"] == "mock-a-upstream", str(RECORDS))
+    check("回答来自该模型", r.json()["answer"] == "mock-a-upstream 的最终回答")
+    check("工具轨迹仍完整", [t["type"] for t in r.json()["trace"]] == ["tool_call", "tool_result"], str(r.json()["trace"]))
+    check("工具结果正确", r.json()["trace"][1]["content"] == "56")
+    check("两次调用都用 mock-a（工具回合不换模型）", [x["model"] for x in RECORDS] == ["mock-a-upstream", "mock-a-upstream"], str(RECORDS))
+
+
+def test_chat_default_model(client):
+    RECORDS.clear()
+    r = client.post("/chat", json={"question": "算一下", "session_id": "models-default"})
+    check("不传 model_id 成功", r.status_code == 200)
+    check("走默认档的上游模型", RECORDS[0]["model"] == config.LLM_MODEL, str(RECORDS[0]))
+
+
+def test_chat_invalid_model(client):
+    RECORDS.clear()
+    r = client.post("/chat", json={"question": "算一下", "session_id": "models-bad", "model_id": "nope"})
+    check("非法 model_id 返回 400", r.status_code == 400, str(r.status_code))
+    check("错误信息说清原因", "未知的模型" in r.text, r.text[:160])
+    check("生成前就失败（没有调用模型）", RECORDS == [], str(RECORDS))
+    check("错误里没有密钥", "sk-mock" not in r.text)
+
+
+# ---------- 3. 换模型继续同一会话 ----------
+
+
+def test_switch_model_same_session(client):
+    RECORDS.clear()
+    first = client.post("/chat", json={"question": "先说 A", "session_id": "models-switch", "model_id": "mock-a"})
+    second = client.post("/chat", json={"question": "再换 B", "session_id": "models-switch", "model_id": "mock-b"})
+    check("同会话换模型都成功", first.status_code == 200 and second.status_code == 200)
+    models_used = [x["model"] for x in RECORDS if x["model"].startswith("mock-")]
+    # 第一次请求两轮都是 A，第二次请求两轮都是 B
+    check("两次分别走 A 和 B", models_used == ["mock-a-upstream", "mock-a-upstream", "mock-b-upstream", "mock-b-upstream"], str(models_used))
+    check("换模型后回答来自 B", second.json()["answer"] == "mock-b-upstream 的最终回答")
+
+
+# ---------- 4. 流式选模型 ----------
+
+
+def test_stream_model_selection(client):
+    RECORDS.clear()
+    r = client.post("/chat/stream", json={"question": "算一下", "session_id": "models-stream", "model_id": "mock-b"})
+    check("/chat/stream 200", r.status_code == 200)
+    check("是事件流", r.headers.get("content-type", "").startswith("text/event-stream"))
+    events = parse_sse(r.content.decode("utf-8"))
+    names = [e[0] for e in events]
+    check("事件类型契约不变", {"delta", "trace", "done"} <= set(names), str(names))
+    check("工具轨迹也在流里", any(n == "trace" for n in names))
+    deltas = "".join(e[1]["text"] for e in events if e[0] == "delta")
+    done = [e[1] for e in events if e[0] == "done"][-1]
+    check("文字来自 mock-b", deltas == "mock-b-upstream 的流式回答", deltas)
+    check("done.answer 与增量一致", done["answer"] == deltas)
+    check("流式工具回合也用 mock-b", [x["model"] for x in RECORDS] == ["mock-b-upstream", "mock-b-upstream"], str(RECORDS))
+
+
+def test_stream_invalid_model(client):
+    RECORDS.clear()
+    r = client.post("/chat/stream", json={"question": "算一下", "session_id": "models-stream-bad", "model_id": "nope"})
+    check("流式非法 model_id 返回 400", r.status_code == 400, str(r.status_code))
+    check("流式错误也是 JSON 说明", "未知的模型" in r.text)
+    check("流式非法时没有开始生成", RECORDS == [])
+
+
+# ---------- 5. 前端接线 ----------
+
+
+def test_frontend_wiring(client):
+    html = client.get("/ui").text
+    js = client.get("/ui/static/app.js").text
+    check("页面有模型选择控件", 'id="model"' in html)
+    check("前端从 /models 取列表", 'fetch("/models")' in js)
+    check("选择会存到 localStorage", "skybot.model_id" in js)
+    check("请求带上 model_id", "payload.model_id" in js)
+    check("拿不到列表也能聊", "默认模型" in js)
+
+
+def main():
+    install_mocks()
+    from app.main import app, sessions
+
+    client = TestClient(app)
+    try:
+        test_models_endpoint(client)
+        test_chat_model_selection(client)
+        test_chat_default_model(client)
+        test_chat_invalid_model(client)
+        test_switch_model_same_session(client)
+        test_stream_model_selection(client)
+        test_stream_invalid_model(client)
+        test_frontend_wiring(client)
+    finally:
+        for sid in ("models-a", "models-default", "models-bad", "models-switch", "models-stream", "models-stream-bad"):
+            sessions.delete_session(sid)
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="tests/test_session_persistence.py">
+"""会话记忆持久化 · 验收脚本（纯标准库，不依赖 pytest）
+
+运行方式（在项目根目录）：
+    .venv\\Scripts\\python.exe tests\\test_session_persistence.py
+
+覆盖任务清单第一阶段的验收点：
+    1. 重启后恢复（新进程里能读到旧历史）
+    2. 不同 session_id 隔离
+    3. 文件缺失 → 按新会话处理
+    4. JSON 损坏 / 读写失败 → 降级为空记忆或静默失败，接口不挂
+    5. 原子写入：并发写不留半截 JSON、不留临时文件
+    6. session_id 不能逃出存储目录
+    7. /chat 在存储故障下仍返回成功
+"""
+
+import json
+import logging
+import shutil
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+# 允许直接 `python tests/test_session_persistence.py` 时找到 app 包
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.memory.session_memory import SessionMemory
+from app.memory.session_store import SessionStore
+
+# 把 warning 收集起来，断言"降级时确实留了日志"
+LOG_RECORDS: list[str] = []
+
+
+class _Collect(logging.Handler):
+    def emit(self, record):
+        LOG_RECORDS.append(record.getMessage())
+
+
+logging.getLogger().addHandler(_Collect())
+logging.getLogger().setLevel(logging.INFO)
+
+PASSED: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+def test_isolation_and_restart(tmp: Path):
+    """一个存储目录 = 一个"磁盘"；重建 store/memory 就等于服务重启。"""
+    base = tmp / "sessions"
+    store = SessionStore(base)
+
+    # 会话 A 记一句话
+    mem_a = SessionMemory(max_rounds=5, on_change=lambda msgs: store.save("alice", msgs))
+    mem_a.add_user("我叫小明，记住这个名字。")
+    mem_a.add_assistant("好的，小明。")
+
+    # 会话 B 说另一句话（隔离验证）
+    mem_b = SessionMemory(max_rounds=5, on_change=lambda msgs: store.save("bob", msgs))
+    mem_b.add_user("我叫小红。")
+    mem_b.add_assistant("收到。")
+
+    # 模拟重启：全新的 store 和 memory，只靠磁盘恢复
+    store2 = SessionStore(base)
+    restored_a = SessionMemory(max_rounds=5, initial_messages=store2.load("alice"))
+    restored_b = SessionMemory(max_rounds=5, initial_messages=store2.load("bob"))
+
+    check("重启后恢复 A 的历史", restored_a.get_messages() == mem_a.get_messages(),
+          f"got={restored_a.get_messages()}")
+    check("重启后恢复 B 的历史", restored_b.get_messages() == mem_b.get_messages())
+    check("A/B 不串台", "小红" not in json.dumps(restored_a.get_messages(), ensure_ascii=False))
+
+    # 缺失文件 = 新会话
+    missing = store2.load("carol")
+    check("文件缺失返回空历史", missing == [])
+    check("文件缺失不报警", not any("carol" in m for m in LOG_RECORDS))
+
+
+def test_corrupt_file(tmp: Path):
+    base = tmp / "corrupt"
+    store = SessionStore(base)
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "broken.json").write_text('{"messages": [{"role": "user", ', encoding="utf-8")
+
+    LOG_RECORDS.clear()
+    got = store.load("broken")
+    check("损坏 JSON 降级为空记忆", got == [])
+    check("损坏 JSON 记录 warning", any("broken" in m for m in LOG_RECORDS))
+
+    # 结构不对（messages 不是 list）也要降级
+    (base / "weird.json").write_text('{"messages": "not-a-list"}', encoding="utf-8")
+    check("结构错误降级为空记忆", store.load("weird") == [])
+
+    # 非法条目被丢弃，合法条目保留
+    (base / "mixed.json").write_text(
+        json.dumps({"messages": [
+            {"role": "user", "content": "正常"},
+            {"role": "system", "content": "不该被持久化的角色"},
+            {"role": "user", "content": 123},
+            "不是字典",
+        ]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    check("非法消息被过滤", store.load("mixed") == [{"role": "user", "content": "正常"}])
+
+
+def test_path_escape(tmp: Path):
+    store = SessionStore(tmp / "escape")
+    bad_ids = ["../evil", "..", ".", "a/b", "a\\b", "", "x" * 65, "中文会话"]
+    for sid in bad_ids:
+        try:
+            store.save(sid, [{"role": "user", "content": "x"}])
+        except Exception as e:  # 存储层应把非法 ID 吞成 False，绝不能把异常抛给 /chat
+            raise AssertionError(f"非法 session_id {sid!r} 不应抛异常：{e}")
+    check("非法 session_id 读取返回空", store.load("../evil") == [])
+    check("非法 session_id 没有写出存储目录", not (tmp / "evil.json").exists())
+
+    # 合法 ID 正常写入
+    check("合法 ID 可写", store.save("user-alice_01", [{"role": "user", "content": "hi"}]))
+    check("合法 ID 文件落在存储目录", (tmp / "escape" / "user-alice_01.json").exists())
+
+
+def test_write_failure(tmp: Path):
+    # 把 base_dir 指到一个"文件"上，mkdir 必然失败 → 模拟磁盘不可写
+    blocker = tmp / "not-a-dir"
+    blocker.write_text("x", encoding="utf-8")
+    store = SessionStore(blocker)
+
+    LOG_RECORDS.clear()
+    ok = store.save("alice", [{"role": "user", "content": "hi"}])
+    check("写入失败返回 False 不抛异常", ok is False)
+    check("写入失败记录 warning", any("保存会话" in m for m in LOG_RECORDS))
+
+    # 存储挂了，内存记忆照样工作（/chat 还能继续记）
+    mem = SessionMemory(max_rounds=5, on_change=lambda msgs: store.save("alice", msgs))
+    mem.add_user("我叫小明")
+    mem.add_assistant("记住了")
+    check("写入失败时内存记忆照常更新", len(mem.get_messages()) == 2)
+
+
+def test_atomic_concurrent_write(tmp: Path):
+    base = tmp / "concurrent"
+    store = SessionStore(base)
+    payload = [{"role": "user", "content": "内容" * 2000}]  # 够大，更容易暴露半截写入
+
+    errors: list[str] = []
+
+    def writer(n: int):
+        for i in range(15):
+            if not store.save(f"s{n % 4}", payload + [{"role": "assistant", "content": str(i)}]):
+                errors.append(f"writer {n} 写入失败")
+
+    read_errors: list[str] = []
+
+    def reader(n: int):
+        # 读和写同时发生：要么读到旧内容、要么读到新内容，绝不能读到半截 JSON
+        for _ in range(30):
+            msgs = store.load(f"s{n % 4}")
+            if not isinstance(msgs, list):
+                read_errors.append("load 返回非列表")
+
+    threads = [threading.Thread(target=writer, args=(n,)) for n in range(8)]
+    threads += [threading.Thread(target=reader, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    check("并发写入无失败", not errors, str(errors))
+    check("并发读取无异常", not read_errors, str(read_errors))
+    files = list(base.glob("*.json"))
+    check("并发写后文件数正确", len(files) == 4, f"{[f.name for f in files]}")
+    for f in files:
+        json.loads(f.read_text(encoding="utf-8"))  # 任何半截 JSON 都会在这里抛异常
+    check("并发写后没有半截 JSON", True)
+    leftovers = [p.name for p in base.iterdir() if p.name.endswith(".tmp")]
+    check("临时文件已清理", leftovers == [], str(leftovers))
+
+
+def test_lru_eviction_restore(tmp: Path):
+    """LRU 淘汰内存实例后，磁盘文件保留，重新访问应能恢复历史。"""
+    from app.core.session_manager import SessionManager
+
+    base = tmp / "lru"
+    mgr = SessionManager(max_sessions=1, store=SessionStore(base))
+
+    a = mgr.get_session("a")
+    a.memory.add_user("A 的秘密")
+    a.memory.add_assistant("记下了")
+
+    mgr.get_session("b")  # 上限 1 → A 被淘汰出内存
+    check("LRU 淘汰后内存里没有 A", "a" not in mgr._sessions)
+    check("LRU 淘汰后磁盘文件仍在", (base / "a.json").exists())
+
+    a2 = mgr.get_session("a")  # 重新访问 → 从磁盘恢复
+    check("重新访问恢复 A 的历史", a2.memory.get_messages()[0]["content"] == "A 的秘密")
+
+
+def test_chat_survives_storage_failure(tmp: Path):
+    """接口层验收：存储不可写时 /chat 仍返回 200，且内存记忆照常累加。"""
+    from fastapi.testclient import TestClient
+    import app.agents.skybot as skybot_module
+
+    # 用假的 LLM 替换真实调用，避免测试依赖网络和 API Key
+    class FakeMessage:
+        content = "我是假 LLM 的回答"
+        tool_calls = None
+
+    original = skybot_module.chat_with_tools
+    skybot_module.chat_with_tools = lambda messages, tools, **kwargs: FakeMessage()
+    try:
+        import app.main as main_module
+
+        blocker = tmp / "blocked-dir"
+        blocker.write_text("x", encoding="utf-8")
+        main_module.sessions = main_module.SessionManager(
+            max_sessions=10, store=SessionStore(blocker)
+        )
+        client = TestClient(main_module.app)
+
+        LOG_RECORDS.clear()
+        r = client.post("/chat", json={"question": "你好", "session_id": "s1"})
+        check("存储故障时 /chat 仍 200", r.status_code == 200, r.text)
+        check("存储故障时返回正常回答", r.json()["answer"] == "我是假 LLM 的回答")
+        check("存储故障时留下 warning", any("保存会话" in m for m in LOG_RECORDS))
+
+        # 同进程内第二轮应能看到第一轮的记忆（内存仍在）
+        r2 = client.post("/chat", json={"question": "我刚才说了什么", "session_id": "s1"})
+        check("存储故障不影响同进程多轮", r2.status_code == 200)
+
+        # 正常工作路径：换回可写目录，两个 session 互不串台
+        main_module.sessions = main_module.SessionManager(
+            max_sessions=10, store=SessionStore(tmp / "ok")
+        )
+        client.post("/chat", json={"question": "我叫小明", "session_id": "u1"})
+        client.post("/chat", json={"question": "我叫小红", "session_id": "u2"})
+        saved_u1 = (tmp / "ok" / "u1.json").read_text(encoding="utf-8")
+        check("正常写入落盘", "我叫小明" in saved_u1)
+        check("会话之间文件隔离", "我叫小红" not in saved_u1)
+    finally:
+        skybot_module.chat_with_tools = original
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp(prefix="skybot-mem-"))
+    try:
+        test_isolation_and_restart(tmp)
+        test_corrupt_file(tmp)
+        test_path_escape(tmp)
+        test_write_failure(tmp)
+        test_atomic_concurrent_write(tmp)
+        test_lru_eviction_restore(tmp)
+        test_chat_survives_storage_failure(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="tests/test_stream.py">
+"""流式聊天（SSE）验收脚本（纯标准库 + mock，不联网）
+
+运行方式（项目根目录）：
+    .venv\\Scripts\\python.exe -X utf8 tests\\test_stream.py
+
+覆盖 docs/tasks.md 本阶段验收点：
+    1. 首段文字在模型结束前就发出（边收边发，不是攒完再发）
+    2. 分片到达的工具调用能按 index 拼回名字/ID/参数，并复用既有分发与校验
+    3. 工具轨迹（tool_call / tool_result / error）作为事件及时发出
+    4. 流中失败发 error 事件，不写记忆、已显示内容保留
+    5. 完整成功的一轮只写一次记忆（user + assistant 各一条）
+    6. /chat 的 JSON 行为不变；/chat/stream 走 text/event-stream
+    7. 客户端断开时关闭上游流
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app.agents.skybot as skybot_module
+from app.agents.skybot import Skybot
+from app.memory.session_memory import SessionMemory
+
+PASSED: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+# ---------- 假的 OpenAI 流式块 ----------
+
+
+class _Function:
+    def __init__(self, name=None, arguments=None):
+        self.name = name
+        self.arguments = arguments
+
+
+class _ToolPiece:
+    def __init__(self, index, id=None, name=None, arguments=None):
+        self.index = index
+        self.id = id
+        self.function = _Function(name=name, arguments=arguments)
+
+
+class _Delta:
+    def __init__(self, content=None, tool_calls=None):
+        self.content = content
+        self.tool_calls = tool_calls
+
+
+class _Choice:
+    def __init__(self, delta, finish_reason=None):
+        self.delta = delta
+        self.finish_reason = finish_reason
+
+
+class _Chunk:
+    def __init__(self, delta, finish_reason=None):
+        self.choices = [_Choice(delta, finish_reason)]
+
+
+def text_chunk(text):
+    return _Chunk(_Delta(content=text))
+
+
+def tool_chunk(index, id=None, name=None, arguments=None):
+    return _Chunk(_Delta(tool_calls=[_ToolPiece(index, id, name, arguments)]), finish_reason="tool_calls")
+
+
+class FakeStream:
+    """模仿 SDK 流的对象：可迭代、可关闭，并记录是否被关闭。
+
+    注意 __init__ 里不能把 chunks 转成 list：那样会立刻把生成器跑完，
+    就测不出"边收边发"了。这里只保存迭代器，按需取值。
+    """
+
+    def __init__(self, chunks, error_after=None):
+        self._iter = iter(chunks)
+        self._error_after = error_after
+        self.closed = False
+        self.consumed = 0
+
+    def __iter__(self):
+        for chunk in self._iter:
+            self.consumed += 1
+            yield chunk
+            if self._error_after is not None and self.consumed == self._error_after:
+                raise RuntimeError("上游连接断了")
+
+    def close(self):
+        self.closed = True
+
+
+def build_skybot(stream_factory):
+    """造一个 Skybot：工具列表空（不碰 MCP），LLM 换成脚本化流。"""
+    skybot = Skybot(memory=SessionMemory(max_rounds=5))
+    skybot._tools = []          # 跳过 MCP 拉取
+    skybot._mcp_available = False
+    skybot_module.chat_with_tools_stream = stream_factory
+    return skybot
+
+
+ORIGINAL_STREAM = skybot_module.chat_with_tools_stream
+ORIGINAL_CHAT = skybot_module.chat_with_tools
+
+
+def restore():
+    skybot_module.chat_with_tools_stream = ORIGINAL_STREAM
+    skybot_module.chat_with_tools = ORIGINAL_CHAT
+
+
+# ---------- 1. 边收边发 ----------
+
+
+def test_first_delta_before_end():
+    pulled: list[str] = []
+
+    def stream_factory(messages, tools, **kwargs):
+        def gen():
+            pulled.append("chunk1")
+            yield text_chunk("你")
+            pulled.append("chunk2")
+            yield text_chunk("好")
+            pulled.append("chunk3")
+            yield _Chunk(_Delta(), finish_reason="stop")
+
+        return FakeStream(gen())
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = skybot.stream_chat("打个招呼")
+        first = next(events)
+        check("首帧是 delta", first["type"] == "delta" and first["text"] == "你", str(first))
+        # 关键：拿到第一帧时上游只被消费了一个块，说明是"边收边发"而不是攒完再发
+        check("首段在模型结束前发出", pulled == ["chunk1"], str(pulled))
+        rest = list(events)
+        check("后续增量正常", [e["text"] for e in rest if e["type"] == "delta"] == ["好"])
+        check("结束发 done", rest[-1]["type"] == "done")
+    finally:
+        restore()
+
+
+# ---------- 2. 完整一轮：记忆只写一次 ----------
+
+
+def test_text_only_and_memory():
+    saved: list[list] = []
+
+    def stream_factory(messages, tools, **kwargs):
+        return FakeStream([text_chunk("你"), text_chunk("好"), _Chunk(_Delta(), finish_reason="stop")])
+
+    skybot = build_skybot(stream_factory)
+    skybot.memory = SessionMemory(max_rounds=5, on_change=lambda msgs: saved.append(list(msgs)))
+    try:
+        events = list(skybot.stream_chat("打个招呼"))
+        done = events[-1]
+        check("done 带完整答案", done["type"] == "done" and done["answer"] == "你好", str(done))
+        check("done 带 trace（空）", done["trace"] == [])
+        check("成功一轮写入两条消息", len(skybot.memory.get_messages()) == 2)
+        check("记忆内容正确", skybot.memory.get_messages()[0]["content"] == "打个招呼")
+        check("保存了两次（user、assistant 各一次）", len(saved) == 2, str(len(saved)))
+        check("没有保存失败残片", all(len(s) <= 2 for s in saved))
+    finally:
+        restore()
+
+
+# ---------- 3. 分片工具调用 ----------
+
+
+def test_fragmented_tool_call():
+    captured: list[list] = []
+
+    def stream_factory(messages, tools, **kwargs):
+        captured.append(list(messages))
+        if len(captured) == 1:
+            # 名字和参数都被切开，ID 只出现在第一片
+            return FakeStream([
+                tool_chunk(0, id="call_1", name="local_calc", arguments='{"express'),
+                tool_chunk(0, name="ulate", arguments='ion": "7 * 8"}'),
+            ])
+        return FakeStream([text_chunk("56"), _Chunk(_Delta(), finish_reason="stop")])
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = list(skybot.stream_chat("算一下"))
+    finally:
+        restore()
+
+    trace_events = [e for e in events if e["type"] == "trace"]
+    calls = [e["item"] for e in trace_events if e["item"]["type"] == "tool_call"]
+    results = [e["item"] for e in trace_events if e["item"]["type"] == "tool_result"]
+
+    check("分片名字拼回", calls and calls[0]["name"] == "local_calculate", str(calls))
+    check("分片参数拼回", calls and calls[0]["args"] == {"expression": "7 * 8"}, str(calls))
+    check("工具结果事件正确", results and results[0]["content"] == "56", str(results))
+    check("工具结果后继续生成", events[-2]["type"] == "trace" or events[-1]["type"] == "done")
+    check("最终答案来自第二轮", [e for e in events if e["type"] == "delta"][-1]["text"] == "56")
+
+    # 第二轮请求里必须带上 assistant.tool_calls 和对应的 tool 消息，否则真实上游会报错
+    second = captured[1]
+    assistant_with_calls = [m for m in second if m.get("role") == "assistant" and m.get("tool_calls")]
+    tool_messages = [m for m in second if m.get("role") == "tool"]
+    check("历史里有 assistant.tool_calls", bool(assistant_with_calls))
+    check("工具调用 ID 正确", assistant_with_calls[0]["tool_calls"][0]["id"] == "call_1")
+    check("历史里有 tool 结果消息", bool(tool_messages) and tool_messages[0]["content"] == "56")
+
+
+# ---------- 4. 工具参数错误：发 error 轨迹但不中断 ----------
+
+
+def test_tool_error_event():
+    def stream_factory(messages, tools, **kwargs):
+        if not any(m.get("role") == "tool" for m in messages):
+            # local_search_knowledge 多传 path，应被参数校验拒绝
+            return FakeStream([
+                tool_chunk(0, id="call_x", name="local_search_knowledge", arguments='{"query":"x","path":"../a.md"}'),
+            ])
+        return FakeStream([text_chunk("我换个方式回答"), _Chunk(_Delta(), finish_reason="stop")])
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = list(skybot.stream_chat("查点什么"))
+    finally:
+        restore()
+
+    errors = [e["item"] for e in events if e["type"] == "trace" and e["item"]["type"] == "error"]
+    check("参数错误发 error 轨迹", bool(errors) and "多余字段" in errors[0]["message"], str(errors))
+    check("错误后对话继续完成", events[-1]["type"] == "done", str(events[-1]))
+    check("错误后仍写记忆", events[-1]["answer"] == "我换个方式回答")
+
+
+# ---------- 5. 流中失败：error 事件、不写记忆 ----------
+
+
+def test_stream_failure():
+    def stream_factory(messages, tools, **kwargs):
+        def gen():
+            yield text_chunk("我先说")
+            yield text_chunk("一半")
+            raise RuntimeError("上游连接断了")
+
+        return FakeStream(gen())
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = list(skybot.stream_chat("说点什么"))
+    finally:
+        restore()
+
+    deltas = [e["text"] for e in events if e["type"] == "delta"]
+    check("失败前已发出的增量保留", deltas == ["我先说", "一半"], str(deltas))
+    check("失败发 error 事件", events[-1]["type"] == "error" and "生成中断" in events[-1]["message"], str(events[-1]))
+    check("失败不写记忆", skybot.memory.get_messages() == [], str(skybot.memory.get_messages()))
+    check("失败不发 done", all(e["type"] != "done" for e in events))
+
+
+# ---------- 6. 客户端断开：关闭上游流 ----------
+
+
+def test_client_disconnect_closes_upstream():
+    holder = {}
+
+    def stream_factory(messages, tools, **kwargs):
+        stream = FakeStream([text_chunk("第一段"), text_chunk("第二段"), _Chunk(_Delta(), finish_reason="stop")])
+        holder["stream"] = stream
+        return stream
+
+    skybot = build_skybot(stream_factory)
+    try:
+        events = skybot.stream_chat("说点什么")
+        next(events)          # 收到第一段后客户端"关页面"
+        events.close()        # 触发 GeneratorExit
+    finally:
+        restore()
+
+    check("断开后上游流被关闭", holder["stream"].closed is True)
+    check("断开不写记忆", skybot.memory.get_messages() == [])
+
+
+# ---------- 7. 接口层：SSE 事件格式 + /chat 兼容 ----------
+
+
+def test_endpoints():
+    from fastapi.testclient import TestClient
+    from app.main import app, sessions
+
+    def stream_factory(messages, tools, **kwargs):
+        return FakeStream([text_chunk("流"), text_chunk("式"), _Chunk(_Delta(), finish_reason="stop")])
+
+    class _Msg:
+        content = "非流式回答"
+        tool_calls = None
+
+    skybot_module.chat_with_tools_stream = stream_factory
+    skybot_module.chat_with_tools = lambda messages, tools, **kwargs: _Msg()
+    try:
+        client = TestClient(app)
+
+        r = client.post("/chat/stream", json={"question": "你好", "session_id": "sse-test"})
+        check("/chat/stream 200", r.status_code == 200, str(r.status_code))
+        check("Content-Type 是 event-stream", r.headers.get("content-type", "").startswith("text/event-stream"), r.headers.get("content-type"))
+        raw = r.content.decode("utf-8")
+        check("SSE 帧格式正确", "event: delta" in raw and "event: done" in raw, raw[:200])
+        check("中文没有乱码", '"text": "流"' in raw, raw[:200])
+
+        # 逐帧解析，确认事件顺序是 delta → delta → done
+        frames = [f for f in raw.split("\n\n") if f.strip()]
+        names = [line.split(":", 1)[1].strip() for f in frames for line in f.split("\n") if line.startswith("event:")]
+        check("事件顺序正确", names == ["delta", "delta", "done"], str(names))
+        done_payload = json.loads(frames[-1].split("data: ", 1)[1])
+        check("done 事件带 answer", done_payload["answer"] == "流式")
+
+        # 非流式接口原样保留
+        r2 = client.post("/chat", json={"question": "你好", "session_id": "sse-test"})
+        check("/chat 仍返回 JSON", r2.status_code == 200 and r2.json()["answer"] == "非流式回答")
+
+        sessions.delete_session("sse-test")
+    finally:
+        restore()
+
+
+def main():
+    test_first_delta_before_end()
+    test_text_only_and_memory()
+    test_fragmented_tool_call()
+    test_tool_error_event()
+    test_stream_failure()
+    test_client_disconnect_closes_upstream()
+    test_endpoints()
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="tests/test_tool_validation.py">
+"""阶段三 · 本地工具参数校验与失败兜底 验收脚本（纯标准库，不依赖 pytest）
+
+运行方式（项目根目录）：
+    .venv\\Scripts\\python.exe -X utf8 tests\\test_tool_validation.py
+
+覆盖 docs/tasks.md 当前阶段的验收点：
+    1. 合法参数照常执行（计算器、知识检索）
+    2. 缺失字段 / 错误类型 / 多余字段在执行前被拒绝
+    3. 工具执行异常被兜住，回成 LLM 能读的错误结果
+    4. Trace 能区分成功（tool_result）与失败（error）
+    5. 无效参数或工具异常不会让 /chat 返回 500
+全程用 mock 替换 LLM 与 MCP，不产生网络请求，也不消耗 token。
+"""
+
+import json
+import logging
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app.agents.skybot as skybot_module
+from app.knowledge.loader import KnowledgeLoader
+from app.tools import calculator as calculator_tool
+from app.tools import knowledge as knowledge_tool
+from app.tools.validation import run_with_validation
+
+PASSED: list[str] = []
+LOG_RECORDS: list[str] = []
+
+
+class _Collect(logging.Handler):
+    def emit(self, record):
+        LOG_RECORDS.append(record.getMessage())
+
+
+logging.getLogger().addHandler(_Collect())
+logging.getLogger().setLevel(logging.INFO)
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+def expect_invalid(model, payload: dict, keyword: str, label: str):
+    """模型必须拒绝 payload，且报错信息里能看出是什么毛病。"""
+    try:
+        model.model_validate(payload)
+    except Exception as e:
+        check(label, keyword in str(e), str(e)[:200])
+    else:
+        raise AssertionError(f"[FAIL] {label}：非法参数竟然通过了校验 {payload}")
+
+
+# ---------- 1. 参数模型本身的校验 ----------
+
+
+def test_argument_models():
+    calc = calculator_tool.CalculateArgs
+    check("计算器合法参数", calc.model_validate({"expression": "7 * 8"}).expression == "7 * 8")
+    expect_invalid(calc, {}, "expression", "计算器拒绝缺失字段")
+    expect_invalid(calc, {"expression": 123}, "string", "计算器拒绝错误类型（数字）")
+    expect_invalid(calc, {"expression": None}, "string", "计算器拒绝 null")
+    expect_invalid(calc, {"expression": ""}, "at least 1", "计算器拒绝空表达式")
+    expect_invalid(calc, {"expression": "1+1", "path": "x"}, "extra", "计算器拒绝多余字段")
+
+    kb = knowledge_tool.KnowledgeArgs
+    parsed = kb.model_validate({"query": "会话记忆"})
+    check("知识检索默认 top_k", parsed.top_k == knowledge_tool.DEFAULT_TOP_K, str(parsed.top_k))
+    check("知识检索合法 top_k", kb.model_validate({"query": "x", "top_k": 2}).top_k == 2)
+    expect_invalid(kb, {}, "query", "知识检索拒绝缺失 query")
+    expect_invalid(kb, {"query": 42}, "string", "知识检索拒绝错误类型（query 数字）")
+    expect_invalid(kb, {"query": "x", "top_k": "abc"}, "int", "知识检索拒绝 top_k 非整数")
+    expect_invalid(kb, {"query": "x", "top_k": 99}, "less than or equal to 10", "知识检索拒绝 top_k 越界")
+    # 这条最关键：模型想借多余字段指定路径，必须在校验层被拒绝
+    expect_invalid(kb, {"query": "x", "path": "../../app/main.py"}, "extra", "知识检索拒绝 path 字段")
+    expect_invalid(kb, {"query": "x", "dir": "C:/"}, "extra", "知识检索拒绝 dir 字段")
+
+
+# ---------- 2. 校验包装层：失败也要给出可读文本 ----------
+
+
+def test_run_with_validation(tmp: Path):
+    tool = "local_fake"
+
+    ok = run_with_validation(
+        tool_name=tool,
+        model=calculator_tool.CalculateArgs,
+        handler=lambda expression: f"算了 {expression}",
+        raw_args={"expression": "1+1"},
+    )
+    check("包装层成功返回 ok=True", ok.ok is True and "算了" in ok.content)
+
+    missing = run_with_validation(
+        tool_name=tool,
+        model=calculator_tool.CalculateArgs,
+        handler=calculator_tool.execute,
+        raw_args={},
+    )
+    check("包装层缺失字段 ok=False", missing.ok is False)
+    check("包装层给出中文原因", "缺少必填字段" in missing.content, missing.content)
+    check("包装层列出允许参数", "expression" in missing.content and "允许的参数" in missing.content)
+
+    extra = run_with_validation(
+        tool_name=tool,
+        model=knowledge_tool.KnowledgeArgs,
+        handler=knowledge_tool.execute,
+        raw_args={"query": "x", "path": "a"},
+    )
+    check("包装层拒绝多余字段", extra.ok is False and "多余字段" in extra.content, extra.content)
+
+    wrong_type = run_with_validation(
+        tool_name=tool,
+        model=calculator_tool.CalculateArgs,
+        handler=calculator_tool.execute,
+        raw_args={"expression": ["1", "2"]},
+    )
+    check("包装层报类型错误", wrong_type.ok is False and "类型不对" in wrong_type.content, wrong_type.content)
+
+    not_object = run_with_validation(
+        tool_name=tool,
+        model=calculator_tool.CalculateArgs,
+        handler=calculator_tool.execute,
+        raw_args=["expression"],  # type: ignore[arg-type]
+    )
+    check("参数不是对象也被拒", not_object.ok is False and "JSON 对象" in not_object.content)
+
+    LOG_RECORDS.clear()
+
+    def boom(**kwargs):
+        raise ZeroDivisionError("division by zero")
+
+    crashed = run_with_validation(
+        tool_name=tool,
+        model=calculator_tool.CalculateArgs,
+        handler=boom,
+        raw_args={"expression": "1/0"},
+    )
+    check("工具抛异常被兜住", crashed.ok is False and "工具执行失败" in crashed.content, crashed.content)
+    check("工具抛异常记录 warning", any("执行失败" in m for m in LOG_RECORDS))
+
+
+# ---------- 3. Skybot 工具循环：trace 与回喂 ----------
+
+
+class _Fn:
+    def __init__(self, name, arguments):
+        self.name = name
+        self.arguments = arguments
+
+
+class _ToolCall:
+    def __init__(self, name, arguments, call_id="call_1"):
+        self.id = call_id
+        self.function = _Fn(name, arguments)
+
+
+class _Msg:
+    def __init__(self, content=None, tool_calls=None):
+        self.content = content
+        self.tool_calls = tool_calls
+
+
+def run_skybot_script(script, kb_dir=None):
+    """用脚本化的假 LLM 跑一轮 chat，返回 (answer, trace, 每轮快照)。"""
+    captured: list[list[dict]] = []
+
+    def fake_chat_with_tools(messages, tools, **kwargs):
+        # 每次调用都留一份 messages 快照，便于断言"错误说明确实回喂给了模型"
+        captured.append([m for m in messages if isinstance(m, dict)])
+        if not script:
+            return _Msg(content="兜底回答")
+        return script.pop(0)
+
+    original_chat = skybot_module.chat_with_tools
+    original_tools = skybot_module.aihot_mcp.get_tools_definition
+    original_dir = None
+    try:
+        skybot_module.chat_with_tools = fake_chat_with_tools
+        # 不联网：MCP 工具定义直接给空列表
+        skybot_module.aihot_mcp.get_tools_definition = lambda: []
+        if kb_dir is not None:
+            import app.knowledge.retriever as retriever_module
+            original_dir = retriever_module.KNOWLEDGE_DIR
+            retriever_module.KNOWLEDGE_DIR = str(kb_dir)
+
+        skybot = skybot_module.Skybot()
+        answer, trace = skybot.chat("测试问题")
+        return answer, trace, captured
+    finally:
+        skybot_module.chat_with_tools = original_chat
+        skybot_module.aihot_mcp.get_tools_definition = original_tools
+        if original_dir is not None:
+            import app.knowledge.retriever as retriever_module
+            retriever_module.KNOWLEDGE_DIR = original_dir
+
+
+def test_skybot_valid_call():
+    answer, trace, _ = run_skybot_script([
+        _Msg(tool_calls=[_ToolCall("local_calculate", json.dumps({"expression": "7 * 8"}))]),
+        _Msg(content="7 × 8 = 56"),
+    ])
+    types = [t["type"] for t in trace]
+    check("正常调用 trace 为 tool_call + tool_result", types == ["tool_call", "tool_result"], str(types))
+    check("正常调用结果正确", trace[1]["content"] == "56", str(trace[1]))
+    check("正常调用没有 error", all(t["type"] != "error" for t in trace))
+    check("正常调用回答返回", answer == "7 × 8 = 56")
+
+
+def test_skybot_invalid_args_do_not_raise():
+    # 缺字段：模型忘了给 expression
+    answer, trace, _ = run_skybot_script([
+        _Msg(tool_calls=[_ToolCall("local_calculate", "{}")]),
+        _Msg(content="抱歉，我重新算一下"),
+    ])
+    types = [t["type"] for t in trace]
+    check("缺字段 trace 记 error", types == ["tool_call", "error"], str(types))
+    check("缺字段 error 带工具名", trace[1]["name"] == "local_calculate")
+    check("缺字段 error 说明原因", "参数校验失败" in trace[1]["message"] and "expression" in trace[1]["message"])
+    check("缺字段后回答仍返回", answer == "抱歉，我重新算一下")
+
+    # 错误类型
+    _, trace_bad_type, _ = run_skybot_script([
+        _Msg(tool_calls=[_ToolCall("local_calculate", json.dumps({"expression": 42}))]),
+        _Msg(content="收到"),
+    ])
+    check(
+        "错误类型 trace 记 error",
+        trace_bad_type[1]["type"] == "error" and "类型不对" in trace_bad_type[1]["message"],
+        str(trace_bad_type[1]),
+    )
+
+    # 多余字段（知识检索想指定路径）
+    kb = Path(tempfile.mkdtemp(prefix="kb-tool-"))
+    try:
+        (kb / "a.md").write_text("# 笔记\n\n会话记忆存在 data/sessions。", encoding="utf-8")
+        _, trace_extra, _ = run_skybot_script(
+            [
+                _Msg(tool_calls=[_ToolCall("local_search_knowledge", json.dumps({"query": "会话记忆", "path": "../../app/main.py"}))]),
+                _Msg(content="好的"),
+            ],
+            kb_dir=kb,
+        )
+    finally:
+        shutil.rmtree(kb, ignore_errors=True)
+    check(
+        "多余字段 trace 记 error",
+        trace_extra[1]["type"] == "error" and "多余字段" in trace_extra[1]["message"],
+        str(trace_extra[1]),
+    )
+    check("多余字段没有被执行", all(t["type"] != "tool_result" for t in trace_extra))
+
+
+def test_skybot_tool_exception():
+    original = calculator_tool.execute
+    calculator_tool.execute = lambda expression: (_ for _ in ()).throw(RuntimeError("booom"))
+    try:
+        answer, trace, _ = run_skybot_script([
+            _Msg(tool_calls=[_ToolCall("local_calculate", json.dumps({"expression": "1+1"}))]),
+            _Msg(content="工具挂了，我先直接回答"),
+        ])
+    finally:
+        calculator_tool.execute = original
+
+    check("工具异常 trace 记 error", trace[1]["type"] == "error", str(trace))
+    check("工具异常说明是执行失败", "工具执行失败" in trace[1]["message"])
+    check("工具异常后对话继续", answer == "工具挂了，我先直接回答")
+
+
+def test_skybot_unknown_and_mcp():
+    _, trace_unknown, _ = run_skybot_script([
+        _Msg(tool_calls=[_ToolCall("local_nope", "{}")]),
+        _Msg(content="换个方式回答"),
+    ])
+    check("未知工具记 error", trace_unknown[1]["type"] == "error")
+    check("未知工具结果可读", "未注册的内部工具" in trace_unknown[1]["message"])
+
+    # 外部 MCP：未加载 → 明确提示且不抛
+    skybot = skybot_module.Skybot()
+    skybot._tools = []
+    skybot._mcp_available = False
+    outcome_unavailable = skybot._execute_tool("aihot_get_latest", {})
+    check("MCP 不可用返回 ok=False", outcome_unavailable.ok is False)
+    check("MCP 不可用说明清楚", "当前不可用" in outcome_unavailable.content, outcome_unavailable.content)
+
+    # 外部 MCP：调用抛异常 → 兜住并转成可读错误
+    original_call = skybot_module.aihot_mcp.call_tool
+
+    def boom(name, args):
+        raise TimeoutError("mcp timeout")
+
+    skybot_module.aihot_mcp.call_tool = boom
+    try:
+        skybot._mcp_available = True
+        outcome_failed = skybot._execute_tool("aihot_get_latest", {})
+    finally:
+        skybot_module.aihot_mcp.call_tool = original_call
+    check("MCP 抛异常被兜住", outcome_failed.ok is False)
+    check("MCP 异常说明清楚", "调用失败" in outcome_failed.content, outcome_failed.content)
+
+
+def test_skybot_error_message_reaches_model():
+    """失败结果必须回喂给模型，否则模型不知道自己错了。"""
+    captured_messages: list[list[dict]] = []
+
+    def fake_chat_with_tools(messages, tools, **kwargs):
+        captured_messages.append([m for m in messages if isinstance(m, dict)])
+        if len(captured_messages) == 1:
+            return _Msg(tool_calls=[_ToolCall("local_calculate", "{}")])
+        return _Msg(content="我改用正确参数了")
+
+    original_chat = skybot_module.chat_with_tools
+    original_tools = skybot_module.aihot_mcp.get_tools_definition
+    try:
+        skybot_module.chat_with_tools = fake_chat_with_tools
+        skybot_module.aihot_mcp.get_tools_definition = lambda: []
+        skybot_module.Skybot().chat("算一下")
+    finally:
+        skybot_module.chat_with_tools = original_chat
+        skybot_module.aihot_mcp.get_tools_definition = original_tools
+
+    second_round = captured_messages[1]
+    tool_messages = [m for m in second_round if m.get("role") == "tool"]
+    check("错误结果回喂给模型", bool(tool_messages), str(second_round[-3:]))
+    check(
+        "回喂内容是参数校验说明",
+        "参数校验失败" in tool_messages[0]["content"],
+        tool_messages[0]["content"][:120],
+    )
+
+
+# ---------- 4. 接口层：坏参数也不 500 ----------
+
+
+def test_chat_endpoint_survives_bad_tool_args():
+    from app.main import app
+
+    responses = [
+        _Msg(tool_calls=[_ToolCall("local_calculate", json.dumps({"expression": 999}))]),
+        _Msg(content="我刚参数传错了，这里是回答"),
+    ]
+
+    def fake_chat_with_tools(messages, tools, **kwargs):
+        return responses.pop(0) if responses else _Msg(content="结束")
+
+    from fastapi.testclient import TestClient
+
+    original_chat = skybot_module.chat_with_tools
+    original_tools = skybot_module.aihot_mcp.get_tools_definition
+    try:
+        skybot_module.chat_with_tools = fake_chat_with_tools
+        skybot_module.aihot_mcp.get_tools_definition = lambda: []
+        client = TestClient(app)
+        r = client.post("/chat", json={"question": "算一下", "session_id": "tool-validation"})
+    finally:
+        skybot_module.chat_with_tools = original_chat
+        skybot_module.aihot_mcp.get_tools_definition = original_tools
+
+    check("/chat 坏参数仍 200", r.status_code == 200, r.text)
+    payload = r.json()
+    check("/chat 回答正常返回", payload["answer"] == "我刚参数传错了，这里是回答")
+    check("/chat trace 记录 error", any(t["type"] == "error" for t in payload["trace"]), str(payload["trace"]))
+    # 清理接口测试写下的会话文件（走默认 data/sessions）
+    from app.main import sessions
+    sessions.delete_session("tool-validation")
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp(prefix="skybot-tool-"))
+    try:
+        test_argument_models()
+        test_run_with_validation(tmp)
+        test_skybot_valid_call()
+        test_skybot_invalid_args_do_not_raise()
+        test_skybot_tool_exception()
+        test_skybot_unknown_and_mcp()
+        test_skybot_error_message_reaches_model()
+        test_chat_endpoint_survives_bad_tool_args()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="tests/test_ui.py">
+"""阶段四 · 最小 Web UI 验收脚本（纯标准库，不依赖 pytest）
+
+运行方式（项目根目录）：
+    .venv\\Scripts\\python.exe -X utf8 tests\\test_ui.py
+
+覆盖：
+    1. /ui 与 /ui/ 都能拿到聊天页面
+    2. /ui/static 下的 js / css 可访问，且页面确实引用了它们
+    3. GET / 健康检查保持原样
+    4. POST /chat 行为不变（用假 LLM，不联网）
+    5. 前端静态检查：回答用 textContent 渲染、有 localStorage 会话复用、有错误提示
+    6. 静态资源不能越出目录
+"""
+
+import logging
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import app.agents.skybot as skybot_module
+from fastapi.testclient import TestClient
+from app.main import WEB_DIR, app
+
+PASSED: list[str] = []
+
+logging.getLogger().setLevel(logging.WARNING)
+
+
+def check(name: str, cond: bool, detail: str = ""):
+    if not cond:
+        raise AssertionError(f"[FAIL] {name} {detail}")
+    PASSED.append(name)
+
+
+client = TestClient(app)
+
+
+def test_ui_pages():
+    for path in ("/ui", "/ui/"):
+        r = client.get(path)
+        check(f"{path} 返回 200", r.status_code == 200, r.text[:120])
+        check(f"{path} 是 HTML", "text/html" in r.headers.get("content-type", ""), r.headers.get("content-type"))
+        body = r.text
+        check(f"{path} 是聊天页面", "Skybot" in body and 'id="messages"' in body)
+        check(f"{path} 引入样式", "/ui/static/style.css" in body)
+        check(f"{path} 引入脚本", "/ui/static/app.js" in body)
+        # 页面里不应该出现内联脚本，避免以后有人把逻辑写进 HTML 绕过 CSP
+        check(f"{path} 没有内联 script 内容", "<script>" not in body)
+
+
+def test_static_assets():
+    js = client.get("/ui/static/app.js")
+    check("app.js 可访问", js.status_code == 200)
+    check("app.js 是 JS", "javascript" in js.headers.get("content-type", ""), js.headers.get("content-type"))
+
+    css = client.get("/ui/static/style.css")
+    check("style.css 可访问", css.status_code == 200)
+    check("style.css 是 CSS", "text/css" in css.headers.get("content-type", ""), css.headers.get("content-type"))
+
+    html = client.get("/ui").text
+    check("页面引用的是真实存在的文件", (WEB_DIR / "app.js").exists() and (WEB_DIR / "style.css").exists())
+
+    # 静态资源目录只该有这三样东西，别把后端的东西顺手放进来
+    names = sorted(p.name for p in WEB_DIR.iterdir() if p.is_file())
+    check("静态目录内容干净", names == ["app.js", "index.html", "style.css"], str(names))
+
+
+def test_frontend_contract():
+    """前端源码的静态检查——没有浏览器时，这些是能自动守住的约束。"""
+    js = client.get("/ui/static/app.js").text
+
+    check("会话 ID 存在 localStorage", "localStorage" in js and "skybot.session_id" in js)
+    check("会话 ID 有生成逻辑", "randomUUID" in js)
+    check("刷新后复用 session_id", "getItem" in js and "setItem" in js)
+    check("请求打到同源 /chat/stream", 'fetch("/chat/stream"' in js)
+    check("请求带 session_id", "session_id: sessionId" in js)
+    check("提交时禁用输入", "disabled = busy" in js or "disabled=busy" in js)
+    check("有提交中提示", "思考中" in js)
+    check("有错误提示", "请求失败" in js and "error-bubble" in js)
+    check("回答用 textContent 渲染", "bubble.textContent = answerText" in js)
+    # 流式读取：必须用 reader + TextDecoder，才能处理跨网络分块和 UTF-8 半边字符
+    check("用 ReadableStream 读取", "getReader" in js and "read()" in js)
+    check("用 TextDecoder 解码", "TextDecoder" in js and '{ stream: true }' in js)
+    check("按空行切 SSE 帧", "takeFrame" in js and "\\r?\\n\\r?\\n" in js)
+    check("解析 event/data 行", 'indexOf("event:")' in js and 'indexOf("data:")' in js)
+    # 安全底线：整个前端不允许用 innerHTML 拼模型内容（注释里提到这个词不算）
+    check("没有 innerHTML 赋值", ".innerHTML" not in js.replace(".innerHTML 拼", "").replace("不用 innerHTML", ""))
+    check("会把来源路径收集出来", "collectSources" in js and "来源：" in js)
+    check("会渲染工具轨迹", "工具轨迹" in js and "item.type === \"tool_call\"" in js)
+
+
+def test_health_and_chat_unchanged():
+    r = client.get("/")
+    check("GET / 健康检查仍是 JSON", r.status_code == 200 and r.json() == {"message": "Skybot is running"})
+
+    # 用假 LLM 跑一次 /chat，确认请求/响应结构没被 UI 改动影响
+    class _Msg:
+        content = "我是假 LLM"
+        tool_calls = None
+
+    original_chat = skybot_module.chat_with_tools
+    original_tools = skybot_module.aihot_mcp.get_tools_definition
+    try:
+        skybot_module.chat_with_tools = lambda messages, tools, **kwargs: _Msg()
+        skybot_module.aihot_mcp.get_tools_definition = lambda: []
+        r2 = client.post("/chat", json={"question": "你好", "session_id": "ui-test"})
+    finally:
+        skybot_module.chat_with_tools = original_chat
+        skybot_module.aihot_mcp.get_tools_definition = original_tools
+
+    check("/chat 仍 200", r2.status_code == 200, r2.text)
+    data = r2.json()
+    check("/chat 仍返回 answer", data["answer"] == "我是假 LLM")
+    check("/chat 仍返回 trace 列表", isinstance(data.get("trace"), list))
+
+    # 参数校验行为保持不变：缺 question → 422
+    bad = client.post("/chat", json={"session_id": "ui-test"})
+    check("/chat 校验仍然生效", bad.status_code == 422, str(bad.status_code))
+
+    from app.main import sessions
+    sessions.delete_session("ui-test")
+
+
+def test_static_traversal_blocked():
+    r = client.get("/ui/static/../main.py")
+    check("静态目录不能越界读后端文件", r.status_code in (404, 403, 400), str(r.status_code))
+    r2 = client.get("/ui/static/%2e%2e/main.py")
+    check("编码后的越界也被挡", r2.status_code in (404, 403, 400), str(r2.status_code))
+    r3 = client.get("/ui/static/nope.js")
+    check("不存在的静态文件 404", r3.status_code == 404)
+
+
+def main():
+    test_ui_pages()
+    test_static_assets()
+    test_frontend_contract()
+    test_health_and_chat_unchanged()
+    test_static_traversal_blocked()
+
+    print(f"\n全部通过（{len(PASSED)} 项）")
+    for name in PASSED:
+        print(f"   · {name}")
+
+
+if __name__ == "__main__":
+    main()
+</file>
+
+<file path="app/core/llm.py">
+from openai import OpenAI
+
+from app.core.models import ModelProfile, resolve as resolve_model
+
+# 封装 LLM 调用：按"模型档案"创建/复用客户端。
+#
+# 为什么不再用一个全局 client？
+#   多模型场景下，每个档案可能连不同的服务地址、用不同的密钥。
+#   这里按 (base_url, api_key) 缓存：同一个服务的多个模型共用一条连接池，
+#   换模型只是换 create(model=...) 的参数，不必重建客户端。
+
+# OpenAI 客户端缓存：key=(base_url, api_key)
+_clients: dict[tuple[str, str], OpenAI] = {}
+
+SYSTEM_PROMPT = "你是 Skybot，一个友好、清晰、可靠的 AI 助手。"
+
+
+def client_for(profile: ModelProfile) -> OpenAI:
+    """按档案取客户端（带缓存）。密钥只在这里出现，不往日志和响应里写。"""
+    key = (profile.base_url, profile.api_key)
+    client = _clients.get(key)
+    if client is None:
+        client = OpenAI(api_key=profile.api_key, base_url=profile.base_url)
+        _clients[key] = client
+    return client
+
+
+def _profile_or_default(profile: ModelProfile | None) -> ModelProfile:
+    # profile=None 表示"用默认档"：老调用方（脚本、测试）不需要改
+    return profile if profile is not None else resolve_model(None)
+
+
+# 用完整的 messages 列表调用 LLM（支持携带对话历史）
+def chat(messages: list, profile: ModelProfile | None = None) -> str:
+    resolved = _profile_or_default(profile)
+    response = client_for(resolved).chat.completions.create(
+        model=resolved.model,
+        messages=messages,
+    )
+    return response.choices[0].message.content
+
+
+# 传入 tools= 调 LLM，返回原始响应
+# （返回值要能同时读到 message.content 和 message.tool_calls，所以不取字符串，而取完整对象）
+def chat_with_tools(messages: list, tools: list, profile: ModelProfile | None = None):
+    resolved = _profile_or_default(profile)
+    response = client_for(resolved).chat.completions.create(
+        model=resolved.model,
+        messages=messages,
+        tools=tools,
+    )
+    return response.choices[0].message
+
+
+# 流式版本：同样的参数，但 stream=True，返回一个"增量块"迭代器。
+# 为什么要单独一个函数？因为流式块的结构和非流式完全不同：
+#   · 文字在 chunk.choices[0].delta.content 里一段段过来；
+#   · 工具调用在 delta.tool_calls 里按 index 分片过来（名字和参数都可能被切开）。
+# 具体怎么拼由 agent 层负责（见 skybot.stream_chat），这里只负责"把流交出去"。
+def chat_with_tools_stream(messages: list, tools: list, profile: ModelProfile | None = None):
+    resolved = _profile_or_default(profile)
+    return client_for(resolved).chat.completions.create(
+        model=resolved.model,
+        messages=messages,
+        tools=tools,
+        stream=True,
+    )
+
+
+# 最简单用法：只发一个问题时用这个
+def chat_with_llm(question: str, profile: ModelProfile | None = None) -> str:
+    return chat(
+        [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": question},
+        ],
+        profile=profile,
+    )
+</file>
+
+<file path="docs/tasks.md">
+# Skybot 全部任务清单
+
+更新日期：2026-12-01。P0 为最小可运行基线，P1 为当前交付，P2 为后续已明确的方向，P3 为备选优化。状态以本地实现和既有验收记录为准，GitHub 发布状态单列。
+
+## P0｜已完成的基线
+
+| 任务 | 状态 | 交付与验收 |
+| --- | --- | --- |
+| 项目方向与阶段规划 | 已完成 | 从零构建单 Agent，先跑通学习和使用闭环，按功能分阶段推进。 |
+| 文字对话与上下文 | 已完成 | FastAPI 提供 `GET /` 和 `POST /chat`。模型通过 OpenAI 兼容接口调用，请求可带本轮 `user_context`。 |
+| Agent 工具循环与轨迹 | 已完成 | 模型决定调用，Python 执行、回传结果，再生成答复。内置计算器，外部情报通过 AIHOT MCP，响应带结构化 Trace。 |
+| 会话隔离与记忆持久化 | 已完成 | 按 `session_id` 隔离，最近五轮以本地 JSON 保存，重启可续聊。LRU 淘汰内存实例后可从磁盘恢复，存储失败可降级。 |
+| 本地 Markdown/TXT 检索 | 已完成 | 按标题和篇幅分块，jieba 分词、BM25 排序，检索结果带相对来源。无依据时说明未找到。 |
+| 接入真实个人资料库 | 已完成并经主人试用 | 本机设置 `KNOWLEDGE_DIR` 指向真实资料库，离线验证读取 476 个片段。资料目录只读，个人资料未进入公开仓库。 |
+| 工具参数校验与失败兜底 | 已完成 | 本地工具用 Pydantic 校验必填字段、类型和多余字段；错误回传模型并在 Trace 中可见。 |
+| 最小 Web UI | 已完成 | `/ui` 由 FastAPI 同源托管，原生 HTML/CSS/JS 提供聊天、会话 ID 复用、来源、工具轨迹和错误提示。 |
+| 流式聊天（SSE） | 本地已完成，接口已复核 | `POST /chat/stream` 推送 `delta`、`trace`、`done`、`error`，页面随增量更新；原 JSON 接口保留。34 项流式测试通过，主人已试用。2026-12-01 蓝汐复核：测试 34/34、真实接口、计算器与知识库轨迹均通过；浏览器端逐字渲染与报错提示因本机 shell 故障未实测，见下方「P0｜流式输出复核」。 |
+| 多模型切换 | 本地实现及模拟验收已完成 | 保留默认模型，额外 OpenAI 兼容模型由 `LLM_MODELS` 配置；`GET /models` 提供选项，两个聊天接口用可选 `model_id` 选档，同轮工具调用沿用所选模型。37 项模型测试、34 项流式测试和 42 项 UI 测试通过。真实第二供应商见 P3。 |
+| 分阶段学习 | 已完成当前三课 | 暖桃已带学会话记忆、资料检索和工具校验。真实资料库接入属于配置调整，已跳过重复讲解。 |
+| 首次上传 GitHub | 已完成 | `074616txy/Skybot` 的 `main` 保有第一代源码、最小 UI、依赖、测试和公开说明（`72ca0db`）。2026-12-01 `main` 已由本地开发历史接管（`5a1e32d`），SSE 与多模型切换已同步；旧网页历史留在 `backup/web-main-20261201`。 |
+| 核对旧仓库归属 | 已完成 | 旧地址已跳转至 `074616txy/Unsky-market-bot-agent`，与新 `Skybot` 仓库身份不同。 |
+
+## P0｜流式输出复核（2026-12-01，蓝汐）
+
+背景：白珑拆的五步清单没有落到本文件（本文件只有总表），这里按主人下达的五项核对补齐记录。核对原则是只验现状、不重写已跑通的代码；哪项对不上只补那一项。
+
+| # | 核对项 | 结论 | 证据 |
+| --- | --- | --- | --- |
+| 1 | 跑现有流式测试 | 通过 34/34 | `.venv\Scripts\python.exe -X utf8 tests\test_stream.py` 输出「全部通过（34 项）」，覆盖边收边发、分片工具调用拼回、trace 事件、流中失败不写记忆、断连关闭上游、SSE 帧格式、`/chat` 兼容。 |
+| 2 | 实测 `POST /chat/stream` 与 `POST /chat` | 通过 | 真实请求（DeepSeek 实模）：`content-type: text/event-stream; charset=utf-8`，`cache-control: no-cache`，`x-accel-buffering: no`；一次 80 字回答共 **53 次独立网络读取 / 52 个 delta**，首个 delta 在 0.55s 到达、`done` 在 1.10s，属真实边生成边推送。原 `POST /chat` 仍返回 JSON：`{"answer":"7 × 8 = **56**","trace":[...]}`。 |
+| 3 | 计算器与知识库检索在流式下的调用与 trace | 通过 | 计算器：事件顺序 `trace(tool_call local_calculate {"expression":"7 * 8"}) → trace(tool_result "56") → delta×8 → done`，`done.trace` 长度 2。知识库：两轮检索 `local_search_knowledge`，`done.trace` 4 条（call/result 各两次），结果里带 `来源：02_Profile/PERSONAL_TRAITS.md` 等相对路径；故意问资料库没有的主题时，工具返回「资料库中没有检索到…」，模型如实说明未找到、未编造。 |
+| 4 | 前端实测逐字渲染与报错提示 | **未完成** | 本机 `pwsh.exe` 无法启动（`failed to spawn ...WindowsApps...pwsh.exe: 拒绝访问 (os error 5)`），Orca 计划任务的 shell 动作同样失败，因此开不了浏览器、跑不了 `orca browser`。替代核对：`/ui`、`/ui/static/app.js`、`/ui/static/style.css` 均 200，页面含模型下拉与输入框；服务端 400（未知 model_id）、422（缺 question）均返回可读 JSON。逐字渲染与断流提示仍未在浏览器确认。 |
+| 5 | 结果写回文档 | 完成 | 本节即本次核对记录，总表对应行已同步。 |
+
+代码缺口：第 1–3 项与文档记载一致，未发现需要修改的实现；第 4 项属环境阻塞，不是代码问题。待补事项：shell 恢复后打开 `http://127.0.0.1:8000/ui`，实测逐字渲染、工具轨迹/来源展示、错误与断流提示，并补截图后再把第 4 项改为通过。
+
+## P1｜当前阶段：聊天界面设计与交付
+
+| 顺序 | 任务 | 状态 | 负责人及验收 |
+| --- | --- | --- | --- |
+| 1 | 输出一个视觉方向和一张聊天主界面稿 | 待开始 | 橘栀（Claude）。基于现有页面展示模型选择、输入、生成中、回答、可展开轨迹和资料来源。 |
+| 2 | 确认设计方向 | 待看稿 | 主人确认主界面稿；白珑梳理必要修改，控制设计迭代的范围和费用。 |
+| 3 | 实现设计与关键交互 | 待设计确认 | 橘栀。复用现有 HTML/CSS/JS，适配桌面和窄屏。沿用模型列表、两个聊天接口和 SSE 事件协议。 |
+| 4 | 联调、回归并交付预览 | 待实现 | 蓝汐。验证模型切换、会话连续性、逐段显示、Trace、来源和断流恢复，交付可打开的本机地址。主人以实际页面确认。 |
+
+## P2｜界面验收之后：语音口语学习助手
+
+状态：待规划。先定义最小口语练习闭环：语音输入、口语对话、纠错反馈和语音输出。届时再决定语音模型、交互方式和首个练习场景，逐步增加能力。
+
+## P3｜后续候选与技术债
+
+| 任务 | 状态及启动条件 |
+| --- | --- |
+| 真实第二供应商验证与模型健康检查 | 待有第二套模型配置。先验证连通、流式和工具调用，再按使用需要考虑探活和不可用提示。 |
+| 检索质量与性能 | 暂缓。先用真实问题衡量分词不一致、同义改写和无结果表现，再评估 Embedding、向量检索、分块、重排、索引缓存和资料过滤。PDF、Word、云端与多目录接入按需求另定。 |
+| 工具和模型调用稳定性 | 技术债。按使用影响安排超时、重试、MCP 参数校验、客户端释放、工具定义缓存和失败统计。 |
+| 会话管理 | 技术债。按需安排历史回放与会话管理界面、合并写盘、过期清理和多进程并发写入策略。 |
+| 流式体验 | 技术债。按需增加停止生成、SSE 心跳、重连或续传。 |
+| GitHub 后续同步与评审 | 已解决（2026-12-01）。`074616txy/Skybot` 的 `main` 已由本地开发历史接管，提交 `5a1e32d`；网页旧历史 `72ca0db` 备份在分支 `backup/web-main-20261201`，未丢失。`.gitignore` 已排除 `data/`、`.acl-fix/`、`AGENT-ALIGNMENT.md`、`.env`，发布前扫过全部历史，未发现密钥。此后正常 `git push` 即可，评审可在 `main` 上直接看。Gemini 加入后可独立评审。 |
+| 更多个人能力 | 待有具体使用场景。候选包括学习、求职、成长教练、新业务工具、更多 MCP 和个性化情报。 |
+| 多智能体编排 | 长期方向。单助手实际使用稳定后，再规划任务拆分、Agent 分工和过程编排。 |
+| 对外使用 | 待有对外部署需求。届时先落实鉴权、限流和数据隔离，再评估多用户、移动端和推送。 |
+</file>
+
+<file path="README.md">
+# Skybot Agent
+
+Skybot 是一个基于 FastAPI 的 Agent 骨架，从最小问答闭环逐步长成"能动手做事"的 Agent。
+
+这个项目是作者重新学习 Agent 的练习项目：在最小骨架的基础上，逐步加入工具调用、记忆、上下文等能力，边学边做。**代码带中文教学式注释，靠注释理解原理。**
+
+## 技术栈
+
+- Python / FastAPI / Uvicorn
+- OpenAI SDK / DeepSeek LLM
+- Pydantic
+- MCP（Model Context Protocol）— 接入 AIHOT 情报模块
+- jieba / rank-bm25 — 本地资料检索（中文分词 + BM25 排序）
+
+## 当前已成型能力
+
+| 能力 | 说明 |
+| --- | --- |
+| ✅ 纯问答 | 最小闭环，`POST /chat` |
+| ✅ 会话记忆 | 记住最近 5 轮对话，可连续对话 |
+| ✅ 内部工具 | 本地工具（如计算器 `local_calculate`），纯 Python 函数，无需外网 |
+| ✅ 情报模块（V1） | 外部 MCP 工具，通过 MCP 接入 AIHOT，问"最近 AI 圈有什么热点"等，skybot 自主调工具取真实情报 |
+| ✅ 结构化 Trace | `/chat` 返回 `{answer, trace}`，客户端能看到本轮调了哪些工具、传了什么参数、拿回什么结果 |
+| ✅ 会话记忆持久化 | 每个会话落盘到 `data/sessions/<session_id>.json`，服务重启后同一 `session_id` 能接着聊；存储故障自动降级为空记忆，不影响 `/chat` |
+| ✅ 本地资料检索 | 只读检索 `KNOWLEDGE_DIR`（默认 `data/knowledge/`）里的 Markdown/TXT：jieba 分词 + BM25 排序，回答带来源路径（轻量 RAG，无向量库） |
+| ✅ 工具参数校验 | 本地工具用 Pydantic 校验（缺失/类型/多余字段），错误回给模型并记 `error`，`/chat` 不会 500 |
+| ✅ 最小 Web UI | `/ui` 提供原生 HTML/CSS/JS 聊天页：发消息、看回答/Trace/来源、浏览器本地复用 `session_id` |
+| ✅ 流式聊天（SSE） | `POST /chat/stream` 边生成边推 `delta`/`trace`/`done`/`error`；页面收到就显示，`/chat` 原样保留 |
+| ✅ 多模型切换 | `GET /models` 列出可选模型，`/chat` 与 `/chat/stream` 接受可选 `model_id`，页面下拉选择；密钥只在服务端 |
+
+## 工具系统：内部工具 与 外部 MCP 分离
+
+skybot 的工具分成两类，**分层独立、互不耦合**：
+
+| 分类 | 位置 | 前缀 | 作用 | 例子 |
+| --- | --- | --- | --- | --- |
+| **内部工具** | `app/tools/` | `local_` | 本地 Python 函数，不需联网 | `local_calculate` 计算器、`local_search_knowledge` 资料检索 |
+| **外部 MCP 工具** | `app/mcp/` | `aihot_` | 通过 MCP 协议连外部服务 | `aihot_get_latest` 等情报工具 |
+
+它们对 LLM 来说都是普通工具，`skybot.py` 把两类定义**合并**传给 LLM，然后按**工具名前缀**统一分发执行。以后加新工具只需在对应目录加文件 + 加一条前缀规则即可。
+
+### 本地工具的参数契约（Pydantic 校验）
+
+本地工具的参数是**模型生成的 JSON**，不是人写的代码，所以执行前必须过一遍契约：
+
+| 层 | 在哪 | 做什么 |
+| --- | --- | --- |
+| 声明 | `app/tools/calculator.py` 的 `CalculateArgs`、`app/tools/knowledge.py` 的 `KnowledgeArgs` | 每个工具一个 Pydantic 模型，声明必填字段、类型、取值范围 |
+| 守门 | `app/tools/validation.py` 的 `run_with_validation()` | 执行前 `model_validate`，拒绝缺失字段、错误类型、多余字段（`extra="forbid"`） |
+| 兜底 | 同上 | 工具自身抛异常也在这里被吞掉，转成可读文本 |
+| 回传 | `skybot._execute_tool()` | 成功返回 `ToolOutcome(ok=True, content)`，失败返回 `ok=False` + 给模型看的中文说明 |
+
+三条设计取舍：
+
+1. **类型用严格模式**（`StrictStr` / `StrictInt`）：模型把 `expression` 写成数字 42，不会被悄悄转成 `"42"` 然后算错，而是直接报错拒掉。
+2. **多余字段一律拒绝**：知识检索最典型——模型若传 `path` / `dir` 想读别的文件，会在校验阶段被拒，轮不到加载器处理。
+3. **错误回给模型而不是抛给用户**：模型看到「参数 expression：缺少必填字段」后，可以自己改参数重试；用户只会看到一句正常回答，`/chat` 不会 500。
+
+Trace 的区分方式：
+
+```json
+// 成功
+[{"type": "tool_call", "name": "local_calculate", "args": {"expression": "7 * 8"}},
+ {"type": "tool_result", "name": "local_calculate", "content": "56"}]
+
+// 失败（参数校验或执行异常）
+[{"type": "tool_call", "name": "local_calculate", "args": {}},
+ {"type": "error", "name": "local_calculate", "message": "[参数校验失败] ... 缺少必填字段 ..."}]
+```
+
+失败时同样会有一条 `role=tool` 的消息回喂给模型，所以模型知道自己错在哪；`tool_result` 只出现在成功调用里，客户端据此区分成功与失败。
+
+## 项目结构
+
+```text
+skybot-agent
+├── AGENT-ALIGNMENT.md    # 核心目标对齐书（先读它再动代码）
+├── app
+│   ├── agents
+│   │   └── skybot.py     # Agent 主逻辑（统一分发工具循环）
+│   ├── core
+│   │   ├── config.py     # 读取 .env 配置
+│   │   └── llm.py        # LLM 封装（支持 tools= / tool_calls）
+│   ├── memory
+│   │   ├── session_memory.py  # 会话短期记忆（记什么、留几轮）
+│   │   └── session_store.py   # 记忆落盘（怎么存文件、坏了怎么降级）
+│   ├── knowledge          # 【知识库层】本地资料检索（只读）
+│   │   ├── loader.py      # 读 Markdown/TXT，按标题+长度切片段（带来源）
+│   │   └── retriever.py   # jieba 分词 + BM25 排序
+│   ├── mcp               # 【外部工具接入层】每个 MCP 服务一个文件
+│   │   └── aihot.py      # AIHOT 情报（MCP 协议）
+│   ├── tools             # 【内部工具层】本地 Python 函数
+│   │   ├── calculator.py # 计算器（demo 内部工具）
+│   │   ├── knowledge.py  # 资料检索工具 local_search_knowledge
+│   │   └── validation.py # 工具参数校验 + 失败兜底（Pydantic）
+│   ├── schemas
+│   │   └── chat.py       # 请求 / 响应模型
+│   ├── web               # 【最小前端】原生 HTML/CSS/JS，由 /ui 托管
+│   │   ├── index.html    # 页面骨架
+│   │   ├── style.css     # 气泡、轨迹、来源标签样式
+│   │   └── app.js        # 发消息、session_id 复用、渲染回答/Trace/来源
+│   └── main.py           # FastAPI 入口
+├── data/sessions/        # 会话记忆文件（运行时生成，已 gitignore）
+├── data/knowledge/       # 本地资料库默认目录（用户资料，已 gitignore）
+├── tests
+│   ├── test_session_persistence.py  # 记忆持久化验收脚本
+│   ├── test_knowledge_retrieval.py  # 本地资料检索验收脚本
+│   ├── test_tool_validation.py      # 工具参数校验与失败兜底验收脚本
+│   └── test_ui.py                   # 最小 Web UI 验收脚本
+├── .env
+└── requirements.txt
+```
+
+## 环境变量
+
+在项目根目录创建 `.env`：
+
+```env
+LLM_API_KEY=your_api_key
+LLM_MODEL_ID=your_model_name
+LLM_BASE_URL=https://api.deepseek.com/v1
+```
+
+可选模型（多模型切换）用 `LLM_MODELS` 声明，JSON 数组，每项一个 OpenAI 兼容配置：
+
+```env
+LLM_MODELS=[{"id":"deepseek-chat","label":"DeepSeek Chat","model":"deepseek-chat","base_url":"https://api.deepseek.com/v1","api_key":"sk-..."},{"id":"qwen","label":"通义千问","model":"qwen-plus","base_url":"https://dashscope.aliyuncs.com/compatible-mode/v1","api_key":"sk-..."}]
+```
+
+- `id` 是客户端传的稳定标识，`label` 是页面下拉框里显示的名字；
+- `base_url` / `api_key` 可以省略，省略就继承上面的 `LLM_*`（适合"同一个服务换模型名"）；
+- 不配 `LLM_MODELS` 时只有默认档；配置写坏了只跳过那一条并记 warning，不会让服务起不来；
+- **密钥只留在服务端**：`GET /models` 只返回 `id` 和 `label`。
+
+> `AIHOT_MCP_URL` 有默认值（`https://aihot.news/api/mcp`），一般无需配置。
+> `KNOWLEDGE_DIR` 是本地资料根目录，默认 `data/knowledge/`（已在 `.gitignore` 里，用户资料不入库）。
+> 想换成别的目录（如 `D:\notes`），在 `.env` 里写 `KNOWLEDGE_DIR=D:\notes` 即可，服务只读不写。
+> `.env` 已被 `.gitignore` 忽略，不会提交到 GitHub。
+
+## 启动方式
+
+```bash
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+默认地址：`http://127.0.0.1:8000`
+聊天界面：`http://127.0.0.1:8000/ui`
+接口文档：`http://127.0.0.1:8000/docs` / `/redoc`
+
+## 核心接口
+
+### GET /models
+
+列出可选模型；默认档单独标出。不含服务地址和密钥。
+
+```json
+{
+  "default": "default",
+  "models": [
+    {"id": "default", "label": "默认模型"},
+    {"id": "deepseek-chat", "label": "DeepSeek Chat"}
+  ]
+}
+```
+
+### POST /chat
+
+请求：
+
+```json
+{
+  "question": "简单介绍一下你自己",
+  "model_id": "deepseek-chat"
+}
+```
+
+`model_id` 可选：不传就用默认档；传了不存在的 ID 会在生成开始前返回 400。`/chat` 与 `/chat/stream` 都接受这个字段。
+
+响应（含工具轨迹 trace）：
+
+```json
+{
+  "answer": "7 × 8 = **56**",
+  "trace": [
+    {"type": "tool_call", "name": "local_calculate", "args": {"expression": "7 * 8"}},
+    {"type": "tool_result", "name": "local_calculate", "content": "56"}
+  ]
+}
+```
+
+`trace` 是 agent 本轮的动作轨迹，只在当轮有效，不写入长期记忆。用于：前端展示"agent 为什么这样回答"、调试工具调用。
+
+### POST /chat/stream（流式）
+
+请求体与 `/chat` 完全相同，响应是 `text/event-stream`：
+
+```text
+event: delta
+data: {"type": "delta", "text": "7 × 8 = 56"}
+
+event: trace
+data: {"type": "trace", "item": {"type": "tool_call", "name": "local_calculate", "args": {"expression": "7 * 8"}}}
+
+event: done
+data: {"type": "done", "answer": "7 × 8 = 56", "trace": [...]}
+```
+
+失败时发 `event: error`，`data.message` 是可读原因；`/chat` 仍按原样返回 JSON。细节见下面的「流式聊天（SSE）」章节。
+
+试试情报模块（外部 MCP 工具）：
+
+```json
+{
+  "question": "最近 AI 圈有什么热点？"
+}
+```
+
+试试内部工具（计算器）：
+
+```json
+{
+  "question": "帮我算一下 7 乘以 8 等于多少？"
+}
+```
+
+skybot 会在两种工具之间自主选择：计算数学题走内部计算器，查 AI 情报走外部 MCP。
+
+### 会话隔离（按 session_id）
+
+每个请求可带一个 `session_id`：**同一 ID 共享一份记忆，不同 ID 完全隔离**（多用户不串台）。
+
+```json
+{
+  "question": "我叫小明，记住这个名字",
+  "session_id": "user-alice"
+}
+```
+
+不传时默认 `session_id="default"`（单会话场景）。会话保存在内存中，最多保留 100 个（超过按最近最少使用淘汰）。
+
+### 用户上下文注入（user_context）
+
+客户端可随请求传入一段"当前用户/场景背景信息"，agent 会在回答时参考它（如昵称、偏好、位置）。
+
+```json
+{
+  "question": "最近有什么值得看的 AI 新品？",
+  "session_id": "user-alice",
+  "user_context": {
+    "nickname": "小明",
+    "preference": "喜欢数码产品，常关注新品",
+    "location": "上海"
+  }
+}
+```
+
+- 以 `system` 角色注入（背景信息，非用户本轮说的话）。
+- **只当轮有效**，不写入会话记忆——每轮由客户端重新携带。
+- 典型用法：你的后端（如 UnSky Market Java 服务）从自己的用户表组装这段上下文（画像、价格区间偏好、常用分类等），贴合用户作答。
+
+## 最小 Web UI（第四阶段实现说明）
+
+一句话：**不加前端框架、不加构建工具，FastAPI 直接托管三个静态文件，页面对同源 `/chat` 发请求。**
+
+页面结构（三段式，一屏内不整体滚动）：
+
+```text
+┌──────────────────────────────────────────────┐
+│ Skybot                       会话 3f2a…c1  [新会话] │  顶部窄栏，固定
+├──────────────────────────────────────────────┤
+│                        ┌───────────────────┐ │
+│                        │ 用户问题（蓝底白字）    │ │  ← 只有这一段滚动
+│                        └───────────────────┘ │
+│ ┌───────────────────────────────┐            │
+│ │ 助手回答（白底，纯文本换行）        │            │
+│ │ [来源：projects/skybot.md]      │            │
+│ │ ▸ 工具轨迹（2 条）               │            │
+│ │    ├ 调用 local_calculate       │            │
+│ │    ├ 结果 56                    │            │
+│ │    └ 错误 … （失败时红色）         │            │
+│ └───────────────────────────────┘            │
+├──────────────────────────────────────────────┤
+│ [ 输入问题，Enter 发送，Shift+Enter 换行  ]  [发送]  │  底部固定
+└──────────────────────────────────────────────┘
+```
+
+| 关注点 | 做法 | 为什么 |
+| --- | --- | --- |
+| 路由 | `GET /` 仍是健康检查 JSON；`GET /ui`、`GET /ui/` 返回页面；`/ui/static/*` 挂静态文件 | `/ui` 与 `/chat` 同源，页面里 `fetch("/chat")` 不用处理跨域；两种写法都直接给页面，避免 307 跳转 |
+| 会话复用 | `localStorage["skybot.session_id"]`，没有就 `crypto.randomUUID()` 生成并保存 | 刷新/重开浏览器仍是同一个 `session_id`，服务端记忆能接上；旧浏览器降级为时间戳+随机数 |
+| 提交状态 | 发送后禁用输入与按钮、按钮文案变「思考中…」，结束后恢复 | 防止重复提交，同时让人知道请求还在跑 |
+| 错误反馈 | `fetch` 失败 / 非 2xx / 非 JSON 都在气泡里显示具体原因，并提示可以重试 | 网络或服务问题不该让人只看到"没反应"；失败后输入框恢复可用 |
+| 回答渲染 | 一律 `textContent` 写入，配 CSS `white-space: pre-wrap` | 模型输出可能带 `<script>` 等 HTML，当 HTML 插入就是 XSS；纯文本最安全，换行照样保留 |
+| 工具轨迹 | `<details>` 折叠，每条 `tool_call`/`tool_result`/`error` 分色显示：调用带参数 JSON、结果带内容、错误带原因 | 看懂"它为什么这样答"，也方便排查工具失败 |
+| 资料来源 | 从 `tool_result` 文本里正则抠出「来源：相对路径」，去重后显示成标签 | 不依赖模型是否在回答里写了引用，只要工具查到了就能看见出处 |
+| 布局 | 顶部窄栏（名称 + 会话 ID + 新会话）、中间唯一滚动区、底部固定输入区；`100dvh` + 只有 `.messages` 滚动 | 输入框始终在手边，长对话只滚内容；`dvh` 处理手机地址栏收起时的留白 |
+| 移动端 | ≤640px：气泡占满宽度、内边距收紧、会话 ID 只显示前 14 字符（完整值在 `title` 和 localStorage 里） | 窄屏上不浪费横向空间，也不让 ID 把栏撑破 |
+| 视觉 | 只做浅色一套：浅灰底 + 白面板 + 一条细线分隔；用户气泡蓝底白字并切右下角、助手气泡切左下角 | 层级靠"底色 + 圆角方向"就能分清，不需要阴影和边框堆叠 |
+
+手工验收步骤：
+
+1. `uvicorn app.main:app --reload`，浏览器打开 `http://127.0.0.1:8000/ui`。
+2. 输入「7 乘以 8 等于多少」→ 回答 56，展开「工具轨迹」能看到 `local_calculate` 的调用与结果。
+3. 把笔记放进 `data/knowledge/`，问笔记里的内容 → 回答下方出现来源路径标签，轨迹里能看到 `local_search_knowledge`。
+4. 刷新页面：右上角会话 ID 不变（`localStorage` 复用），继续提问能接上之前的对话上下文。
+5. 停掉后端再发一条 → 气泡显示「请求失败：…」，重新启动后可以直接再发。
+
+自动化验收：
+
+```bash
+.venv\Scripts\python.exe -X utf8 tests\test_ui.py
+```
+
+覆盖：`/ui` 与 `/ui/` 可访问且引用真实静态文件、`/` 健康检查不变、`/chat` 请求响应结构与参数校验不变、前端源码约束（`textContent` 渲染、无 `innerHTML` 赋值、`localStorage` 复用、来源收集、轨迹渲染、错误提示）、静态目录不能越界读取后端文件。
+
+已知限制（本阶段刻意不做）：无历史消息回放（刷新后界面清空但服务端记忆仍在）、不渲染 Markdown/代码高亮、没有鉴权；语音与更多交互留到后续阶段。（流式输出已在下一节实现。）
+
+## 流式聊天（SSE）
+
+页面和接口都支持流式：文字生成一段就显示一段，工具轨迹边执行边出现，不用等整轮结束。
+
+```text
+POST /chat/stream  （请求体与 /chat 完全相同：ChatRequest）
+  ← event: delta   {"type":"delta","text":"你"}          文本增量
+  ← event: trace   {"type":"trace","item":{...}}         一条工具轨迹（tool_call / tool_result / error）
+  ← event: done    {"type":"done","answer":"...","trace":[...]}   成功结束
+  ← event: error   {"type":"error","message":"..."}       流中失败（已发送的文字保留）
+```
+
+| 关注点 | 做法 | 为什么 |
+| --- | --- | --- |
+| 传输 | `StreamingResponse` + `text/event-stream`，每帧 `event:` + `data:`（JSON）+ 空行 | 只有服务端单向推送，SSE 就是一条普通 HTTP 长响应；不需要 WebSocket 的握手和重连协议 |
+| 中文编码 | 事件先 `json.dumps(ensure_ascii=False)` 再 `encode("utf-8")` | Starlette 对 `str` 用 latin-1 编码，直接 yield 字符串会把中文弄乱 |
+| 首段延迟 | 每个 chunk 的 `delta.content` 立刻发出 | 这就是"流式"的全部意义：不让用户盯着空白等整段 |
+| 工具调用分片 | 按 `index` 合并 `id` / `name` / `arguments`，收齐后再执行 | 上游会把函数名和 JSON 参数切成多片，各自到达；不合并就拿到半截 JSON |
+| 工具执行 | 复用 `_execute_tool`（同样的参数校验、分发、异常兜底） | 流式和非流式必须是同一套规则，否则"换个接口行为就变了" |
+| 回喂 | 先写回 `assistant.tool_calls`，再写 `role=tool` 结果，再继续生成 | OpenAI 协议要求 tool 消息必须跟在对应的 tool_calls 之后，顺序错了上游直接报错 |
+| 记忆 | 只有成功走完（拿到最终回答）才 `add_user` + `add_assistant` | 失败残片（半句话）进历史后，下一轮会接着"半句话"往下说 |
+| 断连 | `finally` 里关闭上游流；`GeneratorExit` 时不写记忆 | 用户关页面后没必要继续烧 token |
+| 失败 | 流内异常转成 `error` 事件，不抛断连接 | 连接直接断掉的话，前端只知道"没了"，不知道"为什么没了" |
+| 兼容 | `POST /chat` 完全保留（JSON 一次性返回） | 前端用它还是用流式都可以；脚本、测试、第三方调用不受影响 |
+
+前端实现要点（`app/web/app.js`）：
+
+- `fetch("/chat/stream")` 拿 `res.body.getReader()`，用 `TextDecoder(..., {stream:true})` 解码 —— 处理被网络切开的半个 UTF-8 汉字；
+- 按空行切帧（兼容 `\r\n`），解析 `event:` / `data:`，一个网络块里可能挤着多帧，也可能一帧跨两块；
+- 收到 `delta` 就 `bubble.textContent += text`；收到 `trace` 就把来源标签和折叠轨迹整体重画；`done` 收尾；`error` 保留已显示文字并提示；
+- 中途失败 / 提前断流：已显示内容保留，按钮恢复可点。
+
+验收脚本（mock，不联网）：
+
+```bash
+.venv\Scripts\python.exe -X utf8 tests\test_stream.py
+```
+
+覆盖：首段在流结束前发出（上游只消费一个块时就已 yield）、分片工具调用拼接、工具结果回喂顺序、参数错误事件不中断、流中异常发 error 且不写记忆、客户端断开关闭上游流、SSE 帧格式与中文编码、`/chat` 兼容。
+
+## 多模型切换
+
+页面右上角可以选模型；`/chat` 和 `/chat/stream` 都支持同一个可选字段 `model_id`，不传就用默认档。
+
+| 关注点 | 做法 | 为什么 |
+| --- | --- | --- |
+| 配置 | 默认档沿用 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL_ID`；额外档写在 `LLM_MODELS`（JSON 数组，含 id/label/model/base_url/api_key） | 加模型改配置就行，不用改代码；客户端永远拿不到密钥和地址 |
+| 列表 | `GET /models` 只返回 `{default, models:[{id,label}]}` | 客户端只需要"有哪些能选"，不需要知道怎么连 |
+| 校验时机 | 接口层在建流/调用前把 `model_id` 解析成档案，非法 ID 直接 400 | 流式一旦开始就是 200 + 事件流，再想用 4xx 表达"模型不存在"就来不及了 |
+| 一次请求一个档案 | 解析出的 profile 在整轮工具循环里复用 | 避免第一轮用 A 答、调完工具第二轮换 B，前后风格和不存在的上下文对不上 |
+| 会话与模型解耦 | 记忆按 `session_id` 存，与模型无关；同一会话随时换 | "换个模型接着问"是正常需求，历史不应该跟着模型走 |
+| 客户端缓存 | 页面把选择存进 `localStorage["skybot.model_id"]`，列表里没有时回退默认档 | 刷新后还是上次那个模型；服务端删了某个配置也不会卡住 |
+| 兼容 | `model_id` 可选；不传时行为与之前完全一致 | 老脚本、老测试、第三方调用不用改 |
+
+验收脚本（两套 mock 配置，零网络、零真实密钥）：
+
+```bash
+.venv\Scripts\python.exe -X utf8 tests\test_models.py
+```
+
+覆盖：`GET /models` 不泄漏密钥与地址；`/chat` 按 `model_id` 选到对应上游模型；不传走默认档；非法 ID 400 且未调用模型；工具回合两次调用都用同一模型；同一会话切换到另一模型；`/chat/stream` 选模型且事件契约不变、`done.answer` 与增量一致；前端控件与 `model_id` 传递。
+
+## 学习路线
+
+按顺序逐步加入能力（已完成的标记 ✅）：
+
+1. ✅ 工具注册与调用 → 已拆分为【内部工具 + 外部 MCP】两层，工具循环可用
+2. ✅ 短期对话记忆（会话内连续对话）
+3. ✅ 会话管理（多轮对话/会话隔离）→ 按 session_id 隔离，每个会话独立记忆
+4. ✅ 结构化 Trace → /chat 返回 {answer, trace}，可见本轮工具调用轨迹
+5. ✅ 用户上下文注入 → /chat 支持 user_context，客户端可按用户/场景注入背景
+6. ✅ 记忆持久化 → 每个会话落盘 `data/sessions/<session_id>.json`，重启可续聊，存储故障降级
+7. ✅ 本地资料检索（轻量 RAG）→ jieba + BM25 检索 `KNOWLEDGE_DIR` 里的 Markdown/TXT，回答带来源路径
+8. ✅ 工具参数校验与失败兜底 → Pydantic 模型 + `extra="forbid"`，错误回给模型、trace 记 error，`/chat` 不再 500
+9. ✅ 最小 Web UI → `/ui` 原生页面，复用浏览器 `session_id`，展示回答、Trace、来源
+10. ✅ 流式聊天（SSE）→ `/chat/stream` 推送 delta/trace/done/error，页面边收边显示
+11. ✅ 多模型切换 → `GET /models` + 可选 `model_id`，页面下拉选择，密钥只在服务端
+12. 更多业务工具 / 更多 MCP 服务（待做）
+
+## 会话记忆持久化（第一阶段实现说明）
+
+一句话：**内存是缓存，磁盘才是记忆的家。** 同一 `session_id` 的对话在服务重启后仍能继续，不同 `session_id` 互不串台，存储坏了也不让 `/chat` 挂。
+
+| 关注点 | 做法 | 为什么 |
+| --- | --- | --- |
+| 存哪儿 | `data/sessions/<session_id>.json`，一条会话一个文件 | 单机练习项目，JSON 可读、可直接手工排查；不用引入数据库 |
+| 谁负责存 | `app/memory/session_store.py` 只做读写与容错；`session_memory.py` 只管"记什么、留几轮" | 记忆裁剪是会话逻辑，文件读写是存储职责，将来换数据库只改 store |
+| 何时落盘 | 每条消息进入记忆后，通过 `on_change` 回调交给 store 保存 | 保存动作由记忆变化触发，Agent 不需要知道存储介质 |
+| 半截 JSON | 先写同目录临时文件 + `fsync`，再 `os.replace` 原子替换 | 读者只会读到旧文件或新文件；`fsync` 防止断电后"文件在、内容是空的" |
+| 目录穿越 | `session_id` 白名单正则 + 路径前缀二次校验 | `session_id` 来自客户端，直接拼路径可被 `../` 写到项目任意位置 |
+| 损坏 / 不可写 | 读失败 → 空记忆 + warning；写失败 → 返回 False + warning | 存储故障是次要问题，核心对话必须降级跑通 |
+| 会话隔离 | 内存按 `session_id` 一份；磁盘也按 `session_id` 一个文件 | 两层都对得上，重启后不会串台 |
+| LRU 淘汰后 | 只淘汰内存实例，磁盘文件保留；再次访问从磁盘恢复 | 内存是缓存，淘汰缓存不等于删数据 |
+| 删除会话 | `SessionManager.delete_session(session_id)` 同时清内存和文件 | 明确的"删除"才是真删，LRU 不算 |
+| Git | `data/sessions/` 已加入 `.gitignore` | 里面是用户真实对话，属运行时数据 |
+
+验收脚本（不依赖 pytest，纯标准库；已覆盖重启恢复、隔离、文件缺失、损坏 JSON、写入失败、并发原子写、路径穿越、接口降级）：
+
+```bash
+.venv\Scripts\python.exe tests\test_session_persistence.py
+```
+
+手工验收（真实 LLM，重启服务后再问）：
+
+```bash
+# 第一轮：告诉我名字，然后 Ctrl+C 停掉服务，再重新启动
+curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" ^
+  -d "{\"question\":\"我叫小明，记住这个名字\",\"session_id\":\"demo\"}"
+# 第二轮：新进程里问"我叫什么名字"，应回答小明
+```
+
+
+## 本地资料检索（第二阶段实现说明）
+
+一句话：**轻量 RAG——先把资料切成带出处的片段，再用关键词排序挑几段给 LLM，让它照着答并标出来源。**
+
+链路：
+
+```text
+/chat 提问
+  → LLM 判断需要查资料 → 调用 local_search_knowledge(query)（只给查询词，不能给路径）
+  → KnowledgeLoader：每次检索重新读盘 → 按 Markdown 标题切节 → 过长再按段落/长度切块
+  → tokenize：jieba 中文分词 + 英文小写化 + 去停用词
+  → BM25 打分排序 → 取前 4 段（带相对路径 + 标题链）
+  → 片段文本回喂给 LLM → 回答里按「来源：相对路径」标注依据
+  → 同一轮 trace 里能看到 tool_call / tool_result，可复盘它到底查了什么
+```
+
+| 关注点 | 做法 | 为什么 |
+| --- | --- | --- |
+| 读哪些文件 | 只读 `KNOWLEDGE_DIR`（默认 `data/knowledge/`）内的 `.md` / `.txt`，UTF-8 | 本阶段边界：不做 PDF/Word，不接云端 |
+| 越界防护 | 路径 `resolve()` 后必须在根目录内，符号链接指到外面也被挡；工具只收 `query`，模型无法指定路径 | 资料是主人的私有内容，读哪儿必须由配置决定，不能由模型或提示注入决定 |
+| 切分 | 按 `#` 标题层级切节，标题链（`父 > 子`）作为片段标题；单节超 600 字按空行分段，单段超长则硬切并向后重叠 80 字 | 片段太大挤占上下文，太小会切断上下文；重叠避免跨切点的句子两边都检索不到 |
+| 排序 | `jieba` 分词 + `rank-bm25`（BM25Okapi），标题词元重复一次做轻量加权 | 零训练、可解释、本地跑；先验证链路，再决定要不要上向量 |
+| 是否缓存 | 不缓存，每次检索重建索引 | 资料改了下一问立刻生效，避免"改了文件却答旧内容" |
+| 空结果 | 明确返回"没有检索到"，并在提示里要求模型说没找到 | 检索类需求最怕模型拿常识凑答案 |
+| 降级 | 目录缺失 / 单个文件坏编码 / 读取失败都只记 warning，不影响 `/chat` | 和记忆持久化一样的思路：外围能力坏了，核心对话要活着 |
+
+示例（把笔记放进 `data/knowledge/` 后）：
+
+```text
+Q: skybot 的会话记忆存在哪个目录？
+A: 会话记忆存在 data/sessions 目录，每个 session_id 一个 JSON 文件，重启后能恢复。
+   来源：projects/skybot.md · 标题「Skybot 项目笔记 > 会话记忆」
+```
+
+验收脚本（固定小型 Markdown/TXT 样本，纯标准库）：
+
+```bash
+.venv\Scripts\python.exe -X utf8 tests\test_knowledge_retrieval.py
+```
+
+覆盖：中文检索、英文检索、标题切分与长节切分、来源路径与标题、无结果、文件新增/修改即时生效、目录缺失、空文件、坏编码跳过、目录外文件与符号链接拒绝、工具只暴露 `query`、Skybot 工具循环接入与 trace。
+
+检索质量观察（10 条小样本问题，纯检索层）：有答案的 8 题 **top1 8/8、top3 8/8**；2 条无关问题都返回空、不误引资料。已知弱项：只做关键词匹配，同义改写（"记忆存哪" vs "会话记忆保存在哪里"）可能漏；片段固定 600 字无重排（rerank）；资料量大后每次全量重建索引会变慢。
+
+## 已知问题 / 技术债（本期仅记录，不改）
+
+以下是从工具系统修复中识别出的设计债，本期按"先修正确性"原则**暂不改动**，留待后续期逐一处理：
+
+1. **MCP 工具参数仍无校验**：本地工具（计算器、知识检索）已用 Pydantic 严格校验并兜住异常；`aihot_` 走 MCP，参数 Schema 由远端服务定义，目前只在分发层兜异常，没有本地校验。
+2. **无超时、无重试**：MCP / LLM 调用若卡住会一直挂着。下一步给 httpx 加 timeout，并考虑对临时网络错误做重试。
+3. **MCP 的 httpx2.AsyncClient 未关闭**：`app/mcp/aihot.py` 的 `_make_client()` 每次工具调用都新建一个 `httpx2.AsyncClient` 且未 close，泄漏一个连接池。下一步改为复用或显式关闭。
+4. **每个 session 的 Skybot 各自缓存一份工具定义列表**：`_load_tools()` 在实例上缓存 `self._tools`，同一进程里不同 session 会重复拉取/持有同一批 MCP 工具定义，存在冗余。下一步考虑进程级共享缓存。
+5. **每轮对话写两次盘**：`add_user` 和 `add_assistant` 各触发一次保存（保证哪一步崩了都不丢已发生的对话），代价是多一半写 IO。后续可合并成"一轮结束存一次"。
+6. **磁盘文件没有自动清理**：LRU 只淘汰内存，`data/sessions/` 会随会话数一直增长。后续可加"按最后访问时间清理 N 天前的会话"。
+7. **只做了进程内锁 + 跨进程重试**：多 worker（`uvicorn --workers > 1`）同时写同一会话时，靠 `os.replace` 原子性和重试兜底，最坏结果是"后写覆盖先写"，不会损坏文件。真要多人多进程部署需要换数据库或加文件锁。
+8. **每次检索全量读盘 + 全量建索引**：资料多到几百篇后每次提问都要重新分词、建 BM25 矩阵，延迟会明显上升。后续可按文件 mtime 做索引缓存，只重算改动过的文件。
+9. **只有关键词匹配，没有语义召回**：同义改写、口语化提问可能查不到（例如"记忆存哪" vs "会话记忆保存在哪里"）。是否升级 Embedding 要先用真实问题集测出漏检率再决定。
+10. **片段固定长度、无重排**：600 字一刀切，跨标题的上下文会被切开；也没有 rerank 阶段。后续可尝试按语义边界切分 + 小模型 rerank。
+11. **UI 不做历史回放**：刷新后页面清空，但服务端仍记得这段会话（同一个 `session_id`），下一句会体现上下文。要做"打开就能看到上次聊到哪"，需要一个"列出会话/读取历史"的接口，本阶段明确不做。另外无 Markdown 渲染、无鉴权。
+12. **流式没有续传与心跳**：断流只能重发整条问题，不能从断点续；长时间无输出时也没有 SSE 心跳注释帧，某些代理可能提前掐断。工具执行期间（如检索、MCP）流是静默的，因为工具本身不是流式。前端也没有"停止生成"按钮，只能关页面断开。
+13. **多模型没有健康检查**：`LLM_MODELS` 里的地址/密钥配错了，要等真正选中它、发第一条消息才会暴露（表现为上游报错）。后续可加一个"测试连通性"的接口或启动时探活，并在页面上把不可用的模型标灰。
+
+> 详细边界与目标见 [AGENT-ALIGNMENT.md](AGENT-ALIGNMENT.md)。
+</file>
+
+<file path="app/core/config.py">
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# 加载 .env 中的环境变量，方便全局调用和更换大模型
+load_dotenv()
+
+LLM_API_KEY = os.getenv("LLM_API_KEY")
+LLM_BASE_URL = os.getenv("LLM_BASE_URL")
+LLM_MODEL = os.getenv("LLM_MODEL_ID")
+
+# 可选模型配置（JSON 数组），每项：
+#   {"id": "deepseek-chat", "label": "DeepSeek Chat", "model": "deepseek-chat",
+#    "base_url": "https://api.deepseek.com/v1", "api_key": "..."}
+# 不填就只有默认档；base_url / api_key 省略时继承上面的 LLM_*。
+# 注意：密钥只留在服务端，GET /models 不会返回它。
+LLM_MODELS = os.getenv("LLM_MODELS")
+
+# AIHOT 情报站的 MCP 端点（匿名可读，无需 API Key）
+AIHOT_MCP_URL = os.getenv("AIHOT_MCP_URL", "https://aihot.news/api/mcp")
+
+# 本地知识库根目录：放主人的 Markdown / TXT 资料，检索只读。
+# 默认是项目下的 data/knowledge/（已被 .gitignore 忽略，用户资料不进库）；
+# 想换目录就设环境变量 KNOWLEDGE_DIR。
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+KNOWLEDGE_DIR = os.getenv("KNOWLEDGE_DIR") or str(_PROJECT_ROOT / "data" / "knowledge")
+</file>
+
+<file path=".gitignore">
+.venv/
+.idea/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+docs/.obsidian/
+# 运行时数据目录：data/sessions/ 是真实对话落盘，data/knowledge/ 是主人私有资料，绝不入库
+data/
+# Orca 本机 ACL 修复备份与脚本：只在本机排查用，不进仓库
+.acl-fix/
+# 内部工作文件：Agent 协作对齐说明，不对外公开
+AGENT-ALIGNMENT.md
+</file>
+
+<file path="requirements.txt">
+fastapi
+uvicorn
+python-dotenv
+openai
+pydantic
+mcp[httpx]
+# 显式声明 httpx2：mcp 库运行时 import httpx2（非偏门猜测，实测 mcp 2.3.0 的基础依赖就是 httpx2）。
+# 之前它只是 mcp 的间接依赖，这里显式写出，避免他人复现环境时因缺它而 import 失败。
+# 注意：不要把它改成 httpx —— httpx 与 httpx2 是两套不兼容的库，mcp 内部类型/异常都绑定 httpx2。
+httpx2>=2.10.0
+# 本地知识库检索（阶段二）：中文分词 + 关键词排序
+jieba
+rank-bm25
+</file>
+
+<file path="app/schemas/chat.py">
+from typing import Literal, Optional
+
+from pydantic import BaseModel
+
+# 定义请求和响应模型：规定 /chat 接口接收什么、返回什么。
+# 由 pydantic 自动做参数校验，省去手动抛异常的代码。
+
+class ChatRequest(BaseModel):
+    question: str
+    # session_id：用来隔离会话记忆。同一 ID 共享一份记忆，不同 ID 完全隔离。
+    # 客户端每次请求带上自己的会话 ID 即可。不给时默认 "default"（单会话场景）。
+    session_id: str = "default"
+    # user_context：客户端注入的"当前用户/场景背景信息"，如 {"nickname":"小明","preference":"喜欢数码产品"}。
+    # 会作为 system 角色拼进本轮 prompt，让 agent 回答时"知道这个用户是谁、在意什么"。
+    # 由客户端按用户组装、每轮携带；不写入会话记忆（只当轮有效）。
+    user_context: Optional[dict] = None
+    # model_id：可选的模型档案 ID（见 GET /models）。不传 = 默认模型。
+    # 只传 ID，不能传地址或密钥 —— 具体怎么连由服务端配置决定。
+    model_id: Optional[str] = None
+
+
+# 单条工具调用轨迹。客户端靠它看到 agent 本轮"调用哪个工具、传什么参数、拿回什么结果"。
+# type 用 Literal 限定为三种，pydantic 会校验非法值。
+class TraceItem(BaseModel):
+    type: Literal["tool_call", "tool_result", "error"]
+    # tool_call / tool_result 时填工具名
+    name: Optional[str] = None
+    # tool_call 时填这次传入的参数
+    args: Optional[dict] = None
+    # tool_result 时填工具返回的结果文本
+    content: Optional[str] = None
+    # error 时填错误说明
+    message: Optional[str] = None
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    # 本轮 agent 的动作轨迹（工具调用/结果/错误），默认空列表，保持向后兼容
+    # pydantic 会把传入的 dict 自动转成 TraceItem 模型
+    trace: list[TraceItem] = []
+</file>
+
+<file path="app/main.py">
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.core import models
+from app.core.session_manager import SessionManager
+from app.schemas.chat import ChatRequest, ChatResponse
+
+# FastAPI 入口：把 Skybot 暴露成 HTTP 接口，同时托管最小 Web UI。
+
+app = FastAPI(title="Skybot Agent")
+
+# 会话管理器：按 session_id 隔离记忆。
+# 之前用全局单例 skybot=Skybot()，所有请求共享一份记忆（串台）。
+# 现在每个 session_id 拥有自己的 Skybot，互不干扰。
+sessions = SessionManager(max_sessions=100)
+
+# 前端静态文件目录（原生 HTML/CSS/JS，无构建步骤）
+WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+@app.get("/")
+def root():
+    # 健康检查：保持原样，自动化 / 部署探活都靠它
+    return {"message": "Skybot is running"}
+
+
+@app.get("/models")
+def list_models():
+    """可选模型列表：只给 id 和显示名，默认档单独标出来。
+
+    关键：不返回 base_url / api_key —— 密钥只留在服务端。
+    """
+    return {"default": models.DEFAULT_MODEL_ID, "models": models.public_models()}
+
+
+def _resolve_profile(model_id: str | None):
+    """把请求里的 model_id 换成服务端配置；非法 ID 在生成开始前就报 400。
+
+    为什么在接口层拦？流式一旦开始（已是 200 + event-stream）就没法再优雅地
+    用 4xx 表达"模型不存在"了，所以必须在建流之前校验。
+    """
+    try:
+        return models.resolve(model_id)
+    except models.UnknownModelError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"未知的模型 ID：{model_id}。可选值见 GET /models。",
+        )
+
+
+@app.post("/chat", response_model=ChatResponse)
+def chat(request: ChatRequest):
+    # 按客户端传来的 session_id 取对应会话（不存在则自动创建）
+    skybot = sessions.get_session(request.session_id)
+    # 模型在这一步确定：非法 ID 直接 400，不会调用模型
+    profile = _resolve_profile(request.model_id)
+    # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
+    # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
+    answer, trace = skybot.chat(
+        question=request.question, user_context=request.user_context, profile=profile
+    )
+
+    return ChatResponse(answer=answer, trace=trace)
+
+
+# ---------- 流式对话（SSE） ----------
+# 为什么用 SSE 而不是 WebSocket？
+#   这里只有"服务端单向往客户端推"，SSE 就是一条普通 HTTP 长响应，
+#   用 fetch 读取流即可，不需要握手、心跳、重连协议；失败也能用普通 HTTP 状态码表达。
+
+def _sse(event: dict) -> str:
+    """把一个事件字典编码成一帧 SSE。
+
+    SSE 的格式是：event: <类型>\n data: <一行 JSON>\n\n（空行代表一帧结束）。
+    数据里如果出现换行会把帧切坏，所以统一用 JSON（json.dumps 默认会转义换行）。
+    """
+    import json
+
+    event_type = event.get("type", "message")
+    return f"event: {event_type}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+@app.post("/chat/stream")
+def chat_stream(request: ChatRequest):
+    """流式聊天：同一套 ChatRequest，事件流回传 delta / trace / done / error。
+
+    与非流式的区别只有"怎么交付"：
+      · 文本增量到达就发，用户能先看到开头；
+      · 工具轨迹边执行边发，不用等整轮结束；
+      · 只有完整成功才写会话记忆（见 skybot.stream_chat），失败残片不进历史。
+    """
+    skybot = sessions.get_session(request.session_id)
+    # 同样在建流之前校验模型：非法 ID 直接 400 JSON，而不是流里发一个 error 事件
+    profile = _resolve_profile(request.model_id)
+
+    def events():
+        # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
+        # 中文会乱码，所以这里统一由 json.dumps(ensure_ascii=False) + 下面的编码处理。
+        for event in skybot.stream_chat(
+            question=request.question, user_context=request.user_context, profile=profile
+        ):
+            yield _sse(event).encode("utf-8")
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            # 不要缓存：流式内容每次都不一样
+            "Cache-Control": "no-cache",
+            # 关掉 nginx 之类的代理缓冲，否则事件会被攒着一起发
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ---------- 最小 Web UI ----------
+# 只挂在 /ui 下，和 /chat 同源：页面里的 fetch("/chat") 不需要处理跨域，
+# 也不需要任何代理配置。
+
+# 静态资源单独放在 /ui/static，避免和 /ui 页面本身抢路由
+app.mount("/ui/static", StaticFiles(directory=WEB_DIR), name="ui-static")
+
+
+def _ui_page() -> FileResponse:
+    # 每次请求都读一次 index.html，改完刷新即可看到（开发体验简单直接）
+    return FileResponse(WEB_DIR / "index.html", media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui", include_in_schema=False)
+def ui() -> FileResponse:
+    return _ui_page()
+
+
+@app.get("/ui/", include_in_schema=False)
+def ui_with_slash() -> FileResponse:
+    # 两种写法都给页面，避免浏览器 307 跳转带来的相对路径问题
+    return _ui_page()
+
+
+# 直接运行本文件时，从这里启动服务
+# 注意：开 reload 时必须传 "模块:app" 字符串，而不是已建好的 app 对象
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
+</file>
+
+<file path="app/agents/skybot.py">
+import json
+import logging
+
+from app.core.llm import chat_with_tools, chat_with_tools_stream, SYSTEM_PROMPT
+from app.memory.session_memory import SessionMemory
+from app.mcp import aihot as aihot_mcp
+from app.tools import calculator as calculator_tool
+from app.tools import knowledge as knowledge_tool
+from app.tools.validation import ToolOutcome, run_with_validation
+
+# 用标准 logging 而非 print：日志可被 uvicorn/FastAPI 统一管理、可分级、可定位到本模块
+logger = logging.getLogger(__name__)
+
+# 工具循环最多跑几轮：防止 LLM 无限调工具把请求挂死。
+# /chat 与 /chat/stream 共用同一个上限，保证两条路径的行为一致。
+MAX_TOOL_ITERATIONS = 3
+
+# Skybot Agent 主体
+# 当前已装配部件：
+#   · 会话记忆 —— 记住最近 N 轮对话，能连续对话
+#   · 工具系统 —— 同时支持【内部工具】和【外部 MCP 工具】，统一分发
+#
+# 工具系统的两层结构：
+#   [内部工具]  app/tools/*     —— 本地 Python 函数，如计算器（local_ 前缀）
+#   [外部工具]  app/mcp/*       —— 通过 MCP 连外部服务，如 AIHOT 情报（aihot_ 前缀）
+#   它们在 LLM 眼里都是"工具"，但对 agent 来说来源不同。
+#
+#   ★ 这里的关键设计：skybot 不关心工具到底是内部的还是 MCP 的，
+#     它只把两类工具的定义【合并】传给 LLM，然后按【工具名前缀】分发执行。
+#     这样以后加新工具（内部或外部）都互不干扰，只需在对应目录加文件 + 加前缀规则。
+#
+# 工具循环（Tool Loop）流程：
+#     用户新问题 → messages=[system]+历史+新问题
+#        ↓ 带全部工具定义发给 LLM
+#     LLM 要调工具吗？
+#       ├─ 是 → 拿到 tool_calls → 按名字前缀分发执行 → 结果回喂 → 再问一次
+#       └─ 否 → 得到最终回答
+#
+#   ★ 调用权在 LLM，执行权在我们代码：LLM 只"说想调哪个、给什么参数"，
+#     真正的执行（call MCP 或跑本地函数）由本模块分发完成。
+
+class Skybot:
+    def __init__(self, max_rounds: int = 5, memory: SessionMemory | None = None):
+        # 会话记忆：这个 agent 实例独立持有一段对话。
+        # 为什么允许从外面传 memory 进来？（记忆持久化后新增）
+        #   历史可能已经从磁盘恢复好了，而且"变了要落盘"的回调由 SessionManager 提供。
+        #   Agent 只负责对话逻辑，不该自己决定记忆存哪儿 —— 存储的接线交给上层。
+        #   不传时退化成纯内存记忆（老行为，方便单独跑/测试）。
+        self.memory = memory if memory is not None else SessionMemory(max_rounds=max_rounds)
+
+        # 工具定义 **懒加载**：不在 __init__ 里拉取。
+        #
+        # 为什么这么改（原：__init__ 里直接 self.tools = ... + aihot.get_tools_definition()）？
+        # 老代码在 import/启动时就同步发起 MCP 握手。若 AIHOT 不可用（断网/服务器挂），
+        # 这个握手会抛异常 → Skybot() 构造失败 → FastAPI 的 `skybot = Skybot()` 也失败，
+        # 导致整个服务起不来。【这是"AIHOT 一挂服务就挂"的根因。】
+        #
+        # 改为：把 MCP 工具定义推迟到第一次 chat() 时才拉，结果缓存到实例变量 self._tools。
+        # 并且在真正发起请求前不阻塞服务启动。
+        self._tools = None          # 未初始化表示"还没拉取过工具定义"
+        self._mcp_available = None  # 记录 MCP 是否可用（供 _load_tools 缓存判断）
+
+    # 懒加载：首次调用 chat() 时才拉取（合并 内部 + 外部 工具定义），并缓存
+    def _load_tools(self) -> list:
+        # 已加载过就直接返回缓存，避免每次对话都去连 MCP
+        if self._tools is not None:
+            return self._tools
+
+        # 内部工具不依赖外网，永远可用，先作为兜底
+        # 计算器 + 本地资料检索：都是纯本地函数，只是能力不同
+        tools = list(calculator_tool.LOCAL_TOOL_DEFINITIONS)
+        tools += list(knowledge_tool.LOCAL_TOOL_DEFINITIONS)
+
+        # 尝试拉外部 MCP 工具；失败则降级为仅本地工具，不影响服务启动 / 计算器可用
+        try:
+            mcp_tools = aihot_mcp.get_tools_definition()
+            # 注意：mcp_tools 里带缓存的旧实现有风险，这里直接返回列表拼接
+            tools += mcp_tools
+            self._mcp_available = True
+            logger.info(f"[MCP] AIHOT 工具已加载：共 {len(mcp_tools)} 个")
+        except Exception as e:
+            self._mcp_available = False
+            # 明确打日志说明降级原因，方便排查（验收要求日志可见）
+            logger.warning(f"[MCP] AIHOT 不可用：{e}，已降级为仅本地工具")
+
+        self._tools = tools
+        return self._tools
+
+    # 统一分发：根据工具名，把执行委托给"内部工具"还是"外部 MCP"
+    #
+    # 为什么返回 ToolOutcome 而不是字符串？
+    #   调用方（chat 的工具循环）需要知道"这次是成功还是失败"，
+    #   成功记 tool_result、失败记 error，trace 才能区分；
+    #   同时失败也照样有文本回喂给 LLM，模型可以自己改参数重试。
+    def _execute_tool(self, name: str, arguments: dict) -> ToolOutcome:
+        # 内部工具命名空间
+        if name.startswith("local_"):
+            if name == calculator_tool.TOOL_NAME:
+                return run_with_validation(
+                    tool_name=name,
+                    model=calculator_tool.CalculateArgs,
+                    handler=calculator_tool.execute,
+                    raw_args=arguments,
+                )
+            # 知识检索：只接受 query / top_k，模型不能指定文件路径
+            if name == knowledge_tool.TOOL_NAME:
+                return run_with_validation(
+                    tool_name=name,
+                    model=knowledge_tool.KnowledgeArgs,
+                    handler=knowledge_tool.execute,
+                    raw_args=arguments,
+                )
+            # 模型偶尔会臆造工具名，这里也要给出可读结果，而不是抛 KeyError
+            return ToolOutcome(False, f"未注册的内部工具: {name}（请改用可用工具）")
+
+        # 外部 MCP 工具命名空间（现在只有 AIHOT）
+        if name.startswith("aihot_"):
+            # 若 MCP 从未成功加载过（AIHOT 不可用），直接给出友好提示，不抛异常
+            if self._mcp_available is not True:
+                return ToolOutcome(False, f"AIHOT 外部工具当前不可用，无法调用 {name}（请稍后再试）")
+            # MCP 是网络调用，可能超时/断连：兜住异常，别让整轮对话陪葬
+            try:
+                return ToolOutcome(True, aihot_mcp.call_tool(name, arguments))
+            except Exception as e:  # noqa: BLE001 - 外部工具异常统一降级
+                logger.warning(f"[MCP] 调用 {name} 失败：{type(e).__name__}: {e}")
+                return ToolOutcome(
+                    False,
+                    f"外部工具 {name} 调用失败（{type(e).__name__}）。请稍后重试，或先给出不依赖外部数据的回答。",
+                )
+
+        return ToolOutcome(False, f"未注册的工具: {name}（无法执行）")
+
+    def _build_messages(self, question: str, user_context: dict | None = None) -> list[dict]:
+        """组装发给 LLM 的 messages：system + （可选的用户背景）+ 历史 + 本轮问题。
+
+        /chat 和 /chat/stream 共用这一段，保证"流式与非流式看到的历史一模一样"。
+        user_context 用 system 角色而不是拼进问题：它描述的是"当前用户/场景的背景"，
+        不是用户本轮说的话；且只当轮有效，不写入 SessionMemory。
+        """
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+        ]
+        if user_context:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "下面是关于当前用户/场景的背景信息（由系统注入，非用户所说）：\n"
+                        + json.dumps(user_context, ensure_ascii=False)
+                        + "\n回答时可参考这些背景让答案更贴合，但不要复述或暴露这份背景的原文。"
+                    ),
+                }
+            )
+
+        # 之前记住的对话历史 + 本次新问题
+        messages.extend(self.memory.get_messages())
+        messages.append({"role": "user", "content": question})
+        return messages
+
+    def stream_chat(self, question: str, user_context: dict | None = None, profile=None):
+        """流式对话：生成器，逐个 yield 事件字典。
+
+        事件类型（和 /chat/stream 的 SSE 事件一一对应）：
+          {"type": "delta", "text": "..."}          文本增量，收到就能显示
+          {"type": "trace", "item": {...}}          一条工具轨迹（tool_call / tool_result / error）
+          {"type": "done", "answer": "...", "trace": [...]}  成功结束
+          {"type": "error", "message": "..."}       流中失败（已显示的文字保留）
+
+        设计要点：
+          1. 只有完整跑完一轮才写记忆（user + assistant 各一次），
+             失败的残片绝不进历史 —— 否则下次对话会带着半句"我算一下…"继续。
+          2. 工具调用的名字/ID/参数是分片到达的，按 index 拼接，收齐后才执行。
+          3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
+        """
+        messages = self._build_messages(question, user_context)
+        tools = self._load_tools()
+        trace: list[dict] = []
+        answer = ""
+        call_count = 0
+
+        try:
+            for _ in range(MAX_TOOL_ITERATIONS):
+                content_text, pending_calls = yield from self._consume_stream_once(
+                    messages, tools, profile
+                )
+                if not pending_calls:
+                    answer = content_text
+                    break
+
+                # 模型这一轮要调工具：先把"调用意图"写回历史（OpenAI 要求 assistant 的 tool_calls 在 tool 消息之前）
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": content_text or None,
+                        "tool_calls": [
+                            {
+                                "id": slot["id"],
+                                "type": "function",
+                                "function": {"name": slot["name"], "arguments": slot["arguments"]},
+                            }
+                            for _, slot in sorted(pending_calls.items())
+                        ],
+                    }
+                )
+
+                for _, slot in sorted(pending_calls.items()):
+                    call_count += 1
+                    yield from self._run_stream_tool_call(slot, messages, trace)
+
+            if not answer:
+                # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
+                answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
+                yield {"type": "delta", "text": answer}
+
+            # 成功才写记忆：一整轮问答各一条，避免失败残片污染历史
+            self.memory.add_user(question)
+            self.memory.add_assistant(answer)
+            yield {"type": "done", "answer": answer, "trace": trace}
+
+        except GeneratorExit:
+            # 客户端断开（关页面/取消请求）：直接收尾，不写记忆
+            logger.info("[流式] 客户端断开，已停止本轮生成")
+            raise
+        except Exception as e:  # noqa: BLE001 - 流内失败只影响这一轮
+            logger.warning(f"[流式] 生成失败：{type(e).__name__}: {e}")
+            yield {
+                "type": "error",
+                "message": f"生成中断：{type(e).__name__}: {e}。已显示的内容保留，可以直接重试。",
+            }
+
+    def _consume_stream_once(self, messages: list[dict], tools: list, profile=None):
+        """消费一次模型流（生成器）：边解析边 yield delta 事件，返回(本轮文字, 合并后的工具调用)。
+
+        用 `yield from` 调用它，既能实时把 delta 抛给上层，又能拿到 return 的汇总值。
+        工具调用分片的合并规则：按 index 分组，id 只取第一次出现的，name/arguments 累加。
+        """
+        content_parts: list[str] = []
+        calls: dict[int, dict] = {}
+        stream = chat_with_tools_stream(messages, tools, profile=profile)
+        try:
+            for chunk in stream:
+                if not getattr(chunk, "choices", None):
+                    continue
+                choice = chunk.choices[0]
+                delta = getattr(choice, "delta", None)
+                if delta is None:
+                    continue
+
+                # 1) 文字增量：来了就发，不等整句
+                if getattr(delta, "content", None):
+                    content_parts.append(delta.content)
+                    yield {"type": "delta", "text": delta.content}
+
+                # 2) 工具调用分片：名字和参数都可能被切开，按 index 拼回去
+                for piece in getattr(delta, "tool_calls", None) or []:
+                    slot = calls.setdefault(piece.index, {"id": "", "name": "", "arguments": ""})
+                    if getattr(piece, "id", None):
+                        slot["id"] = piece.id
+                    function = getattr(piece, "function", None)
+                    if function is not None:
+                        if getattr(function, "name", None):
+                            slot["name"] += function.name
+                        if getattr(function, "arguments", None):
+                            slot["arguments"] += function.arguments
+        finally:
+            # 正常结束、异常、客户端断连都会走到这里：关闭上游流，释放连接
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return "".join(content_parts), calls
+
+    def _run_stream_tool_call(self, slot: dict, messages: list[dict], trace: list[dict]):
+        """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
+
+        校验、分发、异常兜底全部复用 _execute_tool，和 /chat 的行为保持一致。
+        """
+        tool_name = slot["name"]
+        try:
+            tool_args = json.loads(slot["arguments"] or "{}")
+        except json.JSONDecodeError:
+            item = {"type": "error", "name": tool_name, "message": f"工具 {tool_name} 的参数不是合法 JSON"}
+            trace.append(item)
+            yield {"type": "trace", "item": item}
+            # 必须回一条 tool 消息，否则下一轮请求会因为"tool_calls 没有对应结果"被上游拒绝
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": slot["id"],
+                    "content": (
+                        f"工具参数解析失败（arguments 不是合法 JSON）：{slot['arguments']!r}。请修正参数后重试。"
+                    ),
+                }
+            )
+            return
+
+        item = {"type": "tool_call", "name": tool_name, "args": tool_args}
+        trace.append(item)
+        yield {"type": "trace", "item": item}
+
+        outcome = self._execute_tool(tool_name, tool_args)
+        if outcome.ok:
+            item = {"type": "tool_result", "name": tool_name, "content": outcome.content}
+        else:
+            item = {"type": "error", "name": tool_name, "message": outcome.content}
+        trace.append(item)
+        yield {"type": "trace", "item": item}
+
+        messages.append(
+            {"role": "tool", "tool_call_id": slot["id"], "content": outcome.content}
+        )
+
+    def chat(self, question: str, user_context: dict | None = None, profile=None) -> tuple[str, list[dict]]:
+        # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
+        messages = self._build_messages(question, user_context)
+
+        # 4. 工具循环：最多循环 N 轮，防止 LLM 无限调工具卡死
+        #    首次调用时懒加载工具定义（P0-3，不再在 __init__ 同步拉 MCP）
+        tools = self._load_tools()
+        answer = ""  # 兜底；正常会在循环内被赋值
+        call_count = 0  # 累计工具调用次数，用于 P1-6 兜底文案
+        trace: list[dict] = []  # 本轮轨迹，只在当轮有效
+        for _ in range(MAX_TOOL_ITERATIONS):
+            # 4a. 带全部工具定义发给 LLM（profile 决定这次用哪个模型/服务；
+            #     同一轮里的所有工具回合都用同一个 profile，避免中途"换模型跑一半"）
+            message = chat_with_tools(messages, tools, profile=profile)
+
+            # 4b. 如果 LLM 没有想调工具，说明给出了最终回答，结束循环
+            if not message.tool_calls:
+                answer = message.content
+                break
+
+            # 4c. 把 LLM 这次的"调用意图"写回 messages（这是对话记录的一部分）
+            messages.append(message)
+
+            # 4d. 逐个执行 LLM 要调的工具（可能有多个）
+            for tool_call in message.tool_calls:
+                tool_name = tool_call.function.name
+                call_count += 1
+
+                # P1-5：LLM 给的 arguments 是 JSON 字符串，可能非法（截断/幻觉），
+                #       必须 fail-soft：解析失败时给 LLM 回一条 tool 消息让它自纠，而不是抛异常中断整轮
+                try:
+                    tool_args = json.loads(tool_call.function.arguments)
+                except json.JSONDecodeError:
+                    # 记一个 error 轨迹，客户端能看到哪里出问题
+                    trace.append(
+                        {"type": "error", "message": f"工具 {tool_name} 的参数不是合法 JSON"}
+                    )
+                    error_note = (
+                        f"工具参数解析失败（不是我方问题，是 arguments 不是合法 JSON）："
+                        f"{tool_call.function.arguments!r}。请修正参数后重试。"
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": error_note,
+                        }
+                    )
+                    continue
+
+                # 4e. 调用前记录一条 tool_call 轨迹（参数一并记下）
+                trace.append(
+                    {"type": "tool_call", "name": tool_name, "args": tool_args}
+                )
+
+                # 按来源分发执行：内部工具 or 外部 MCP
+                # 返回的是 ToolOutcome(ok, content)：校验失败、工具抛异常都在里面，
+                # 不会抛到这里，所以 /chat 不会因为一次坏的工具调用而 500。
+                outcome = self._execute_tool(tool_name, tool_args)
+
+                # 4f. 记录轨迹：成功记 tool_result，失败记 error（客户端一眼能分辨）
+                if outcome.ok:
+                    trace.append(
+                        {"type": "tool_result", "name": tool_name, "content": outcome.content}
+                    )
+                else:
+                    trace.append(
+                        {"type": "error", "name": tool_name, "message": outcome.content}
+                    )
+
+                # 4g. 把工具结果（成功内容或给模型看的错误说明）作为 role=tool 消息回喂，
+                #     模型因此能"看到自己的参数错在哪"，自行修正重试或换方式回答。
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": outcome.content,
+                    }
+                )
+
+        # P1-6：若循环用尽仍无最终回答（LLM 一直在调工具没给答案），返回明确兜底文案，
+        #       而不是空的 answer=""。
+        if not answer:
+            answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
+
+        # 5. 把本轮对话记下来，供下一轮使用。
+        #    只记 user / assistant（长期记忆不掺工具结果，工具结果由 trace 承载）
+        self.memory.add_user(question)
+        self.memory.add_assistant(answer)
+
+        return answer, trace
+</file>
+
+</files>

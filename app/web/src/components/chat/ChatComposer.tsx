@@ -305,78 +305,88 @@ function PlusMenu() {
   )
 }
 
+// 4 色循环色表（每 3s 一次完整呼吸，12s 转一圈）
+const BREATH_COLORS = ['#2DD4BF', '#A855F7', '#EC4899', '#F59E0B'] as const
+
 // ── 3D 俯视等高线霓虹机械键帽发送按钮 ─────────────────────────────────────
 function SendKeycap({ hasInput, running, onSend, onStop }: {
   hasInput: boolean; running: boolean; onSend: () => void; onStop: () => void
 }) {
-  // 等高线 + 回车符的渐变霓虹 stroke
-  const gradientId = running && !hasInput ? 'keycap-amber' : 'keycap-neon'
-  const strokeColors = running && !hasInput
-    ? ['#F59E0B', '#F59E0B', '#F59E0B']
-    : ['#2DD4BF', '#A855F7', '#EC4899']
+  const [colorIdx, setColorIdx] = useState(0)
+  const [pressing, setPressing] = useState(false)
 
-  // 运行中空输入：停止方块
-  if (running && !hasInput) {
+  // 12s / 4色 = 每 3s 换一次，在暗谷切换（每 3000ms）
+  useEffect(() => {
+    const t = setInterval(() => setColorIdx(i => (i + 1) % 4), 3000)
+    return () => clearInterval(t)
+  }, [])
+
+  const c = BREATH_COLORS[colorIdx]
+  const active = hasInput
+
+  // 运行中空输入：琥珀脉冲 + 停止方块
+  if (running && !active) {
     return (
       <button type="button" onClick={onStop} title="停止"
-        className="w-9 h-9 rounded-[10px] bg-[#070709] p-[2px] border border-[#222226] shrink-0 group active:translate-y-[1px] transition-transform duration-100">
+        className="w-9 h-9 rounded-[10px] bg-[#070709] p-[2px] border border-[#222226] shrink-0 active:translate-y-[1px] transition-transform duration-100">
         <div
-          className={`w-full h-full rounded-[8px] flex items-center justify-center transition-all duration-300 ${
-            running ? 'animate-pulse' : ''
-          }`}
+          className="w-full h-full rounded-[8px] flex items-center justify-center"
           style={{
             background: 'linear-gradient(to bottom, #26262B, #16161A)',
             boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06), 0 0 12px rgba(245,158,11,0.35), 0 3px 0 #0C0C0E',
+            animation: 'keycapBreath4 12s linear infinite',
           }}
         >
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <defs>
-              <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-                {strokeColors.map((c, i) => <stop key={i} offset={`${i * 50}%`} stopColor={c} />)}
-              </linearGradient>
-            </defs>
-            {/* 等高线弧线（琥珀脉冲态） */}
-            <path d="M3 13.5 Q 6 9, 9 13.5"  stroke={`url(#${gradientId})`} strokeWidth="0.9"  fill="none" strokeLinecap="round" opacity="0.55" />
-            <path d="M5.5 14 Q 8 10.5, 12 13.5" stroke={`url(#${gradientId})`} strokeWidth="0.8"  fill="none" strokeLinecap="round" opacity="0.4" />
-            {/* 停止方块 */}
-            <rect x="6.5" y="6.5" width="5" height="5" rx="1" fill={strokeColors[0]} opacity="0.9" />
+            <path d="M3 13.5 Q 6 9, 9 13.5"  stroke="#F59E0B" strokeWidth="0.9" fill="none" strokeLinecap="round" opacity="0.55" />
+            <path d="M5.5 14 Q 8 10.5, 12 13.5" stroke="#F59E0B" strokeWidth="0.8" fill="none" strokeLinecap="round" opacity="0.4" />
+            <rect x="6.5" y="6.5" width="5" height="5" rx="1" fill="#F59E0B" opacity="0.9">
+              <animate attributeName="opacity" values="0.9;0.5;0.9" dur="1s" repeatCount="indefinite" />
+            </rect>
           </svg>
         </div>
       </button>
     )
   }
 
-  const active = hasInput
   return (
     <button
       type="button"
       onClick={active ? onSend : undefined}
+      onMouseDown={() => active && setPressing(true)}
+      onMouseUp={() => setPressing(false)}
+      onMouseLeave={() => setPressing(false)}
       disabled={!active}
       title={active ? '发送 (Enter)' : '输入消息后发送'}
-      className={`w-9 h-9 rounded-[10px] bg-[#070709] p-[2px] border border-[#222226] shrink-0 active:translate-y-[1px] transition-transform duration-100 ${active ? 'cursor-pointer -translate-y-[2.5px]' : 'cursor-not-allowed'}`}
+      style={{
+        transform: pressing ? 'translateY(1px)' : active ? 'translateY(-2.5px)' : 'translateY(0)',
+        transition: pressing ? 'transform 80ms ease' : 'transform 300ms cubic-bezier(0.34,1.26,0.64,1)',
+      }}
+      className="w-9 h-9 rounded-[10px] bg-[#070709] p-[2px] border border-[#222226] shrink-0 cursor-pointer select-none"
     >
       <div
         className="w-full h-full rounded-[8px] flex items-center justify-center"
         style={{
           background: 'linear-gradient(to bottom, #26262B, #16161A)',
           boxShadow: active
-            ? 'inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(45,212,191,0.25), 0 0 16px rgba(168,85,247,0.30)'
+            ? undefined
             : 'inset 0 1px 0 rgba(255,255,255,0.06), 0 3px 0 #0C0C0E',
-          transition: 'box-shadow 300ms ease, transform 300ms ease',
+          animation: active ? 'keycapBreath4 12s linear infinite' : undefined,
+          transition: 'box-shadow 400ms ease',
         }}
       >
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" style={{ transition: 'opacity 300ms' }}>
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
           <defs>
-            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-              {strokeColors.map((c, i) => <stop key={i} offset={`${i * 50}%`} stopColor={c} />)}
+            <linearGradient id="keycap-stroke-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%"   stopColor={c} />
+              <stop offset="50%"  stopColor={BREATH_COLORS[(colorIdx + 1) % 4]} />
+              <stop offset="100%" stopColor={BREATH_COLORS[(colorIdx + 2) % 4]} />
             </linearGradient>
           </defs>
-          {/* 镂空等高线纹路：3~4 条流畅弧线 */}
-          <path d="M2.5 12 Q 5.5 7.5, 9 12"      stroke={`url(#${gradientId})`} strokeWidth="0.9" fill="none" strokeLinecap="round" opacity={active ? 0.95 : 0.45} style={{ transition: 'opacity 300ms' }} />
-          <path d="M4.5 13.5 Q 7.5 9.5, 11.5 12.5" stroke={`url(#${gradientId})`} strokeWidth="0.8" fill="none" strokeLinecap="round" opacity={active ? 0.8  : 0.35} style={{ transition: 'opacity 300ms' }} />
-          <path d="M10 5 Q 12.5 8, 15.5 5.5"     stroke={`url(#${gradientId})`} strokeWidth="0.7" fill="none" strokeLinecap="round" opacity={active ? 0.65 : 0.28} style={{ transition: 'opacity 300ms' }} />
-          {/* 居中 ↵ 回车字符 */}
-          <path d="M9 3 v6 l-3 -2 M9 9 l3 -2" stroke={`url(#${gradientId})`} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" opacity={active ? 1 : 0.5} style={{ transition: 'opacity 300ms' }} />
+          <path d="M2.5 12 Q 5.5 7.5, 9 12"       stroke="url(#keycap-stroke-grad)" strokeWidth="0.9" fill="none" strokeLinecap="round" opacity={active ? 0.95 : 0.3} style={{ transition: 'opacity 400ms' }} />
+          <path d="M4.5 13.5 Q 7.5 9.5, 11.5 12.5" stroke="url(#keycap-stroke-grad)" strokeWidth="0.8" fill="none" strokeLinecap="round" opacity={active ? 0.8  : 0.22} style={{ transition: 'opacity 400ms' }} />
+          <path d="M10 5 Q 12.5 8, 15.5 5.5"       stroke="url(#keycap-stroke-grad)" strokeWidth="0.7" fill="none" strokeLinecap="round" opacity={active ? 0.65 : 0.18} style={{ transition: 'opacity 400ms' }} />
+          <path d="M9 3 v6 l-3 -2 M9 9 l3 -2"      stroke="url(#keycap-stroke-grad)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" opacity={active ? 1 : 0.35} style={{ transition: 'opacity 400ms' }} />
         </svg>
       </div>
     </button>
@@ -408,7 +418,7 @@ export function ChatComposer({ running, ctxUsed, onCompress, onClear }: {
 
   return (
     <div className="px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]">
-      <div className="max-w-[920px] w-full mx-auto px-6 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
+      <div className="max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
         <textarea
           ref={textareaRef}
           value={input}

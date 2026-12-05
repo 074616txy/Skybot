@@ -257,7 +257,7 @@ export function SecondarySidebar() {
 
   return (
     <aside
-      className="w-[248px] h-screen bg-[#0A0A0A] border-r border-[#262626] flex flex-col select-none shrink-0"
+      className="w-full min-w-0 h-screen bg-[#0A0A0A] flex flex-col select-none"
       aria-label="二级目录"
     >
       {/* 1. 顶部标题栏 */}

@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Activity, ChevronDown, Check, Pause, Users, Settings2,
-  Pencil, SlidersHorizontal, History, PanelRight, MoreHorizontal,
+  Activity, ChevronDown, Pause, Users, Settings2,
+  PanelRight, MoreHorizontal,
 } from 'lucide-react'
-import { TEAM_BOTS, STATUS_COLOR, MOCK_TODOS, type TeamBot } from './chatData'
+import { TEAM_BOTS, type TeamBot } from './chatData'
 
 export interface ChatWorkspaceCallbacks {
   onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
 }
 
-// ── 豆豆眼头像 ────────────────────────────────────────────────────────────
+// ── 豆豆眼头像 ──────────────────────────────────────────────────────────────
 export function DotAvatar({ color, size = 22, dim = false }: { color: string; size?: number; dim?: boolean }) {
   return (
     <div
@@ -28,7 +28,437 @@ function StatusDot({ status }: { status: TeamBot['status'] }) {
   return <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" />
 }
 
-// ── 左上角 Trace 胶囊（极简化：图标 + "Trace" + ChevronDown，向下竖排面板）
+// ── 7 状态数据 ──────────────────────────────────────────────────────────────
+const ISLAND_STATES = [
+  { id: 'ready',     label: 'READY',     glow: '#10B981', sub: 'All bots standing by' },
+  { id: 'coding',    label: 'CODING',    glow: '#F59E0B', sub: 'Editing SecondarySidebar.tsx' },
+  { id: 'chatting',  label: 'CHATTING',  glow: '#22D3EE', sub: 'Streaming reply...' },
+  { id: 'thinking',  label: 'THINKING',  glow: '#A855F7', sub: 'Analyzing architecture' },
+  { id: 'searching', label: 'SEARCHING', glow: '#38BDF8', sub: 'Querying knowledge base' },
+  { id: 'handoff',   label: 'HANDOFF',   glow: '#FB7185', sub: '橘栀 → 紫璃' },
+  { id: 'approve',   label: 'APPROVE',   glow: '#EF4444', sub: 'Awaiting your approval' },
+] as const
+type StateId = typeof ISLAND_STATES[number]['id']
+
+// ── 状态图标（纯内联 SVG）────────────────────────────────────────────────────
+function StateIcon({ id, glow }: { id: StateId; glow: string }) {
+  if (id === 'ready') return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <circle cx="7" cy="7" r="4.5" fill={glow} opacity="0.9">
+        <animate attributeName="r" values="4.5;3.2;4.5" dur="2s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="0.9;0.5;0.9" dur="2s" repeatCount="indefinite" />
+      </circle>
+    </svg>
+  )
+  if (id === 'coding') return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <rect x="1.5" y="2.5" width="11" height="9" rx="1.5" fill="none" stroke={glow} strokeWidth="1.1" opacity="0.9" />
+      <text x="3" y="9.5" fontSize="5.5" fill={glow} fontFamily="monospace" opacity="0.9">&gt;_</text>
+      <rect x="8.5" y="6.5" width="1" height="3" rx="0.5" fill={glow} opacity="0.9">
+        <animate attributeName="opacity" values="0.9;0;0.9" dur="1s" repeatCount="indefinite" />
+      </rect>
+    </svg>
+  )
+  if (id === 'chatting') return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      {[2, 4, 6, 8, 10].map((x, i) => (
+        <rect key={x} x={x} y="4" width="1.5" height="6" rx="0.75" fill={glow} opacity="0.9">
+          <animate attributeName="height" values="6;3;6" dur="0.8s" begin={`${i * 0.15}s`} repeatCount="indefinite" />
+          <animate attributeName="y" values="4;5.5;4" dur="0.8s" begin={`${i * 0.15}s`} repeatCount="indefinite" />
+        </rect>
+      ))}
+    </svg>
+  )
+  if (id === 'thinking') return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <circle cx="7" cy="7" r="5" fill="none" stroke={glow} strokeWidth="0.8" opacity="0.4" />
+      <circle cx="12" cy="7" r="1.5" fill={glow} opacity="0.9">
+        <animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="2s" repeatCount="indefinite" />
+      </circle>
+      <circle cx="2" cy="7" r="1" fill={glow} opacity="0.6">
+        <animateTransform attributeName="transform" type="rotate" from="180 7 7" to="540 7 7" dur="2s" repeatCount="indefinite" />
+      </circle>
+    </svg>
+  )
+  if (id === 'searching') return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <circle cx="7" cy="7" r="5.5" fill="none" stroke={glow} strokeWidth="0.8" opacity="0.35" />
+      <circle cx="7" cy="7" r="3.5" fill="none" stroke={glow} strokeWidth="0.7" opacity="0.3" />
+      <line x1="7" y1="1.5" x2="7" y2="12.5" stroke={glow} strokeWidth="0.8" opacity="0.6" strokeLinecap="round">
+        <animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="2.5s" repeatCount="indefinite" />
+      </line>
+    </svg>
+  )
+  if (id === 'handoff') return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <path d="M2 5 L7 5 M5 3 L7 5 L5 7" stroke={glow} strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.9">
+        <animate attributeName="opacity" values="0.9;0.4;0.9" dur="1.2s" repeatCount="indefinite" />
+      </path>
+      <path d="M12 9 L7 9 M9 7 L7 9 L9 11" stroke={glow} strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.9">
+        <animate attributeName="opacity" values="0.4;0.9;0.4" dur="1.2s" repeatCount="indefinite" />
+      </path>
+    </svg>
+  )
+  // approve
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <path d="M7 2 L8.5 5.5 L12.5 6 L9.75 8.5 L10.5 12.5 L7 10.5 L3.5 12.5 L4.25 8.5 L1.5 6 L5.5 5.5 Z" fill="none" stroke={glow} strokeWidth="1.1" strokeLinejoin="round">
+        <animate attributeName="opacity" values="1;0.4;1" dur="1s" repeatCount="indefinite" />
+      </path>
+    </svg>
+  )
+}
+
+// ── 星空层（无缝黑曜石内壁）───────────────────────────────────────────────
+function StarField({ dimmed, glow }: { dimmed: boolean; glow: string }) {
+  return (
+    <div
+      className="absolute inset-0 overflow-hidden pointer-events-none rounded-[inherit]"
+      style={{ transition: 'opacity 400ms ease' }}
+      aria-hidden
+    >
+      {/* 双层星点 */}
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: dimmed ? 0.25 : 0.4,
+          transition: 'opacity 400ms ease',
+          backgroundImage: [
+            'radial-gradient(circle, rgba(255,255,255,0.75) 0.8px, transparent 0.8px)',
+            'radial-gradient(circle, rgba(220,240,255,0.5) 1.2px, transparent 1.2px)',
+          ].join(', '),
+          backgroundSize: '37px 29px, 61px 53px',
+          backgroundPosition: '0 0, 20px 15px',
+          animation: 'starDrift1 48s linear infinite',
+        }}
+      />
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: dimmed ? 0.15 : 0.28,
+          transition: 'opacity 400ms ease',
+          backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.6) 1px, transparent 1px)',
+          backgroundSize: '53px 41px',
+          backgroundPosition: '10px 8px',
+          animation: 'starDrift2 28s linear infinite',
+        }}
+      />
+      {/* 状态联动星云微光 */}
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: 0.12,
+          background: `radial-gradient(ellipse 60% 40% at 50% 30%, ${glow}33 0%, transparent 70%)`,
+          transition: 'background 600ms ease, opacity 400ms ease',
+        }}
+      />
+      {/* 展开态垂直渐隐遮罩（大岛用） */}
+      {dimmed && (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'linear-gradient(to bottom, rgba(2,2,5,0) 0%, rgba(2,2,5,0.68) 42%, rgba(2,2,5,0.88) 100%)',
+          }}
+        />
+      )}
+      {/* 偶发流星 */}
+      <MeteorLayer dimmed={dimmed} />
+    </div>
+  )
+}
+
+// ── 流星 ────────────────────────────────────────────────────────────────────
+function MeteorLayer({ dimmed }: { dimmed: boolean }) {
+  const [meteors, setMeteors] = useState<{ id: number; x: number; y: number; delay: number }[]>([])
+  const counter = useRef(0)
+  useEffect(() => {
+    function spawn() {
+      const id = ++counter.current
+      setMeteors(m => [...m.slice(-2), { id, x: 15 + Math.random() * 60, y: 5 + Math.random() * 30, delay: 0 }])
+      setTimeout(() => setMeteors(m => m.filter(x => x.id !== id)), 1800)
+    }
+    spawn()
+    const t = setInterval(spawn, 6000 + Math.random() * 3000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <>
+      {meteors.map(m => (
+        <div
+          key={m.id}
+          className="absolute pointer-events-none"
+          style={{
+            left: `${m.x}%`,
+            top: `${m.y}%`,
+            width: 48,
+            height: 1,
+            background: 'linear-gradient(to right, transparent, rgba(255,255,255,0.35), transparent)',
+            transform: 'rotate(-25deg)',
+            opacity: dimmed ? 0.2 : 0.35,
+            animation: 'meteorSlide 1.6s ease-out forwards',
+          }}
+        />
+      ))}
+    </>
+  )
+}
+
+// ── 灵动岛核心 ──────────────────────────────────────────────────────────────
+function IslandPill({
+  stateIdx, onCycleState, onOpenBot, onSetLeader,
+}: {
+  stateIdx: number
+  onCycleState: () => void
+  onOpenBot: (id: string) => void
+  onSetLeader: (id: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [pressing, setPressing] = useState(false)
+  const [ctxOpen, setCtxOpen] = useState(false)
+  const [botMenuOpen, setBotMenuOpen] = useState(false)
+  const [innerVisible, setInnerVisible] = useState(false)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const ctxRef  = useRef<HTMLDivElement>(null)
+
+  const st = ISLAND_STATES[stateIdx]
+  const { glow } = st
+
+  // 展开内容淡入：展开后 110ms 再显示
+  useEffect(() => {
+    if (open) {
+      const t = setTimeout(() => setInnerVisible(true), 110)
+      return () => clearTimeout(t)
+    } else {
+      setInnerVisible(false)
+    }
+  }, [open])
+
+  // 点击空白关闭
+  useEffect(() => {
+    function close(e: MouseEvent) {
+      if (cardRef.current && !cardRef.current.contains(e.target as Node)) setOpen(false)
+      if (ctxRef.current  && !ctxRef.current.contains(e.target as Node))  setCtxOpen(false)
+    }
+    if (open || ctxOpen) document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open, ctxOpen])
+
+  const pillShadow = [
+    'inset 0 1px 0.5px rgba(255,255,255,0.22)',
+    'inset 0 -2px 4px rgba(0,0,0,0.9)',
+    `0 0 0 1px ${glow}aa`,
+    `0 0 18px ${glow}5a`,
+    '0 14px 32px rgba(0,0,0,0.92)',
+  ].join(', ')
+
+  const isRunning = st.id === 'coding' || st.id === 'chatting' || st.id === 'thinking' || st.id === 'searching' || st.id === 'handoff'
+  const working = TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1]
+
+  // 小岛尺寸：clamp 用内联 style
+  const pillW = 'clamp(188px, 18.5%, 244px)'
+  // 大岛尺寸
+  const cardW = 'clamp(340px, 36%, 440px)'
+
+  return (
+    <div ref={cardRef} className="relative pointer-events-auto flex flex-col items-center">
+      {/* ── 收起态 3D 药丸 ── */}
+      <button
+        type="button"
+        onClick={() => { setPressing(false); setOpen(o => !o) }}
+        onMouseDown={() => setPressing(true)}
+        onMouseUp={() => setPressing(false)}
+        onContextMenu={e => { e.preventDefault(); setCtxOpen(o => !o); setOpen(false) }}
+        style={{
+          width: pillW,
+          height: 38,
+          background: '#020205',
+          boxShadow: pillShadow,
+          borderRadius: 999,
+          transform: pressing ? 'scale(0.97)' : 'scale(1)',
+          transition: pressing
+            ? 'transform 60ms ease'
+            : 'transform 460ms cubic-bezier(0.34,1.26,0.64,1)',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+        className="flex items-center justify-between px-3 cursor-pointer select-none"
+      >
+        <StarField dimmed={false} glow={glow} />
+        {/* 左：豆豆眼 */}
+        <span
+          onClick={e => { e.stopPropagation(); onOpenBot(working.id) }}
+          className="relative z-10 flex items-center"
+        >
+          <DotAvatar color={working.color} size={18} />
+        </span>
+        {/* 中：状态标签 */}
+        <span
+          className="relative z-10 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none"
+          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
+        >
+          {st.label}
+        </span>
+        {/* 右：状态图标 */}
+        <span className="relative z-10 flex items-center">
+          <StateIcon id={st.id} glow={glow} />
+        </span>
+      </button>
+
+      {/* ── 展开态大岛 ── */}
+      {open && (
+        <div
+          style={{
+            width: cardW,
+            background: '#020205',
+            boxShadow: pillShadow,
+            borderRadius: 26,
+            overflow: 'hidden',
+            position: 'absolute',
+            top: 0,
+            animation: 'islandExpand 460ms cubic-bezier(0.34,1.26,0.64,1) forwards',
+          }}
+          className="z-50 flex flex-col"
+        >
+          <StarField dimmed glow={glow} />
+          {/* 内容区 */}
+          <div
+            className="relative z-10 flex flex-col"
+            style={{
+              opacity: innerVisible ? 1 : 0,
+              transition: 'opacity 200ms ease',
+            }}
+          >
+            {/* Layer 1: 顶部主视窗 */}
+            <div className="flex items-center gap-2 px-4 pt-4 pb-3">
+              <DotAvatar color={working.color} size={22} />
+              <div className="flex flex-col flex-1 min-w-0">
+                <span className="text-[12px] font-mono tracking-widest text-zinc-100">{st.label}</span>
+                <span className="text-[10px] text-zinc-400 truncate">{st.sub}</span>
+              </div>
+              <StateIcon id={st.id} glow={glow} />
+            </div>
+
+            {/* Layer 2: A2A 接力链 + 进度条 */}
+            <div className="px-4 pb-3 flex flex-col gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                <span className="text-[#F5E6C8]">白珑</span>
+                <span style={{ color: '#10B981' }}>✓</span>
+                <span className="text-zinc-600">──▶</span>
+                <span style={{ color: glow }}>橘栀</span>
+                <span style={{ color: glow }}>●</span>
+                <span className="text-zinc-600">──▶</span>
+                <span className="text-zinc-500">紫璃</span>
+                <span className="text-zinc-700">○</span>
+              </div>
+              <div className="h-[3px] rounded-full bg-white/[0.07] overflow-hidden">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: '66%',
+                    background: `linear-gradient(to right, ${glow}aa, ${glow})`,
+                    boxShadow: `0 0 6px ${glow}88`,
+                    animation: 'progressPulse 2s ease-in-out infinite',
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Layer 3: 操控键 */}
+            <div className="px-4 pb-3 flex items-center justify-center gap-2">
+              {st.id === 'approve' ? (
+                <>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">✓ 批准执行</button>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">✕ 拦截</button>
+                </>
+              ) : st.id === 'ready' ? (
+                <>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⚡ 快速派单</button>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">⚙ 团队调度</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⏸ 暂停</button>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⇄ 换人</button>
+                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">✕ 终止</button>
+                </>
+              )}
+            </div>
+
+            {/* Layer 4: Dock 底栏 */}
+            <div className="border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                {TEAM_BOTS.map((b, i) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => { onOpenBot(b.id); setOpen(false) }}
+                    className="relative"
+                    title={b.name}
+                  >
+                    <DotAvatar color={b.color} size={16} />
+                    {b.status === 'running' && (
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]"
+                        style={{ backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }}
+                      />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono text-zinc-500">4.2s · 3 tools</span>
+                <button
+                  type="button"
+                  onClick={onCycleState}
+                  title="遍历状态演示"
+                  className="text-[10px] font-mono text-zinc-600 hover:text-zinc-300 transition-colors"
+                >
+                  <StateIcon id={st.id} glow={glow} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 右键快捷指挥菜单 */}
+      {ctxOpen && (
+        <div ref={ctxRef} className="absolute left-1/2 -translate-x-1/2 top-12 w-48 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+          <div className="relative">
+            <button type="button" onClick={() => setBotMenuOpen(o => !o)}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
+              <span className="flex items-center gap-2"><Settings2 size={13} strokeWidth={1.75} className="text-zinc-500" />配置 Bot</span>
+              <ChevronDown size={11} strokeWidth={1.75} className="text-zinc-600" />
+            </button>
+            {botMenuOpen && (
+              <div className="absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10">
+                {TEAM_BOTS.map(b => (
+                  <button key={b.id} type="button"
+                    onClick={() => { onOpenBot(b.id); setCtxOpen(false); setBotMenuOpen(false) }}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
+                    <DotAvatar color={b.color} size={16} />{b.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button type="button"
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
+            <Users size={13} strokeWidth={1.75} className="text-zinc-500" />切换 Leader
+          </button>
+          <div className="border-t border-[#262626] my-1 mx-1.5" />
+          <button type="button"
+            onClick={() => { console.log('[placeholder] 紧急暂停'); setCtxOpen(false) }}
+            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${isRunning ? 'text-[#F59E0B] hover:bg-[#F59E0B]/10' : 'text-zinc-600 cursor-not-allowed'}`}>
+            <Pause size={13} strokeWidth={1.75} />紧急暂停任务
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── TraceMenu ───────────────────────────────────────────────────────────────
 function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
   showTrace: boolean; showHandoff: boolean
   onToggleTrace: () => void; onToggleHandoff: () => void
@@ -40,18 +470,16 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
     if (open) document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
-
   return (
     <div ref={ref} className="relative pointer-events-auto">
-      <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="true" aria-expanded={open}
+      <button type="button" onClick={() => setOpen(o => !o)}
         className="h-8 px-3 rounded-full bg-[#111114]/90 border border-[#303035] text-xs text-zinc-300 flex items-center gap-1.5 hover:border-zinc-600 transition-colors backdrop-blur-sm">
         <Activity size={12} strokeWidth={1.75} />
         <span className="text-[12px] tracking-wide">Trace</span>
         <ChevronDown size={11} strokeWidth={1.75} className={`text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
-
       {open && (
-        <div className="absolute left-0 top-10 w-48 bg-[#111114] border border-[#303035] rounded-2xl p-2 shadow-2xl z-50 flex flex-col gap-0.5 backdrop-blur-sm">
+        <div className="absolute left-0 top-10 w-48 bg-[#111114] border border-[#303035] rounded-2xl p-2 shadow-2xl z-50 flex flex-col gap-0.5">
           <button type="button" onClick={onToggleTrace}
             className="flex items-center justify-between px-2.5 py-2 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
             <span className="flex items-center gap-2"><Activity size={13} strokeWidth={1.75} className="text-zinc-500" />工具 Trace</span>
@@ -72,209 +500,7 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
   )
 }
 
-// ── 3D 灵动岛（Apple Dynamic Island 风格）────────────────────────────────
-// 状态色 CSS 变量：待命 #A855F7，运行 #F59E0B，警告 #EF4444
-function IslandPill({ running, onToggleDemo, onOpenBot, onSetLeader, groupMode }: {
-  running: boolean
-  onToggleDemo: () => void
-  onOpenBot: (botId: string) => void
-  onSetLeader: (botId: string) => void
-  groupMode: boolean
-}) {
-  const [cardOpen, setCardOpen] = useState(false)
-  const [ctxOpen, setCtxOpen]   = useState(false)
-  const [botMenuOpen, setBotMenuOpen] = useState(false)
-  const cardRef = useRef<HTMLDivElement>(null)
-  const ctxRef  = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    function close(e: MouseEvent) {
-      if (cardRef.current && !cardRef.current.contains(e.target as Node)) setCardOpen(false)
-      if (ctxRef.current  && !ctxRef.current.contains(e.target as Node))  setCtxOpen(false)
-    }
-    if (cardOpen || ctxOpen) document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [cardOpen, ctxOpen])
-
-  const working = TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1]
-  const glowColor = running ? '#F59E0B' : '#A855F7'
-
-  // 3D 药丸样式：深黑本体 + 4 层阴影组合
-  const pillShadow = [
-    'inset 0 1px 0.5px rgba(255,255,255,0.22)',
-    'inset 0 -2px 4px rgba(0,0,0,0.9)',
-    `0 0 0 1px color-mix(in srgb, ${glowColor} 65%, transparent)`,
-    `0 0 18px color-mix(in srgb, ${glowColor} 35%, transparent)`,
-    '0 12px 28px rgba(0,0,0,0.85)',
-  ].join(', ')
-
-  return (
-    <div ref={cardRef} className="relative pointer-events-auto">
-      {/* 收起态 3D 药丸 */}
-      <button
-        type="button"
-        onClick={() => setCardOpen(o => !o)}
-        onContextMenu={e => { e.preventDefault(); setCtxOpen(o => !o); setCardOpen(false) }}
-        style={{
-          background: 'linear-gradient(to bottom, #111114, #050507, #020203)',
-          boxShadow: pillShadow,
-          transition: 'all 300ms ease',
-        }}
-        className="h-[36px] rounded-full flex items-center gap-2 px-3.5 cursor-pointer"
-      >
-        {running ? (
-          <>
-            <span onClick={e => { e.stopPropagation(); onOpenBot(working.id) }} className="flex items-center">
-              <DotAvatar color={working.color} size={20} />
-            </span>
-            <Pencil size={12} strokeWidth={1.75} className="text-zinc-400 shrink-0" />
-            <span className="text-[11px] font-mono tracking-wide text-zinc-200 whitespace-nowrap">SecondarySidebar.tsx</span>
-            <span className="text-[11px] font-mono text-zinc-400 whitespace-nowrap">2/3</span>
-            <span className="w-[6px] h-[6px] rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
-          </>
-        ) : groupMode ? (
-          <>
-            <span className="flex -space-x-1.5">
-              {TEAM_BOTS.slice(0, 3).map(b => (
-                <span key={b.id} className="ring-2 ring-[#050507] rounded-full"
-                  onClick={e => { e.stopPropagation(); onOpenBot(b.id) }}>
-                  <DotAvatar color={b.color} size={18} />
-                </span>
-              ))}
-            </span>
-            <span className="text-[11px] font-mono tracking-wider text-zinc-200 whitespace-nowrap">READY</span>
-            <span className="w-[6px] h-[6px] rounded-full bg-[#10B981] shrink-0" />
-          </>
-        ) : (
-          <>
-            <span onClick={e => { e.stopPropagation(); onOpenBot(TEAM_BOTS[1].id) }} className="flex items-center">
-              <DotAvatar color={TEAM_BOTS[1].color} size={20} />
-            </span>
-            <span className="text-[11px] font-mono tracking-wider text-zinc-200 whitespace-nowrap">BAILONG · IDLE</span>
-            <span className="w-[6px] h-[6px] rounded-full bg-[#10B981] shrink-0" />
-          </>
-        )}
-      </button>
-
-      {/* 左键战况卡 */}
-      {cardOpen && (
-        <div className="absolute left-1/2 -translate-x-1/2 top-11 w-[380px] bg-[#111114] border border-[#303035] rounded-2xl p-3.5 shadow-2xl z-50 flex flex-col gap-3 backdrop-blur-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-zinc-200">Skybot 工作站 · 侧边栏阶段</span>
-            {/* 演示切换：群聊/单聊 + 待命/运行 */}
-            <div className="flex items-center gap-1.5">
-              <button type="button"
-                className="h-6 px-2 rounded-full bg-[#1a1a1f] border border-[#303035] text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors"
-                onClick={() => console.log('[demo] toggle group/single')}>
-                {groupMode ? '群聊' : '单聊'}
-              </button>
-              <button type="button" onClick={onToggleDemo}
-                className="h-6 px-2 rounded-full bg-[#1a1a1f] border border-[#303035] text-[11px] text-zinc-400 hover:text-zinc-200 flex items-center gap-1 transition-colors">
-                {running ? '运行中' : '待命'}<ChevronDown size={10} strokeWidth={1.75} />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            {MOCK_TODOS.map((t, i) => {
-              const color = t.state === 'done' ? '#10B981' : t.state === 'doing' ? '#F59E0B' : '#3F3F46'
-              const bot = t.botName ? TEAM_BOTS.find(b => b.name === t.botName) : undefined
-              return (
-                <div key={i} className="flex items-center gap-2 text-[12px]">
-                  <span className="w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0" style={{ borderColor: color }}>
-                    {t.state === 'done'  && <Check size={9} strokeWidth={3} style={{ color }} />}
-                    {t.state === 'doing' && <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: color }} />}
-                  </span>
-                  <span className={t.state === 'todo' ? 'text-zinc-500' : 'text-zinc-300'}>{t.label}</span>
-                  {bot && (
-                    <span className="flex items-center gap-1 ml-auto shrink-0 cursor-pointer"
-                      onClick={e => { e.stopPropagation(); onOpenBot(bot.id) }}>
-                      <DotAvatar color={bot.color} size={14} />
-                      <span className="text-[11px] text-zinc-500">{t.botName}</span>
-                    </span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="border-t border-[#262626] pt-2.5 flex flex-col gap-0.5">
-            <span className="text-[11px] text-zinc-500 px-0.5 mb-1">在场成员</span>
-            {TEAM_BOTS.map(b => (
-              <div key={b.id} className="flex items-center gap-2 px-1 py-1 rounded-lg hover:bg-[#1a1a1f] transition-colors group">
-                <DotAvatar color={b.color} size={20} />
-                <span className="text-[12px] text-zinc-300">{b.name}</span>
-                {b.isLeader && <span className="text-[10px] px-1 rounded bg-[#F59E0B]/10 text-[#F59E0B]">Leader</span>}
-                <StatusDot status={b.status} />
-                <button type="button" onClick={() => { onOpenBot(b.id); setCardOpen(false) }}
-                  className="ml-auto p-1 rounded text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-200 hover:bg-[#222226] transition-all" title="配置 Bot">
-                  <SlidersHorizontal size={13} strokeWidth={1.75} />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className="border-t border-[#262626] pt-2.5 flex items-center justify-between text-[11px] text-zinc-500">
-            <span>4.2s · 3 次工具调用</span>
-            <button type="button" className="flex items-center gap-1 hover:text-zinc-300 transition-colors"
-              onClick={() => console.log('[placeholder] 运行历史')}>
-              <History size={11} strokeWidth={1.75} />运行历史
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 右键快捷指挥菜单 */}
-      {ctxOpen && (
-        <div ref={ctxRef} className="absolute left-1/2 -translate-x-1/2 top-11 w-48 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5 backdrop-blur-sm">
-          <div className="relative">
-            <button type="button" onClick={() => setBotMenuOpen(o => !o)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
-              <span className="flex items-center gap-2"><Settings2 size={13} strokeWidth={1.75} className="text-zinc-500" />配置 Bot</span>
-              <ChevronDown size={11} strokeWidth={1.75} className="text-zinc-600" />
-            </button>
-            {botMenuOpen && (
-              <div className="absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10">
-                {TEAM_BOTS.map(b => (
-                  <button key={b.id} type="button"
-                    onClick={() => { onOpenBot(b.id); setCtxOpen(false); setBotMenuOpen(false) }}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
-                    <DotAvatar color={b.color} size={16} />{b.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="relative group/leader">
-            <button type="button"
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
-              <span className="flex items-center gap-2"><Users size={13} strokeWidth={1.75} className="text-zinc-500" />切换 Leader</span>
-              <ChevronDown size={11} strokeWidth={1.75} className="text-zinc-600" />
-            </button>
-            <div className="hidden group-hover/leader:flex absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex-col gap-0.5 z-10">
-              {TEAM_BOTS.map(b => (
-                <button key={b.id} type="button"
-                  onClick={() => { onSetLeader(b.id); setCtxOpen(false) }}
-                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12px] transition-colors ${b.isLeader ? 'text-[#F59E0B]' : 'text-zinc-300 hover:bg-[#1a1a1f]'}`}>
-                  <DotAvatar color={b.color} size={16} />{b.name}
-                  {b.isLeader && <Check size={11} strokeWidth={2.5} className="ml-auto" />}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="border-t border-[#262626] my-1 mx-1.5" />
-          <button type="button" disabled={!running}
-            onClick={() => { console.log('[placeholder] 紧急暂停任务'); setCtxOpen(false) }}
-            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${running ? 'text-[#F59E0B] hover:bg-[#F59E0B]/10' : 'text-zinc-600 cursor-not-allowed'}`}>
-            <Pause size={13} strokeWidth={1.75} />紧急暂停任务
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ── 顶栏容器（无边框悬浮透明渐隐层）────────────────────────────────────────
+// ── TopBar ───────────────────────────────────────────────────────────────────
 export function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer, onSetLeader }: {
   running: boolean
   onToggleDemo: () => void
@@ -283,35 +509,55 @@ export function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggle
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
   onSetLeader: (botId: string) => void
 }) {
-  const [groupMode] = useState(true)
+  const [stateIdx, setStateIdx] = useState(running ? 1 : 0)
+  useEffect(() => { setStateIdx(running ? 1 : 0) }, [running])
+
   return (
-    // 悬浮渐隐层：absolute 覆盖在 MessageStream 顶部，pointer-events-none 整体穿透
-    <div className="absolute top-0 inset-x-0 z-20 h-20 pt-4 px-5 bg-gradient-to-b from-[#0A0A0A] via-[#0A0A0A]/85 to-transparent pointer-events-none flex items-start justify-between">
-      {/* 左侧 Trace 胶囊 */}
-      <TraceMenu showTrace={showTrace} showHandoff={showHandoff} onToggleTrace={onToggleTrace} onToggleHandoff={onToggleHandoff} />
+    <>
+      {/* 注入关键帧动画 */}
+      <style>{`
+        @keyframes starDrift1 { from { background-position: 0 0, 20px 15px; } to { background-position: -370px -290px, -610px -530px; } }
+        @keyframes starDrift2 { from { background-position: 10px 8px; } to { background-position: -520px -410px; } }
+        @keyframes meteorSlide { 0% { transform: rotate(-25deg) translateX(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: rotate(-25deg) translateX(120px); opacity: 0; } }
+        @keyframes islandExpand { from { clip-path: inset(0 0 calc(100% - 38px) 0 round 999px); opacity: 0.6; } to { clip-path: inset(0 0 0 0 round 26px); opacity: 1; } }
+        @keyframes progressPulse { 0%,100% { opacity: 0.8; } 50% { opacity: 1; } }
+        @keyframes keycapBreath4 {
+          0%   { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(45,212,191,0.28), 0 0 18px rgba(45,212,191,0.32); }
+          12%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 0 #0C0C0E, 0 3px 6px rgba(45,212,191,0.06), 0 0 4px rgba(45,212,191,0.08); }
+          25%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(168,85,247,0.28), 0 0 18px rgba(168,85,247,0.32); }
+          37%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 0 #0C0C0E, 0 3px 6px rgba(168,85,247,0.06), 0 0 4px rgba(168,85,247,0.08); }
+          50%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(236,72,153,0.28), 0 0 18px rgba(236,72,153,0.32); }
+          62%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 0 #0C0C0E, 0 3px 6px rgba(236,72,153,0.06), 0 0 4px rgba(236,72,153,0.08); }
+          75%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(245,158,11,0.28), 0 0 18px rgba(245,158,11,0.32); }
+          87%  { box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 0 #0C0C0E, 0 3px 6px rgba(245,158,11,0.06), 0 0 4px rgba(245,158,11,0.08); }
+          100% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(45,212,191,0.28), 0 0 18px rgba(45,212,191,0.32); }
+        }
+      `}</style>
 
-      {/* 中央 3D 灵动岛 */}
-      <IslandPill
-        running={running}
-        onToggleDemo={onToggleDemo}
-        onOpenBot={botId => onOpenRightDrawer('bot', botId)}
-        onSetLeader={onSetLeader}
-        groupMode={groupMode}
-      />
+      <div className="absolute top-0 inset-x-0 z-20 h-20 pt-4 px-5 bg-gradient-to-b from-[#0A0A0A] via-[#0A0A0A]/85 to-transparent pointer-events-none flex items-start justify-between">
+        <TraceMenu showTrace={showTrace} showHandoff={showHandoff} onToggleTrace={onToggleTrace} onToggleHandoff={onToggleHandoff} />
 
-      {/* 右侧抽屉按钮组 */}
-      <div className="flex items-center gap-1 pointer-events-auto">
-        <button type="button" title="打开/收起右侧工作区"
-          onClick={() => onOpenRightDrawer('files')}
-          className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
-          <PanelRight size={16} strokeWidth={1.75} />
-        </button>
-        <button type="button" title="更多"
-          onClick={() => console.log('[placeholder] 更多')}
-          className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
-          <MoreHorizontal size={16} strokeWidth={1.75} />
-        </button>
+        <IslandPill
+          stateIdx={stateIdx}
+          onCycleState={() => setStateIdx(i => (i + 1) % ISLAND_STATES.length)}
+          onOpenBot={id => onOpenRightDrawer('bot', id)}
+          onSetLeader={onSetLeader}
+        />
+
+        <div className="flex items-center gap-1 pointer-events-auto">
+          <button type="button" title="打开/收起右侧工作区"
+            onClick={() => onOpenRightDrawer('files')}
+            className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
+            <PanelRight size={16} strokeWidth={1.75} />
+          </button>
+          <button type="button" title="更多"
+            onClick={onToggleDemo}
+            className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
+            <MoreHorizontal size={16} strokeWidth={1.75} />
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   )
 }
+

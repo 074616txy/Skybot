@@ -133,7 +133,7 @@ export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles }
 }) {
   return (
     <div className="flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden">
-      <div className="max-w-[920px] w-full mx-auto px-6 flex flex-col gap-5">
+      <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
         {MOCK_STREAM.map((item, i) => {
           if (item.kind === 'user') return <UserBubble key={i} item={item} />
           if (item.kind === 'handoff') {

@@ -12,8 +12,8 @@ import { AutomationsPage } from './components/AutomationsPage'
 import { InboxPage } from './components/InboxPage'
 import { CommandPalette } from './components/CommandPalette'
 
-const SIDEBAR_MIN = 200
-const SIDEBAR_MAX = 360
+const SIDEBAR_MIN = 220
+const SIDEBAR_MAX = 420
 const SIDEBAR_DEFAULT = 248
 
 export function App() {
@@ -58,7 +58,10 @@ export function App() {
       <PlacesRail />
 
       {/* ── 可拖拽 SecondarySidebar 容器 ─────────────────────────────── */}
-      <div style={{ width: sidebarW, flexShrink: 0 }} className="relative overflow-hidden">
+      <div
+        style={{ width: sidebarW, flexShrink: 0 }}
+        className={`relative overflow-hidden ${isDragging ? 'select-none' : ''}`}
+      >
         <SecondarySidebar />
         {/* 1px #262626 分割线 */}
         <div className="absolute top-0 right-0 w-px h-full bg-[#262626] z-10 pointer-events-none" />

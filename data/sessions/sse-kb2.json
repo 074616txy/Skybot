@@ -1,0 +1,1 @@
+{"session_id": "sse-kb2", "messages": [{"role": "user", "content": "Skybot 的会话记忆存在哪个目录？"}, {"role": "assistant", "content": "根据你的本地资料库记录，**会话记忆保存在 `data/sessions` 目录**，每个 `session_id` 对应一个 JSON 文件，服务重启后可以恢复。\n\n来源：`demo-skybot.md` · 标题「Skybot 演示笔记 > 会话记忆」\n\n说明：以上仅为资料库中的记载，我没有在你的资料里找到更详细的路径说明（比如是否为知识库相对路径、是否可配置）。如果你需要确认实际绝对路径，建议直接查看运行环境的配置或启动参数。"}]}

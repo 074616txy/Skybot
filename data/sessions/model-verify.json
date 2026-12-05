@@ -1,0 +1,1 @@
+{"session_id": "model-verify", "messages": [{"role": "user", "content": "帮我算一下 7 乘以 8"}, {"role": "assistant", "content": "7 × 8 = **56**"}]}

@@ -1,0 +1,1 @@
+{"session_id": "probe-json", "messages": [{"role": "user", "content": "帮我算一下 6 乘以 7"}, {"role": "assistant", "content": "6 × 7 = **42**"}]}

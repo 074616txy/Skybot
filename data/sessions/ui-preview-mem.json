@@ -1,0 +1,1 @@
+{"session_id": "ui-preview-mem", "messages": [{"role": "user", "content": "我叫小明，请记住这个名字，只回一句确认"}, {"role": "assistant", "content": "好的小明，我记住你的名字了。"}, {"role": "user", "content": "我叫什么名字？只回答名字"}, {"role": "assistant", "content": "小明"}]}
