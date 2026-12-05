@@ -1,0 +1,76 @@
+import { useState } from 'react'
+import { TopBar } from './StatusIsland'
+import { MessageStream } from './MessageStream'
+import { ChatComposer } from './ChatComposer'
+import { TEAM_BOTS } from './chatData'
+
+export interface ChatWorkspaceProps {
+  onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
+}
+
+export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
+  const [running, setRunning] = useState(true)
+  const [showTrace, setShowTrace] = useState(true)
+  const [showHandoff, setShowHandoff] = useState(true)
+  const [ctxUsed, setCtxUsed] = useState(0.68)
+  // 本地 leader 切换
+  const [leaderMap, setLeaderMap] = useState<Record<string, boolean>>(
+    Object.fromEntries(TEAM_BOTS.map(b => [b.id, b.isLeader]))
+  )
+
+  function setLeader(botId: string) {
+    setLeaderMap(Object.fromEntries(TEAM_BOTS.map(b => [b.id, b.id === botId])))
+  }
+
+  function handleCompress() {
+    // 模拟压缩：约 3s 后从 68% 升到 82%（ctxUsed 从 0.68 降到 0.18）
+    const start = ctxUsed
+    const target = 0.18
+    const steps = 30
+    let i = 0
+    const timer = setInterval(() => {
+      i++
+      setCtxUsed(start - (start - target) * (i / steps))
+      if (i >= steps) clearInterval(timer)
+    }, 100)
+  }
+
+  function handleClear() {
+    const start = ctxUsed
+    const target = 0
+    const steps = 30
+    let i = 0
+    const timer = setInterval(() => {
+      i++
+      setCtxUsed(start - start * (i / steps))
+      if (i >= steps) clearInterval(timer)
+    }, 100)
+  }
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden bg-[#0A0A0A]">
+      <TopBar
+        running={running}
+        onToggleDemo={() => setRunning(r => !r)}
+        showTrace={showTrace}
+        showHandoff={showHandoff}
+        onToggleTrace={() => setShowTrace(v => !v)}
+        onToggleHandoff={() => setShowHandoff(v => !v)}
+        onOpenRightDrawer={onOpenRightDrawer}
+        onSetLeader={setLeader}
+      />
+      <MessageStream
+        showTrace={showTrace}
+        showHandoff={showHandoff}
+        onOpenBot={botId => onOpenRightDrawer('bot', botId)}
+        onOpenFiles={() => onOpenRightDrawer('files')}
+      />
+      <ChatComposer
+        running={running}
+        ctxUsed={ctxUsed}
+        onCompress={handleCompress}
+        onClear={handleClear}
+      />
+    </div>
+  )
+}
