@@ -1,0 +1,312 @@
+import { useState } from 'react'
+import {
+  SquarePen, PanelLeftClose, Inbox, ChevronRight, ChevronDown,
+  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen,
+} from 'lucide-react'
+
+type BotStatus = 'online' | 'running' | 'idle'
+interface TeamBot { id: string; name: string; role: string; color: string; isLeader: boolean; status: BotStatus }
+
+const TEAM_BOTS: TeamBot[] = [
+  { id: 'b1', name: '白珑', role: 'Leader',    color: '#F5E6C8', isLeader: true,  status: 'online'  },
+  { id: 'b2', name: '橘栀', role: '前端/实现',  color: '#FDBA74', isLeader: false, status: 'running' },
+  { id: 'b3', name: '蓝汐', role: '调研/检索',  color: '#93C5FD', isLeader: false, status: 'online'  },
+  { id: 'b4', name: '暖桃', role: '文档/策划',  color: '#FDA4AF', isLeader: false, status: 'online'  },
+  { id: 'b5', name: '紫璃', role: '架构/评审',  color: '#C4B5FD', isLeader: false, status: 'idle'    },
+]
+
+const FREE_CHATS = [
+  { id: 'fc1', label: 'React 19 状态管理对比' },
+  { id: 'fc2', label: 'FastAPI SSE 断连排查' },
+  { id: 'fc3', label: '英文摘要润色' },
+]
+
+interface SubChat   { id: string; label: string }
+interface PinnedChat { id: string; label: string; hasActivity: boolean }
+interface Project   { id: string; name: string; pinnedChat: PinnedChat | null; subChats: SubChat[] }
+
+const PROJECTS: Project[] = [
+  {
+    id: 'p1', name: 'Skybot 工作站',
+    pinnedChat: { id: 'pc1', label: '团队主群聊', hasActivity: true },
+    subChats: [
+      { id: 'sc1', label: '左侧边栏 UI 方案' },
+      { id: 'sc2', label: 'SSE 流式接口排查' },
+    ],
+  },
+  { id: 'p2', name: '课程实验 · 需求分析', pinnedChat: null, subChats: [] },
+  { id: 'p3', name: '知识库与笔记整理',   pinnedChat: null, subChats: [] },
+]
+
+function BotAvatar({ color, size = 22 }: { color: string; size?: number }) {
+  return (
+    <div
+      style={{ width: size, height: size, backgroundColor: color, borderRadius: '50%', flexShrink: 0 }}
+      className="flex items-center justify-center gap-[3px]"
+    >
+      <div style={{ width: 3, height: 4, backgroundColor: '#1a1008', borderRadius: 1 }} />
+      <div style={{ width: 3, height: 4, backgroundColor: '#1a1008', borderRadius: 1 }} />
+    </div>
+  )
+}
+function StatusDot({ status }: { status: BotStatus }) {
+  if (status === 'running') return <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
+  if (status === 'online')  return <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+  return <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" />
+}
+
+function TeamSection() {
+  const [open, setOpen] = useState(false)
+  const leaders = TEAM_BOTS.filter(b => b.isLeader)
+  const workers = TEAM_BOTS.filter(b => !b.isLeader)
+  const preview = TEAM_BOTS.slice(0, 3)
+  const hasRunning = TEAM_BOTS.some(b => b.status === 'running')
+
+  return (
+    <div className="px-2 py-1.5 border-b border-[#262626]/70 shrink-0">
+      <div
+        className="h-9 px-2 rounded-lg flex items-center justify-between hover:bg-[#161616] cursor-pointer"
+        onClick={() => setOpen(v => !v)}
+      >
+        <div className="flex items-center gap-1.5">
+          {open
+            ? <ChevronDown size={14} className="text-zinc-500 shrink-0" />
+            : <ChevronRight size={14} className="text-zinc-500 shrink-0" />}
+          <span className="text-[12px] font-medium text-zinc-300">团队成员</span>
+        </div>
+        {open ? (
+          <button
+            type="button"
+            title="添加成员"
+            onClick={e => e.stopPropagation()}
+            className="p-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-[#222222] transition-colors"
+          >
+            <Plus size={14} />
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <div className="flex -space-x-1.5">
+              {preview.map(b => (
+                <div key={b.id} className="ring-2 ring-[#0A0A0A] rounded-full">
+                  <BotAvatar color={b.color} size={18} />
+                </div>
+              ))}
+            </div>
+            <span className="text-[11px] text-zinc-500">{TEAM_BOTS.length}</span>
+            {hasRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />}
+          </div>
+        )}
+      </div>
+
+      {open && (
+        <div className="mt-1 max-h-[188px] overflow-y-auto [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5">
+          {leaders.map(b => (
+            <div key={b.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
+              <BotAvatar color={b.color} size={22} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1">
+                  <span className="text-[12px] text-zinc-200 truncate">{b.name}</span>
+                  <Crown size={12} className="text-[#F59E0B] shrink-0" />
+                </div>
+                <span className="text-[11px] text-zinc-500">{b.role}</span>
+              </div>
+              <StatusDot status={b.status} />
+            </div>
+          ))}
+          {leaders.length > 0 && workers.length > 0 && (
+            <div className="border-b border-[#262626]/60 my-1" />
+          )}
+          {workers.map(b => (
+            <div key={b.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
+              <BotAvatar color={b.color} size={22} />
+              <div className="flex-1 min-w-0">
+                <span className="text-[12px] text-zinc-200 truncate block">{b.name}</span>
+                <span className="text-[11px] text-zinc-500">{b.role}</span>
+              </div>
+              <StatusDot status={b.status} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SectionHeader({
+  label, onAdd, addTitle,
+}: { label: string; onAdd?: () => void; addTitle?: string }) {
+  return (
+    <div className="flex items-center justify-between px-1 mb-1">
+      <span className="text-[11px] text-zinc-500">{label}</span>
+      {onAdd && (
+        <button type="button" title={addTitle} onClick={onAdd}
+          className="p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-[#161616] transition-colors">
+          <Plus size={13} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function FreeChatSection({ activeId, setActiveId }: { activeId: string; setActiveId: (id: string) => void }) {
+  const [open, setOpen] = useState(true)
+  const [items, setItems] = useState(FREE_CHATS)
+
+  return (
+    <div>
+      <div className="flex items-center gap-1 px-1 mb-1 cursor-pointer" onClick={() => setOpen(v => !v)}>
+        {open
+          ? <ChevronDown size={13} className="text-zinc-600 shrink-0" />
+          : <ChevronRight size={13} className="text-zinc-600 shrink-0" />}
+        <span className="text-[11px] text-zinc-500 flex-1">自由对话</span>
+        <button type="button" title="新建自由对话" onClick={e => { e.stopPropagation() }}
+          className="p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-[#161616] transition-colors">
+          <Plus size={13} />
+        </button>
+      </div>
+      {open && (
+        <div className="flex flex-col gap-0.5">
+          {items.map(item => (
+            <div key={item.id}
+              onClick={() => setActiveId(item.id)}
+              className={[
+                'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                activeId === item.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+              ].join(' ')}>
+              <MessageCircle size={13} className="shrink-0 text-zinc-600" />
+              <span className="text-[12px] flex-1 truncate">{item.label}</span>
+              <button type="button" onClick={e => { e.stopPropagation(); setItems(p => p.filter(i => i.id !== item.id)) }}
+                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0">
+                <X size={13} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProjectAccordion({ project, activeId, setActiveId }: {
+  project: Project; activeId: string; setActiveId: (id: string) => void
+}) {
+  const [open, setOpen] = useState(project.id === 'p1')
+  const [subChats, setSubChats] = useState(project.subChats)
+
+  return (
+    <div>
+      <div
+        className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-[#161616] cursor-pointer transition-colors"
+        onClick={() => setOpen(v => !v)}
+      >
+        {open
+          ? <FolderOpen size={13} className="text-zinc-500 shrink-0" />
+          : <Folder     size={13} className="text-zinc-500 shrink-0" />}
+        <span className="text-[13px] text-zinc-300 flex-1 truncate">{project.name}</span>
+        {open
+          ? <ChevronDown  size={13} className="text-zinc-600 shrink-0" />
+          : <ChevronRight size={13} className="text-zinc-600 shrink-0" />}
+      </div>
+
+      {open && (
+        <div className="ml-3 pl-2.5 border-l border-[#262626] mt-1 flex flex-col gap-0.5">
+          {project.pinnedChat && (
+            <div
+              onClick={() => setActiveId(project.pinnedChat!.id)}
+              className={[
+                'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                activeId === project.pinnedChat.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+              ].join(' ')}
+            >
+              <Hash size={13} className={activeId === project.pinnedChat.id ? 'text-[#10B981] shrink-0' : 'text-zinc-600 shrink-0'} />
+              <span className="text-[13px] flex-1 truncate">{project.pinnedChat.label}</span>
+              {project.pinnedChat.hasActivity && <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />}
+            </div>
+          )}
+
+          {subChats.map(sc => (
+            <div key={sc.id}
+              onClick={() => setActiveId(sc.id)}
+              className={[
+                'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                activeId === sc.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+              ].join(' ')}
+            >
+              <MessageCircle size={13} className="text-zinc-600 shrink-0" />
+              <span className="text-[12px] flex-1 truncate">{sc.label}</span>
+              <button type="button"
+                onClick={e => { e.stopPropagation(); setSubChats(p => p.filter(i => i.id !== sc.id)) }}
+                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0">
+                <X size={13} />
+              </button>
+            </div>
+          ))}
+
+          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors">
+            <Plus size={12} className="shrink-0" />
+            <span className="text-[12px]">新建临时单聊</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function SecondarySidebar() {
+  const [activeId, setActiveId] = useState('pc1')
+
+  return (
+    <aside
+      className="w-[248px] h-screen bg-[#0A0A0A] border-r border-[#262626] flex flex-col select-none shrink-0"
+      aria-label="二级目录"
+    >
+      {/* 1. 顶部标题栏 */}
+      <div className="h-12 px-3.5 border-b border-[#262626] flex items-center justify-between shrink-0">
+        <span className="text-[14px] font-medium text-zinc-100">Skybot 工作站</span>
+        <div className="flex items-center gap-0.5">
+          <button type="button" title="新建对话"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-[#161616] transition-colors">
+            <SquarePen size={15} />
+          </button>
+          <button type="button" title="收起侧边栏"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-[#161616] transition-colors">
+            <PanelLeftClose size={15} />
+          </button>
+        </div>
+      </div>
+
+      {/* 2. 收件箱固定项 */}
+      <div className="px-2 pt-2.5 pb-1 shrink-0">
+        <div
+          onClick={() => setActiveId('inbox')}
+          className={[
+            'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+            activeId === 'inbox' ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+          ].join(' ')}
+        >
+          <Inbox size={15} className="shrink-0" />
+          <span className="text-[13px] flex-1">收件箱</span>
+          <span className="bg-[#161616] border border-[#262626] text-[11px] text-zinc-400 px-1.5 py-0.5 rounded-full">2</span>
+        </div>
+      </div>
+
+      {/* 3. 团队成员折叠区 */}
+      <TeamSection />
+
+      {/* 4. 可滚动正文 */}
+      <div className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden px-2 py-2.5 flex flex-col gap-4">
+        <FreeChatSection activeId={activeId} setActiveId={setActiveId} />
+
+        <div>
+          <SectionHeader label="项目空间" addTitle="新建项目" />
+          <div className="flex flex-col gap-1">
+            {PROJECTS.map(p => (
+              <ProjectAccordion key={p.id} project={p} activeId={activeId} setActiveId={setActiveId} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
