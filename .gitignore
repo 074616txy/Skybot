@@ -1,1 +1,9 @@
 app/web/node_modules/
+.env
+.idea/
+__pycache__/
+*.pyc
+*.cl-backup*
+AGENT-ALIGNMENT.md
+data/
+.acl-fix/
