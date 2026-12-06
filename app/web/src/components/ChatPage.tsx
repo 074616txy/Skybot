@@ -1,7 +1,6 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
 import { useStore, useShallow, getActiveConvId } from '../store'
 import { BOTS, CONVS, BOT_REPLIES, MODEL_OPTIONS, PERM_OPTIONS, STATUS_META, type ChatMessage } from '../data'
-import { RightPanel } from './RightPanel'
 import { Plus, X, Copy, MoreHorizontal, ArrowDown, Check } from 'lucide-react'
 
 // ── Day separator (C4) ────────────────────────────────────────────────────
@@ -259,13 +258,12 @@ function CtxRing({ frac, model }: { frac: number; model: string }) {
 
 // ── Main chat page ─────────────────────────────────────────────────────────
 export function ChatPage() {
-  const { tabs, activeTabId, history, pushMessage, selPerm, setSelPerm, selModel, setSelModel, ctxFrac, bumpCtx, rightW, setRightW } = useStore(useShallow(s => ({
+  const { tabs, activeTabId, history, pushMessage, selPerm, setSelPerm, selModel, setSelModel, ctxFrac, bumpCtx } = useStore(useShallow(s => ({
     tabs: s.tabs, activeTabId: s.activeTabId,
     history: s.history, pushMessage: s.pushMessage,
     selPerm: s.selPerm, setSelPerm: s.setSelPerm,
     selModel: s.selModel, setSelModel: s.setSelModel,
     ctxFrac: s.ctxFrac, bumpCtx: s.bumpCtx,
-    rightW: s.rightW, setRightW: s.setRightW,
   })))
 
   const convId = tabs.find(t => t.id === activeTabId)?.convId ?? 'c1'
@@ -326,25 +324,6 @@ export function ChatPage() {
       bumpCtx(0.06)
       setSending(false)
     }, 350 + reply.length * 15)
-  }
-
-  // Right panel drag
-  const dragRef = useRef(false)
-  const startX = useRef(0)
-  const startW = useRef(0)
-  function onRightDragDown(e: React.MouseEvent) {
-    dragRef.current = true; startX.current = e.clientX; startW.current = rightW
-    document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none'
-    function onMove(ev: MouseEvent) {
-      if (!dragRef.current) return
-      const w = Math.min(360, Math.max(140, startW.current - (ev.clientX - startX.current)))
-      setRightW(w)
-    }
-    function onUp() {
-      dragRef.current = false; document.body.style.cursor = ''; document.body.style.userSelect = ''
-      window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp)
-    }
-    window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp)
   }
 
   return (
@@ -409,11 +388,8 @@ export function ChatPage() {
       </div>
 
       {/* Right drag handle */}
-      <div onMouseDown={onRightDragDown}
+      <div
         className="w-1 flex-shrink-0 cursor-col-resize hover:bg-[#7c9ef8]/50 transition-colors duration-[180ms]" />
-
-      {/* Right panel */}
-      <RightPanel />
     </div>
   )
 }
