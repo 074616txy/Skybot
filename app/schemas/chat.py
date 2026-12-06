@@ -18,6 +18,22 @@ class ChatRequest(BaseModel):
     # 只传 ID，不能传地址或密钥 —— 具体怎么连由服务端配置决定。
     model_id: Optional[str] = None
 
+    # ------- 以下为对齐 Orca 体系的 P0 标准槽位（全部可选，旧客户端不传即可） -------
+    # bot_id：本次对话归属的 bot。P0 只透传到 SSE 事件元信息里（前端靠它区分群聊里的谁）；
+    # P1 起用它定位 data/bots/{bot_id}/ 下的人设与记忆。不传 = 沿用全局默认助手。
+    bot_id: Optional[str] = None
+    # mode：单聊 / 群聊。P0 只作为协议槽位透传，路由与 agent 行为暂不区分。
+    mode: Literal["single", "group"] = "single"
+    # permission_mode：前端请求的权限档位。P0 仅落协议，不做实际拦截（预留 P1/P2）。
+    permission_mode: Optional[
+        Literal["same_as_chat", "ask", "accept_edits", "auto_approve", "full_access"]
+    ] = None
+    # write_scope：允许改写的目录范围（P2 文件编辑时由后端校验）。P0 仅落协议。
+    write_scope: Optional[str] = None
+    # system_prompt：P0 的兜底人设；P1 接管 data/bots/{bot_id}/SOUL.md 后作为覆盖项。
+    # 留空（None 或全空白）时回退到内置 SYSTEM_PROMPT。
+    system_prompt: Optional[str] = None
+
 
 # 单条工具调用轨迹。客户端靠它看到 agent 本轮"调用哪个工具、传什么参数、拿回什么结果"。
 # type 用 Literal 限定为三种，pydantic 会校验非法值。
@@ -31,6 +47,9 @@ class TraceItem(BaseModel):
     content: Optional[str] = None
     # error 时填错误说明
     message: Optional[str] = None
+    # duration_ms：工具执行耗时（毫秒）。只在 tool_result / error 上有值，
+    # tool_call 为 None —— 工具还没跑，谈不上耗时。旧客户端不读它也不受影响。
+    duration_ms: Optional[int] = None
 
 
 class ChatResponse(BaseModel):

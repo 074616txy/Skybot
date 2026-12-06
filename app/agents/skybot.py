@@ -1,5 +1,7 @@
 import json
 import logging
+import time
+import uuid
 
 from app.core.llm import SYSTEM_PROMPT
 from app.core.llm.errors import LLMError
@@ -141,15 +143,25 @@ class Skybot:
 
         return ToolOutcome(False, f"未注册的工具: {name}（无法执行）")
 
-    def _build_messages(self, question: str, user_context: dict | None = None) -> list[dict]:
+    def _build_messages(
+        self,
+        question: str,
+        user_context: dict | None = None,
+        system_prompt: str | None = None,
+    ) -> list[dict]:
         """组装发给 LLM 的 messages：system + （可选的用户背景）+ 历史 + 本轮问题。
 
         /chat 和 /chat/stream 共用这一段，保证"流式与非流式看到的历史一模一样"。
         user_context 用 system 角色而不是拼进问题：它描述的是"当前用户/场景的背景"，
         不是用户本轮说的话；且只当轮有效，不写入 SessionMemory。
+
+        system_prompt（P0 人设兜底）：调用方给了非空人设就替换内置 SYSTEM_PROMPT；
+        None / 全空白一律回退默认，避免"传了个空串把助手变成白板"。
+        它只作用于本轮，不写入记忆 —— 记忆里只存 user / assistant。
         """
+        persona = (system_prompt or "").strip() or SYSTEM_PROMPT
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": persona},
         ]
         if user_context:
             messages.append(
@@ -168,14 +180,30 @@ class Skybot:
         messages.append({"role": "user", "content": question})
         return messages
 
-    def stream_chat(self, question: str, user_context: dict | None = None, profile=None):
+    def stream_chat(
+        self,
+        question: str,
+        user_context: dict | None = None,
+        profile=None,
+        system_prompt: str | None = None,
+        bot_id: str | None = None,
+    ):
         """流式对话：生成器，逐个 yield 事件字典。
 
         事件类型（和 /chat/stream 的 SSE 事件一一对应）：
+          {"type": "status", "phase": "thinking|responding|tool_running", ...}  P0 新增，见下
           {"type": "delta", "text": "..."}          文本增量，收到就能显示
           {"type": "trace", "item": {...}}          一条工具轨迹（tool_call / tool_result / error）
           {"type": "done", "answer": "...", "trace": [...]}  成功结束
           {"type": "error", "message": "..."}       流中失败（已显示的文字保留）
+
+        P0 Orca 状态机信封（向后兼容）：
+          · 本次请求只生成一个 run_id，所有事件都带同一份 meta（run_id / bot_id），
+            前端可以把一次请求里的碎片拼成一条可视化 run。
+          · status 事件描述"现在在干什么"，供灵动岛展示：进入模型前 thinking、
+            首次出字前 responding、执行工具前 tool_running。
+          · 只有请求带 bot_id（Orca 客户端）时才下发 status：旧客户端的事件序列
+            与 P0 之前逐帧一致，不因新增信封而改变契约。
 
         设计要点：
           1. 只有完整跑完一轮才写记忆（user + assistant 各一次），
@@ -183,7 +211,7 @@ class Skybot:
           2. 分片组装已下沉到 Provider；Agent 只消费标准事件，再执行工具。
           3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
         """
-        messages = self._build_messages(question, user_context)
+        messages = self._build_messages(question, user_context, system_prompt)
         tools = self._load_tools()
         # 流式与非流式共用同一个 Provider 入口；profile=None 仍用默认档
         resolved = profile if profile is not None else resolve_model(None)
@@ -194,11 +222,19 @@ class Skybot:
         # 1E 红线：整次 SSE 请求是否已向前端发过文字或 trace。
         # 用可变的 dict 让内层生成器也能更新它。
         state = {"emitted": False}
+        # P0：一次请求一个 run_id，所有事件共用同一份 meta
+        run_id = uuid.uuid4().hex[:12]
+        meta = {"run_id": run_id, "bot_id": bot_id}
+        # 旧客户端（不带 bot_id）不下发 status，保持原有事件序列不变
+        emit_status = bot_id is not None
 
         try:
             for _ in range(MAX_TOOL_ITERATIONS):
+                # 进入模型前：thinking（注意 status 不算"已产出内容"，不影响重试红线）
+                if emit_status:
+                    yield {"type": "status", "phase": "thinking", **meta}
                 content_text, pending_calls = yield from self._consume_stream_once(
-                    messages, tools, provider, resolved, state
+                    messages, tools, provider, resolved, state, meta, emit_status
                 )
                 if not pending_calls:
                     answer = content_text
@@ -223,17 +259,19 @@ class Skybot:
 
                 for call in pending_calls:
                     call_count += 1
-                    yield from self._run_stream_tool_call(call, messages, trace, state)
+                    yield from self._run_stream_tool_call(
+                        call, messages, trace, state, meta, emit_status
+                    )
 
             if not answer:
                 # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
                 answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
-                yield {"type": "delta", "text": answer}
+                yield {"type": "delta", "text": answer, **meta}
 
             # 成功才写记忆：一整轮问答各一条，避免失败残片污染历史
             self.memory.add_user(question)
             self.memory.add_assistant(answer)
-            yield {"type": "done", "answer": answer, "trace": trace}
+            yield {"type": "done", "answer": answer, "trace": trace, **meta}
 
         except GeneratorExit:
             # 客户端断开（关页面/取消请求）：直接收尾，不写记忆
@@ -248,23 +286,31 @@ class Skybot:
                 "code": e.code,
                 "message": e.user_message,
                 "retryable": e.retryable,
+                **meta,
             }
         except Exception as e:  # noqa: BLE001 - 流内失败只影响这一轮
             logger.warning(f"[流式] 生成失败：{type(e).__name__}: {e}")
             yield {
                 "type": "error",
                 "message": f"生成中断：{type(e).__name__}: {e}。已显示的内容保留，可以直接重试。",
+                **meta,
             }
 
-    def _consume_stream_once(self, messages: list[dict], tools: list, provider, profile, state):
+    def _consume_stream_once(
+        self, messages: list[dict], tools: list, provider, profile, state, meta, emit_status=False
+    ):
         """消费一次模型流（生成器）：把 Provider 的标准事件转成 delta 事件。
 
         用 `yield from` 调用它，既能实时把 delta 抛给上层，又能拿到 return 的汇总值。
         工具调用分片由 Provider 按 index 拼好，这里只收 ToolCallsReady 的成品；
         reasoning 事件直接丢弃，绝不进入正文和历史。
+
+        P0：本轮第一片正文之前补一条 status=responding（每轮只发一次）；
+        status 不置 state["emitted"]，所以"首包前允许重试"的红线不受影响。
         """
         content_parts: list[str] = []
         tool_calls: list[ToolCallData] = []
+        responding_announced = False
         request = LLMRequest(
             messages=messages,
             tools=tools,
@@ -276,9 +322,12 @@ class Skybot:
             for event in events:
                 if isinstance(event, TextDeltaEvent):
                     # 文字增量：来了就发，不等整句
+                    if emit_status and not responding_announced:
+                        responding_announced = True
+                        yield {"type": "status", "phase": "responding", **meta}
                     content_parts.append(event.text)
                     state["emitted"] = True
-                    yield {"type": "delta", "text": event.text}
+                    yield {"type": "delta", "text": event.text, **meta}
                 elif isinstance(event, ReasoningDeltaEvent):
                     # 推理内容隔离：不发给前端，也不并入正文
                     continue
@@ -295,21 +344,33 @@ class Skybot:
         return "".join(content_parts), tool_calls
 
     def _run_stream_tool_call(
-        self, slot: ToolCallData, messages: list[dict], trace: list[dict], state: dict
+        self,
+        slot: ToolCallData,
+        messages: list[dict],
+        trace: list[dict],
+        state: dict,
+        meta: dict | None = None,
+        emit_status: bool = False,
     ):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
         校验、分发、异常兜底全部复用 _execute_tool，和 /chat 的行为保持一致。
         raw_arguments 保持上游原文：这里才尝试解析，坏 JSON 继续软失败回喂。
+        P0：执行前发 status=tool_running（带工具名），结果/错误轨迹带执行耗时。
         """
+        meta = meta or {}
         tool_name = slot.name
         state["emitted"] = True
         try:
             tool_args = json.loads(slot.raw_arguments or "{}")
         except json.JSONDecodeError:
-            item = {"type": "error", "name": tool_name, "message": f"工具 {tool_name} 的参数不是合法 JSON"}
+            item = {
+                "type": "error",
+                "name": tool_name,
+                "message": f"工具 {tool_name} 的参数不是合法 JSON",
+            }
             trace.append(item)
-            yield {"type": "trace", "item": item}
+            yield {"type": "trace", "item": item, **meta}
             # 必须回一条 tool 消息，否则下一轮请求会因为"tool_calls 没有对应结果"被上游拒绝
             messages.append(
                 {
@@ -324,23 +385,52 @@ class Skybot:
 
         item = {"type": "tool_call", "name": tool_name, "args": tool_args}
         trace.append(item)
-        yield {"type": "trace", "item": item}
+        yield {"type": "trace", "item": item, **meta}
 
+        if emit_status:
+            yield {
+                "type": "status",
+                "phase": "tool_running",
+                "detail": tool_name,
+                **meta,
+            }
+
+        # 只统计"真正执行工具"的耗时：参数解析、校验失败等都在 _execute_tool 内部或之前
+        started = time.perf_counter()
         outcome = self._execute_tool(tool_name, tool_args)
+        duration_ms = int(round((time.perf_counter() - started) * 1000))
         if outcome.ok:
-            item = {"type": "tool_result", "name": tool_name, "content": outcome.content}
+            item = {
+                "type": "tool_result",
+                "name": tool_name,
+                "content": outcome.content,
+                "duration_ms": duration_ms,
+            }
         else:
-            item = {"type": "error", "name": tool_name, "message": outcome.content}
+            item = {
+                "type": "error",
+                "name": tool_name,
+                "message": outcome.content,
+                "duration_ms": duration_ms,
+            }
         trace.append(item)
-        yield {"type": "trace", "item": item}
+        yield {"type": "trace", "item": item, **meta}
 
         messages.append(
             {"role": "tool", "tool_call_id": slot.id, "content": outcome.content}
         )
 
-    def chat(self, question: str, user_context: dict | None = None, profile=None) -> tuple[str, list[dict]]:
+    def chat(
+        self,
+        question: str,
+        user_context: dict | None = None,
+        profile=None,
+        system_prompt: str | None = None,
+        bot_id: str | None = None,
+    ) -> tuple[str, list[dict]]:
         # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
-        messages = self._build_messages(question, user_context)
+        #    P0：system_prompt 是本轮人设兜底；bot_id 目前只作为协议槽位（P1 起定位 SOUL.md）
+        messages = self._build_messages(question, user_context, system_prompt)
 
         # 4. 工具循环：最多循环 N 轮，防止 LLM 无限调工具卡死
         #    首次调用时懒加载工具定义（P0-3，不再在 __init__ 同步拉 MCP）
@@ -420,16 +510,29 @@ class Skybot:
                 # 按来源分发执行：内部工具 or 外部 MCP
                 # 返回的是 ToolOutcome(ok, content)：校验失败、工具抛异常都在里面，
                 # 不会抛到这里，所以 /chat 不会因为一次坏的工具调用而 500。
+                # P0：顺手统计执行耗时，让前端能显示"这个工具跑了多久"。
+                started = time.perf_counter()
                 outcome = self._execute_tool(tool_name, tool_args)
+                duration_ms = int(round((time.perf_counter() - started) * 1000))
 
                 # 4f. 记录轨迹：成功记 tool_result，失败记 error（客户端一眼能分辨）
                 if outcome.ok:
                     trace.append(
-                        {"type": "tool_result", "name": tool_name, "content": outcome.content}
+                        {
+                            "type": "tool_result",
+                            "name": tool_name,
+                            "content": outcome.content,
+                            "duration_ms": duration_ms,
+                        }
                     )
                 else:
                     trace.append(
-                        {"type": "error", "name": tool_name, "message": outcome.content}
+                        {
+                            "type": "error",
+                            "name": tool_name,
+                            "message": outcome.content,
+                            "duration_ms": duration_ms,
+                        }
                     )
 
                 # 4g. 把工具结果（成功内容或给模型看的错误说明）作为 role=tool 消息回喂，

@@ -66,7 +66,12 @@ def chat(request: ChatRequest):
     # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
     try:
         answer, trace = skybot.chat(
-            question=request.question, user_context=request.user_context, profile=profile
+            question=request.question,
+            user_context=request.user_context,
+            profile=profile,
+            # P0：人设兜底 + bot 归属透传（P1 起 bot_id 用于定位 data/bots/{bot_id}/）
+            system_prompt=request.system_prompt,
+            bot_id=request.bot_id,
         )
     except LLMError as e:
         # 统一错误体系 -> HTTP 状态码；只回 user_message，不泄漏上游堆栈和密钥
@@ -106,11 +111,13 @@ def _next_event(stream):
 
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
-    """流式聊天：同一套 ChatRequest，事件流回传 delta / trace / done / error。
+    """流式聊天：同一套 ChatRequest，事件流回传 status / delta / trace / done / error。
 
     与非流式的区别只有"怎么交付"：
       · 文本增量到达就发，用户能先看到开头；
       · 工具轨迹边执行边发，不用等整轮结束；
+      · 带 bot_id 的请求额外下发 status 状态机（thinking / responding / tool_running），
+        供前端灵动岛显示当前阶段；
       · 只有完整成功才写会话记忆（见 skybot.stream_chat），失败残片不进历史。
     """
     skybot = sessions.get_session(request.session_id)
@@ -122,7 +129,12 @@ def chat_stream(request: ChatRequest):
         # finally 里显式关闭 Agent 生成器：HTTP 客户端断开时把 GeneratorExit
         # 一路传给 Provider，再关闭上游模型流，不让请求在后台白跑。
         stream = skybot.stream_chat(
-            question=request.question, user_context=request.user_context, profile=profile
+            question=request.question,
+            user_context=request.user_context,
+            profile=profile,
+            # P0：/chat/stream 与 /chat 透传同一组新字段，两条路径行为一致
+            system_prompt=request.system_prompt,
+            bot_id=request.bot_id,
         )
         try:
             while True:
