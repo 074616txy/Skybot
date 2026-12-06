@@ -65,6 +65,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerTab, setDrawerTab] = useState<'home' | 'connectors' | 'files'>('home')
   const [activeBotId, setActiveBotId] = useState('juzhi')
+  const [chatMode, setChatMode] = useState<'single' | 'group'>('single')
   const [drawerWidth, setDrawerWidth] = useState(loadDrawerWidth)
   const [drawerResizing, setDrawerResizing] = useState(false)
   const drawerWidthRef = useRef(drawerWidth)
@@ -89,17 +90,25 @@ export function App() {
     document.addEventListener('mouseup', onUp)
   }
 
-  function handleOpenRightDrawer(tab: 'bot' | 'files', botId?: string) {
+  function handleOpenRightDrawer(tab: 'bot' | 'files', botId?: string, mode?: 'single' | 'group') {
     const targetTab = tab === 'bot' ? 'home' : 'files'
     const targetBotId = botId ?? activeBotId
-    // 若已打开且目标相同则关闭，否则打开并切换
+    const targetMode = mode ?? 'single'
     if (drawerOpen && drawerTab === targetTab && (!botId || activeBotId === targetBotId)) {
       setDrawerOpen(false)
     } else {
       setDrawerOpen(true)
       setDrawerTab(targetTab)
+      setChatMode(targetMode)
       if (botId) setActiveBotId(botId)
     }
+  }
+
+  function handleJumpToBotChat(botId: string) {
+    setActiveBotId(botId)
+    setChatMode('single')
+    setDrawerTab('home')
+    setDrawerOpen(true)
   }
 
   return (
@@ -140,10 +149,12 @@ export function App() {
         open={drawerOpen}
         initialTab={drawerTab}
         initialBotId={activeBotId}
+        chatMode={chatMode}
         width={drawerWidth}
         onClose={() => setDrawerOpen(false)}
         onResizeStart={onDrawerResizeStart}
         resizing={drawerResizing}
+        onJumpToBotChat={handleJumpToBotChat}
       />
 
       <CommandPalette />
