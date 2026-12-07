@@ -1,0 +1,163 @@
+# app/core/approvals.py
+# =====================================================
+# 树苗阶段 #1：权限拦截策略 + Human-in-the-Loop 审批管理器
+#
+# 核心设计（对齐 Orca 权限审批机制）：
+#   1. 权限判定矩阵（should_require_approval）：
+#      - ask（手动审批）：所有工作区工具（读 / 写 / 执行）均需用户确认；
+#      - accept_edits（智能护航，默认）：只读放行，写文件与执行命令必须弹窗审批；
+#      - auto_approve / full_access（全权放行）：沙箱内自动执行（路径越界与 .env 红线仍拦截）。
+#   2. 挂起与恢复（ApprovalManager）：
+#      - 工具执行前创建 PendingApproval（带 threading.Event）；
+#      - SSE 流先推 approval_required，工作线程在 event.wait(timeout) 挂起；
+#      - 前端点击「允许 / 拒绝」调 POST /approvals/{id}，唤醒线程继续流式生成。
+# =====================================================
+
+from __future__ import annotations
+
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from app.tools.workspace import ToolRisk, get_tool_risk, is_workspace_tool
+
+ApprovalDecision = Literal["approved", "rejected"]
+ApprovalStatus = Literal["pending", "approved", "rejected", "timeout"]
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def should_require_approval(tool_name: str, permission_mode: str | None) -> bool:
+    """根据工具风险等级与当前权限档位，判断是否必须暂停等待用户审批。"""
+    if not is_workspace_tool(tool_name):
+        return False
+
+    risk: ToolRisk = get_tool_risk(tool_name)
+    mode = (permission_mode or "accept_edits").strip().lower()
+
+    if mode in ("auto_approve", "full_access"):
+        return False
+    if mode == "ask":
+        # 手动审批：所有工作区工具调用都需要确认
+        return True
+    # accept_edits / same_as_chat / 默认智能护航：只读自动放行，写与执行必须审批
+    return risk in ("write", "exec")
+
+
+@dataclass
+class PendingApproval:
+    id: str
+    tool: str
+    args: dict[str, Any]
+    risk: ToolRisk
+    summary: str
+    bot_id: str | None = None
+    session_id: str | None = None
+    project_id: str | None = None
+    created_at: str = field(default_factory=_utc_now)
+    status: ApprovalStatus = "pending"
+    reason: str = ""
+    _event: threading.Event = field(default_factory=threading.Event, repr=False)
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "approval_id": self.id,
+            "tool": self.tool,
+            "args": self.args,
+            "risk": self.risk,
+            "summary": self.summary,
+            "bot_id": self.bot_id,
+            "session_id": self.session_id,
+            "project_id": self.project_id,
+            "status": self.status,
+            "reason": self.reason,
+            "created_at": self.created_at,
+        }
+
+
+class ApprovalManager:
+    """线程安全的审批注册表：连接 SSE 生成器线程与 HTTP 审批接口。"""
+
+    def __init__(self, default_timeout: float = 180.0):
+        self.default_timeout = default_timeout
+        self._items: dict[str, PendingApproval] = {}
+        self._lock = threading.Lock()
+
+    def create(
+        self,
+        *,
+        tool: str,
+        args: dict[str, Any],
+        risk: ToolRisk,
+        summary: str,
+        bot_id: str | None = None,
+        session_id: str | None = None,
+        project_id: str | None = None,
+    ) -> PendingApproval:
+        item = PendingApproval(
+            id=f"apr-{uuid.uuid4().hex[:10]}",
+            tool=tool,
+            args=dict(args),
+            risk=risk,
+            summary=summary,
+            bot_id=bot_id,
+            session_id=session_id,
+            project_id=project_id,
+        )
+        with self._lock:
+            self._items[item.id] = item
+        return item
+
+    def wait(self, approval_id: str, timeout: float | None = None) -> ApprovalStatus:
+        with self._lock:
+            item = self._items.get(approval_id)
+        if item is None:
+            return "rejected"
+
+        wait_sec = self.default_timeout if timeout is None else timeout
+        signaled = item._event.wait(timeout=wait_sec)
+        with self._lock:
+            if not signaled and item.status == "pending":
+                item.status = "timeout"
+                item.reason = "审批超时，已自动拒绝"
+            return item.status
+
+    def resolve(
+        self,
+        approval_id: str,
+        decision: ApprovalDecision,
+        reason: str = "",
+    ) -> PendingApproval | None:
+        with self._lock:
+            item = self._items.get(approval_id)
+            if item is None:
+                return None
+            if item.status == "pending":
+                item.status = decision
+                item.reason = reason.strip()
+                item._event.set()
+            return item
+
+    def cancel(self, approval_id: str, reason: str = "连接已断开，审批已取消") -> None:
+        with self._lock:
+            item = self._items.get(approval_id)
+            if item is not None and item.status == "pending":
+                item.status = "rejected"
+                item.reason = reason
+                item._event.set()
+
+    def list_pending(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                item.to_public_dict()
+                for item in self._items.values()
+                if item.status == "pending"
+            ]
+
+
+# 全局单例：供 app/main.py 的 /chat/stream 与 /approvals/{id} 共享
+approval_manager = ApprovalManager()

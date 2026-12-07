@@ -3,6 +3,7 @@ import logging
 import time
 import uuid
 
+from app.core.approvals import ApprovalManager, should_require_approval
 from app.core.llm import SYSTEM_PROMPT
 from app.core.llm.errors import LLMError
 from app.core.llm.registry import get_provider
@@ -20,6 +21,13 @@ from app.mcp import aihot as aihot_mcp
 from app.tools import calculator as calculator_tool
 from app.tools import knowledge as knowledge_tool
 from app.tools.validation import ToolOutcome, run_with_validation
+from app.tools.workspace import (
+    WORKSPACE_TOOL_DEFINITIONS,
+    execute_workspace_tool,
+    get_tool_risk,
+    is_workspace_tool,
+    summarize_tool_action,
+)
 
 # 用标准 logging 而非 print：日志可被 uvicorn/FastAPI 统一管理、可分级、可定位到本模块
 logger = logging.getLogger(__name__)
@@ -116,12 +124,23 @@ class Skybot:
     #   调用方（chat 的工具循环）需要知道"这次是成功还是失败"，
     #   成功记 tool_result、失败记 error，trace 才能区分；
     #   同时失败也照样有文本回喂给 LLM，模型可以自己改参数重试。
-    def _execute_tool(self, name: str, arguments: dict) -> ToolOutcome:
+    def _execute_tool(
+        self,
+        name: str,
+        arguments: dict,
+        workspace_root: str | None = None,
+    ) -> ToolOutcome:
         # 优先交给上层扩展工具（例如 P2 群聊编排挂载的 local_handoff）
         if callable(self._extra_tool_executor):
             custom = self._extra_tool_executor(name, arguments)
             if custom is not None:
                 return custom
+
+        # 树苗阶段 #1：项目工作区工具（受路径沙箱与敏感文件红线保护）
+        if is_workspace_tool(name):
+            if not workspace_root:
+                return ToolOutcome(False, f"当前会话未绑定项目工作目录，无法执行 {name}。")
+            return execute_workspace_tool(workspace_root, name, arguments)
 
         # 内部工具命名空间
         if name.startswith("local_"):
@@ -204,6 +223,11 @@ class Skybot:
         profile=None,
         system_prompt: str | None = None,
         bot_id: str | None = None,
+        workspace_root: str | None = None,
+        permission_mode: str | None = None,
+        approval_manager: ApprovalManager | None = None,
+        session_id: str | None = None,
+        project_id: str | None = None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -229,7 +253,9 @@ class Skybot:
           3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
         """
         messages = self._build_messages(question, user_context, system_prompt)
-        tools = self._load_tools()
+        tools = list(self._load_tools())
+        if workspace_root:
+            tools += list(WORKSPACE_TOOL_DEFINITIONS)
         # 流式与非流式共用同一个 Provider 入口；profile=None 仍用默认档
         resolved = profile if profile is not None else resolve_model(None)
         provider = get_provider(resolved)
@@ -277,7 +303,17 @@ class Skybot:
                 for call in pending_calls:
                     call_count += 1
                     yield from self._run_stream_tool_call(
-                        call, messages, trace, state, meta, emit_status
+                        call,
+                        messages,
+                        trace,
+                        state,
+                        meta,
+                        emit_status,
+                        workspace_root=workspace_root,
+                        permission_mode=permission_mode,
+                        approval_manager=approval_manager,
+                        session_id=session_id,
+                        project_id=project_id,
                     )
 
             if not answer:
@@ -368,6 +404,12 @@ class Skybot:
         state: dict,
         meta: dict | None = None,
         emit_status: bool = False,
+        *,
+        workspace_root: str | None = None,
+        permission_mode: str | None = None,
+        approval_manager: ApprovalManager | None = None,
+        session_id: str | None = None,
+        project_id: str | None = None,
     ):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
@@ -404,6 +446,66 @@ class Skybot:
         trace.append(item)
         yield {"type": "trace", "item": item, **meta}
 
+        # 树苗阶段 #1：权限拦截与 Human-in-the-Loop 高危审批门
+        if should_require_approval(tool_name, permission_mode):
+            if approval_manager is None:
+                deny_msg = f"安全拦截：工具 {tool_name} 需要用户审批，但当前未启用审批通道，已拒绝执行。"
+                err_item = {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}
+                trace.append(err_item)
+                yield {"type": "trace", "item": err_item, **meta}
+                messages.append({"role": "tool", "tool_call_id": slot.id, "content": deny_msg})
+                return
+
+            pending = approval_manager.create(
+                tool=tool_name,
+                args=tool_args,
+                risk=get_tool_risk(tool_name),
+                summary=summarize_tool_action(tool_name, tool_args),
+                bot_id=meta.get("bot_id"),
+                session_id=session_id,
+                project_id=project_id,
+            )
+            yield {
+                "type": "approval_required",
+                "approval_id": pending.id,
+                "tool": tool_name,
+                "args": tool_args,
+                "risk": pending.risk,
+                "summary": pending.summary,
+                **meta,
+            }
+            if emit_status:
+                yield {
+                    "type": "status",
+                    "phase": "tool_running",
+                    "detail": f"等待审批 · {tool_name}",
+                    **meta,
+                }
+            try:
+                decision = approval_manager.wait(pending.id)
+            except GeneratorExit:
+                approval_manager.cancel(pending.id)
+                raise
+
+            yield {
+                "type": "approval_resolved",
+                "approval_id": pending.id,
+                "decision": decision,
+                "tool": tool_name,
+                **meta,
+            }
+            if decision != "approved":
+                deny_msg = (
+                    f"用户拒绝了高危操作 {tool_name}（{pending.summary}）。请尊重用户决定，不要强行重试该操作。"
+                    if decision == "rejected"
+                    else f"高危操作 {tool_name} 等待审批超时，已自动取消。"
+                )
+                err_item = {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}
+                trace.append(err_item)
+                yield {"type": "trace", "item": err_item, **meta}
+                messages.append({"role": "tool", "tool_call_id": slot.id, "content": deny_msg})
+                return
+
         if emit_status:
             yield {
                 "type": "status",
@@ -414,7 +516,7 @@ class Skybot:
 
         # 只统计"真正执行工具"的耗时：参数解析、校验失败等都在 _execute_tool 内部或之前
         started = time.perf_counter()
-        outcome = self._execute_tool(tool_name, tool_args)
+        outcome = self._execute_tool(tool_name, tool_args, workspace_root=workspace_root)
         duration_ms = int(round((time.perf_counter() - started) * 1000))
         if outcome.ok:
             item = {
@@ -444,6 +546,8 @@ class Skybot:
         profile=None,
         system_prompt: str | None = None,
         bot_id: str | None = None,
+        workspace_root: str | None = None,
+        permission_mode: str | None = None,
     ) -> tuple[str, list[dict]]:
         # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
         #    P0：system_prompt 是本轮人设兜底；bot_id 目前只作为协议槽位（P1 起定位 SOUL.md）
@@ -451,7 +555,9 @@ class Skybot:
 
         # 4. 工具循环：最多循环 N 轮，防止 LLM 无限调工具卡死
         #    首次调用时懒加载工具定义（P0-3，不再在 __init__ 同步拉 MCP）
-        tools = self._load_tools()
+        tools = list(self._load_tools())
+        if workspace_root:
+            tools += list(WORKSPACE_TOOL_DEFINITIONS)
         # 非流式调用统一走 Provider：Agent 只消费标准 LLMResponse，
         # 不再接触 OpenAI SDK 的对象。profile=None 时仍按老行为用默认档。
         resolved = profile if profile is not None else resolve_model(None)
@@ -528,8 +634,19 @@ class Skybot:
                 # 返回的是 ToolOutcome(ok, content)：校验失败、工具抛异常都在里面，
                 # 不会抛到这里，所以 /chat 不会因为一次坏的工具调用而 500。
                 # P0：顺手统计执行耗时，让前端能显示"这个工具跑了多久"。
+                # 非流式接口无法弹出审批卡片：需要审批的高危工具直接安全拦截
+                if should_require_approval(tool_name, permission_mode):
+                    deny_msg = f"安全拦截：工具 {tool_name} 需要实时用户审批，非流式 /chat 已拒绝执行。"
+                    trace.append(
+                        {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}
+                    )
+                    messages.append(
+                        {"role": "tool", "tool_call_id": tool_call.id, "content": deny_msg}
+                    )
+                    continue
+
                 started = time.perf_counter()
-                outcome = self._execute_tool(tool_name, tool_args)
+                outcome = self._execute_tool(tool_name, tool_args, workspace_root=workspace_root)
                 duration_ms = int(round((time.perf_counter() - started) * 1000))
 
                 # 4f. 记录轨迹：成功记 tool_result，失败记 error（客户端一眼能分辨）

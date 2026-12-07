@@ -91,6 +91,7 @@
     --color-zinc-500: oklch(55.2% .016 285.938);
     --color-zinc-600: oklch(44.2% .017 285.786);
     --color-zinc-700: oklch(37% .013 285.805);
+    --color-zinc-800: oklch(27.4% .006 286.033);
     --color-zinc-950: oklch(14.1% .005 285.823);
     --color-black: #000;
     --color-white: #fff;
@@ -850,10 +851,6 @@
     max-height: 160px;
   }
 
-  .max-h-\[188px\] {
-    max-height: 188px;
-  }
-
   .max-h-\[268px\] {
     max-height: 268px;
   }
@@ -1068,6 +1065,10 @@
 
   .max-w-\[480px\] {
     max-width: 480px;
+  }
+
+  .max-w-\[540px\] {
+    max-width: 540px;
   }
 
   .max-w-\[560px\] {
@@ -1561,6 +1562,14 @@
     border-color: #303035;
   }
 
+  .border-\[\#EF4444\]\/40 {
+    border-color: oklab(63.6834% .187864 .0889285 / .4);
+  }
+
+  .border-\[\#F59E0B\]\/50 {
+    border-color: oklab(76.8591% .0560997 .154808 / .5);
+  }
+
   .border-\[\#fb923c\] {
     border-color: #fb923c;
   }
@@ -1735,6 +1744,10 @@
     background-color: #f59e0b;
   }
 
+  .bg-\[\#F59E0B\]\/15 {
+    background-color: oklab(76.8591% .0560997 .154808 / .15);
+  }
+
   .bg-\[\#a78bfa\] {
     background-color: #a78bfa;
   }
@@ -1849,6 +1862,10 @@
 
   .bg-zinc-700 {
     background-color: var(--color-zinc-700);
+  }
+
+  .bg-zinc-800 {
+    background-color: var(--color-zinc-800);
   }
 
   .bg-gradient-to-b {
@@ -2292,6 +2309,10 @@
     letter-spacing: var(--tracking-widest);
   }
 
+  .break-all {
+    word-break: break-all;
+  }
+
   .whitespace-nowrap {
     white-space: nowrap;
   }
@@ -2723,6 +2744,10 @@
       border-color: oklab(69.5873% -.142158 .0448781 / .6);
     }
 
+    .hover\:border-\[\#EF4444\]\/60:hover {
+      border-color: oklab(63.6834% .187864 .0889285 / .6);
+    }
+
     .hover\:border-zinc-500:hover {
       border-color: var(--color-zinc-500);
     }
@@ -2757,6 +2782,10 @@
 
     .hover\:bg-\[\#7c9ef8\]\/50:hover {
       background-color: oklab(71.2473% -.00665587 -.137163 / .5);
+    }
+
+    .hover\:bg-\[\#34D399\]:hover {
+      background-color: #34d399;
     }
 
     .hover\:bg-\[\#14141a\]:hover {
@@ -2853,6 +2882,10 @@
 
     .hover\:text-\[\#10B981\]:hover {
       color: #10b981;
+    }
+
+    .hover\:text-\[\#EF4444\]:hover {
+      color: #ef4444;
     }
 
     .hover\:text-\[\#c8c8d8\]:hover {

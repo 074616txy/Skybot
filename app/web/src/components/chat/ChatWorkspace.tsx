@@ -73,6 +73,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const sendMessage = useChatStreamStore(s => s.sendMessage)
   const stopStream = useChatStreamStore(s => s.stopStream)
   const retryLastError = useChatStreamStore(s => s.retryLastError)
+  const permissionMode = useChatStreamStore(s => s.permissionMode)
+  const setPermissionMode = useChatStreamStore(s => s.setPermissionMode)
+  const resolveApproval = useChatStreamStore(s => s.resolveApproval)
   const sendGroupMessage = useChatStreamStore(s => s.sendGroupMessage)
   const stopGroupStream = useChatStreamStore(s => s.stopGroupStream)
 
@@ -189,6 +192,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         groupName={activeGroup?.name}
         groupMembers={groupMembers}
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
+        onResolveApproval={(approvalId, decision) => { void resolveApproval(approvalId, decision) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
       />
       <ChatComposer
@@ -206,6 +210,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         modelsLoading={modelsLoading}
         modelsError={modelsError}
         onRetryModels={() => { void loadModels(selectedBotId) }}
+        permissionMode={permissionMode}
+        onPermissionModeChange={setPermissionMode}
         mentionBots={isGroup ? groupMembers : undefined}
         placeholder={
           isGroup

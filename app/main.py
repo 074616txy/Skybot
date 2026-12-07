@@ -6,6 +6,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from pydantic import BaseModel
+
 from app.bots import (
     BotAlreadyExistsError,
     BotNotFoundError,
@@ -15,6 +17,7 @@ from app.bots import (
     VersionConflictError,
 )
 from app.core import models
+from app.core.approvals import ApprovalDecision, approval_manager
 from app.core.llm.errors import LLMError
 from app.core.session_manager import SessionManager
 from app.groups import (
@@ -170,6 +173,34 @@ def _merge_project_context(project_id: str | None, user_context: dict | None) ->
     return merged
 
 
+def _resolve_workspace_root(request: ChatRequest) -> str | None:
+    """解析本轮可用的项目工作目录：显式 write_scope > 所属项目 workspace_path > None。"""
+    if request.write_scope and request.write_scope.strip():
+        return request.write_scope.strip()
+    if request.project_id:
+        try:
+            proj = project_store.get_project(request.project_id)
+        except Exception:
+            proj = None
+        if proj and proj.get("workspace_path"):
+            return str(proj["workspace_path"]).strip()
+    return None
+
+
+def _resolve_permission_mode(request: ChatRequest) -> str:
+    """解析本轮权限档位：请求显式档位 > Bot 目录默认档位 > accept_edits（智能护航）。"""
+    if request.permission_mode and request.permission_mode != "same_as_chat":
+        return request.permission_mode
+    if request.bot_id:
+        try:
+            bot = bot_store.get_bot(request.bot_id)
+        except Exception:
+            bot = None
+        if bot and bot.get("permission_mode") and bot["permission_mode"] != "same_as_chat":
+            return str(bot["permission_mode"])
+    return "accept_edits"
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     # 按客户端传来的 session_id 取对应会话（不存在则自动创建），并记录所属 bot_id 与 project_id
@@ -182,6 +213,8 @@ def chat(request: ChatRequest):
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     effective_prompt = _resolve_system_prompt(request)
     effective_context = _merge_project_context(request.project_id, request.user_context)
+    workspace_root = _resolve_workspace_root(request)
+    permission_mode = _resolve_permission_mode(request)
     # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
     # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
     try:
@@ -191,6 +224,8 @@ def chat(request: ChatRequest):
             profile=profile,
             system_prompt=effective_prompt,
             bot_id=request.bot_id,
+            workspace_root=workspace_root,
+            permission_mode=permission_mode,
         )
     except LLMError as e:
         # 统一错误体系 -> HTTP 状态码；只回 user_message，不泄漏上游堆栈和密钥
@@ -496,6 +531,27 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
     )
 
 
+# ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: ApprovalDecision
+    reason: str = ""
+
+
+@app.get("/approvals")
+def list_pending_approvals():
+    return {"approvals": approval_manager.list_pending()}
+
+
+@app.post("/approvals/{approval_id}")
+def resolve_approval(approval_id: str, request: ApprovalDecisionRequest):
+    item = approval_manager.resolve(approval_id, request.decision, reason=request.reason)
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"审批单 {approval_id!r} 不存在或已过期")
+    return item.to_public_dict()
+
+
 # ---------- 流式对话（SSE） ----------
 # 为什么用 SSE 而不是 WebSocket？
 #   这里只有"服务端单向往客户端推"，SSE 就是一条普通 HTTP 长响应，
@@ -544,6 +600,8 @@ def chat_stream(request: ChatRequest):
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     effective_prompt = _resolve_system_prompt(request)
     effective_context = _merge_project_context(request.project_id, request.user_context)
+    workspace_root = _resolve_workspace_root(request)
+    permission_mode = _resolve_permission_mode(request)
 
     async def events():
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
@@ -556,6 +614,11 @@ def chat_stream(request: ChatRequest):
             # P1：优先使用显式 system_prompt，否则自动注入 data/bots/{bot_id}/SOUL.md + MEMORY.md
             system_prompt=effective_prompt,
             bot_id=request.bot_id,
+            workspace_root=workspace_root,
+            permission_mode=permission_mode,
+            approval_manager=approval_manager,
+            session_id=request.session_id,
+            project_id=request.project_id,
         )
         try:
             while True:

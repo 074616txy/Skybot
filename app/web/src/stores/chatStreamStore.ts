@@ -5,6 +5,7 @@ import type {
   LiveMessage,
   LiveTraceStep,
   ModelItem,
+  PermissionMode,
   ProjectCreatePayload,
   ProjectRecord,
   SessionSummary,
@@ -23,6 +24,7 @@ import {
   fetchProjects,
   fetchSessionMessages,
   fetchSessions,
+  resolveApprovalApi,
   streamChat,
   streamGroupChat,
   updateGroupApi,
@@ -182,6 +184,11 @@ interface ChatStreamState {
   phase: Record<string, StreamPhase>
   toolDetail: Record<string, string>
   controllers: Record<string, AbortController | null>
+
+  // 树苗阶段 #1：权限档位与高危审批动作
+  permissionMode: PermissionMode
+  setPermissionMode: (mode: PermissionMode) => void
+  resolveApproval: (approvalId: string, decision: 'approved' | 'rejected') => Promise<void>
 
   sendMessage: (question: string) => Promise<void>
   stopStream: (botId?: string) => void
@@ -654,12 +661,36 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   toolDetail: {},
   controllers: {},
 
+  permissionMode: 'accept_edits',
+  setPermissionMode: (mode) => set({ permissionMode: mode }),
+
+  resolveApproval: async (approvalId, decision) => {
+    // 乐观更新卡片状态，防止重复点击
+    set(s => {
+      const next: Record<string, LiveMessage[]> = {}
+      for (const [sid, list] of Object.entries(s.messages)) {
+        next[sid] = list.map(m =>
+          m.kind === 'approval' && m.approvalId === approvalId
+            ? { ...m, approvalStatus: decision }
+            : m,
+        )
+      }
+      return { messages: next }
+    })
+    try {
+      await resolveApprovalApi(approvalId, decision)
+    } catch {
+      // 网络失败时由后端超时或用户重试兜底
+    }
+  },
+
   sendMessage: async (question) => {
     const {
       selectedBotId: botId,
       activeSessionId: sessionId,
       activeProjectId,
       selectedModel,
+      permissionMode,
       chatMode,
       controllers,
     } = get()
@@ -700,6 +731,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         session_id: sessionId,
         bot_id: botId,
         project_id: activeProjectId ?? undefined,
+        permission_mode: permissionMode,
         mode: 'single',
         model_id: selectedModel,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
@@ -716,6 +748,42 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         })),
         onTrace: e => updateRun(s => ({
           messages: updateMessage(s, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] })),
+        })),
+        onApprovalRequired: e => updateRun(s => {
+          const card: LiveMessage = {
+            id: `apr-${e.approval_id}`,
+            kind: 'approval',
+            botId,
+            text: '',
+            time: nowTime(),
+            approvalId: e.approval_id,
+            approvalTool: e.tool,
+            approvalArgs: e.args,
+            approvalRisk: e.risk,
+            approvalSummary: e.summary,
+            approvalStatus: 'pending',
+          }
+          // 插在当前流式气泡之前，方便用户在回答继续前直观审批
+          const list = s.messages[sessionId] ?? []
+          const idx = list.findIndex(m => m.id === botMsg.id)
+          const updated = idx >= 0
+            ? [...list.slice(0, idx), card, ...list.slice(idx)]
+            : [...list, card]
+          return {
+            phase: { ...s.phase, [botId]: 'tool_running' },
+            toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
+            messages: { ...s.messages, [sessionId]: updated },
+          }
+        }),
+        onApprovalResolved: e => updateRun(s => ({
+          messages: {
+            ...s.messages,
+            [sessionId]: (s.messages[sessionId] ?? []).map(m =>
+              m.kind === 'approval' && m.approvalId === e.approval_id
+                ? { ...m, approvalStatus: e.decision }
+                : m,
+            ),
+          },
         })),
         onDone: e => {
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })

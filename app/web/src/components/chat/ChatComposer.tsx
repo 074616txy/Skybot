@@ -3,15 +3,15 @@ import {
   Plus, Paperclip, FileCode, BookOpen, Wrench,
   Anchor, Compass, Sailboat, ChevronDown, Square,
 } from 'lucide-react'
-import type { ModelItem } from '../../types/api'
+import type { ModelItem, PermissionMode } from '../../types/api'
 import type { TeamBot } from './chatData'
 import { DotAvatar } from './StatusIsland'
 
-// ── 权限航海图标 ─────────────────────────────────────────────────────────
+// ── 权限航海图标（与后端 permission_mode 一一对应） ──────────────────────
 const PERM_TIERS = [
-  { id: 'manual', Icon: Anchor,   color: 'text-zinc-300',    label: '手动审批', desc: '每次询问' },
-  { id: 'smart',  Icon: Compass,  color: 'text-[#10B981]',   label: '智能护航', desc: '高危询问' },
-  { id: 'auto',   Icon: Sailboat, color: 'text-[#F59E0B]',   label: '全权放行', desc: '自动执行' },
+  { id: 'ask' as PermissionMode,          Icon: Anchor,   color: 'text-zinc-300',  label: '手动审批', desc: '每次询问' },
+  { id: 'accept_edits' as PermissionMode, Icon: Compass,  color: 'text-[#10B981]', label: '智能护航', desc: '高危询问' },
+  { id: 'full_access' as PermissionMode,  Icon: Sailboat, color: 'text-[#F59E0B]', label: '全权放行', desc: '自动执行' },
 ] as const
 
 const THINK_LEVELS = ['Off', 'Low', 'Med', 'High'] as const
@@ -213,8 +213,13 @@ function ModelSelector({
 }
 
 // ── 权限按钮 ─────────────────────────────────────────────────────────────
-function PermButton() {
-  const [tier, setTier] = useState<'manual' | 'smart' | 'auto'>('smart')
+function PermButton({
+  value,
+  onChange,
+}: {
+  value: PermissionMode
+  onChange: (mode: PermissionMode) => void
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -222,11 +227,12 @@ function PermButton() {
     if (open) document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
-  const cur = PERM_TIERS.find(t => t.id === tier) ?? PERM_TIERS[1]
+  const cur = PERM_TIERS.find(t => t.id === value) ?? PERM_TIERS[1]
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(o => !o)}
         title={`${cur.label} · ${cur.desc}`}
+        aria-label={`${cur.label} · ${cur.desc}`}
         className={`w-8 h-8 rounded-lg hover:bg-[#222222] flex items-center justify-center transition-colors ${cur.color}`}>
         <cur.Icon size={15} strokeWidth={1.75} />
       </button>
@@ -234,8 +240,8 @@ function PermButton() {
         <div className="absolute bottom-10 left-0 w-44 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
           {PERM_TIERS.map(t => (
             <button key={t.id} type="button"
-              onClick={() => { setTier(t.id); setOpen(false) }}
-              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${t.id === tier ? 'bg-[#1f1f1f]' : 'hover:bg-[#1f1f1f]'}`}>
+              onClick={() => { onChange(t.id); setOpen(false) }}
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${t.id === cur.id ? 'bg-[#1f1f1f]' : 'hover:bg-[#1f1f1f]'}`}>
               <t.Icon size={14} strokeWidth={1.75} className={t.color} />
               <span className={t.color}>{t.label}</span>
               <span className="text-zinc-600 text-[11px]">{t.desc}</span>
@@ -376,6 +382,7 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 export function ChatComposer({
   running, disabled, ctxUsed, onCompress, onClear,
   liveModels, botProvider, providerUnconfigured, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
+  permissionMode, onPermissionModeChange,
   mentionBots, placeholder,
   onSend, onStop,
 }: {
@@ -392,6 +399,8 @@ export function ChatComposer({
   modelsLoading?: boolean
   modelsError?: boolean
   onRetryModels?: () => void
+  permissionMode: PermissionMode
+  onPermissionModeChange: (mode: PermissionMode) => void
   mentionBots?: TeamBot[]
   placeholder?: string
   onSend: (text: string) => void
@@ -470,7 +479,7 @@ export function ChatComposer({
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
             <PlusMenu />
-            <PermButton />
+            <PermButton value={permissionMode} onChange={onPermissionModeChange} />
           </div>
           <div className="flex items-center gap-1.5">
             <ModelSelector

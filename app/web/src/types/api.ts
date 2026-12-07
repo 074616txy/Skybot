@@ -173,6 +173,26 @@ export interface SSEErrorEvent {
   turn_id?: string
 }
 
+export interface SSEApprovalRequiredEvent {
+  type: 'approval_required'
+  approval_id: string
+  tool: string
+  args: Record<string, unknown>
+  risk: 'read' | 'write' | 'exec'
+  summary: string
+  run_id?: string
+  bot_id?: string | null
+}
+
+export interface SSEApprovalResolvedEvent {
+  type: 'approval_resolved'
+  approval_id: string
+  decision: 'approved' | 'rejected' | 'timeout'
+  tool: string
+  run_id?: string
+  bot_id?: string | null
+}
+
 // ── P2: Group Chat & Orchestration Types ──────────────────────────────────
 
 export interface ProjectRecord {
@@ -278,7 +298,7 @@ export interface LiveTraceStep {
 
 export interface LiveMessage {
   id: string
-  kind: 'user' | 'bot' | 'handoff'
+  kind: 'user' | 'bot' | 'handoff' | 'approval'
   botId?: string
   text: string
   traceSteps?: LiveTraceStep[]
@@ -289,4 +309,11 @@ export interface LiveMessage {
   toBot?: string
   task?: string
   reason?: string
+  // 树苗阶段 #1：高危审批卡片字段
+  approvalId?: string
+  approvalTool?: string
+  approvalArgs?: Record<string, unknown>
+  approvalRisk?: 'read' | 'write' | 'exec'
+  approvalSummary?: string
+  approvalStatus?: 'pending' | 'approved' | 'rejected' | 'timeout'
 }

@@ -155,6 +155,97 @@ function LiveHandoffStrip({ msg, bots }: { msg: LiveMessage; bots: TeamBot[] }) 
   )
 }
 
+// ── Live Approval Card (树苗阶段 #1：高危操作审批卡片) ─────────────────────
+function LiveApprovalCard({
+  msg,
+  onResolve,
+}: {
+  msg: LiveMessage
+  onResolve?: (approvalId: string, decision: 'approved' | 'rejected') => void
+}) {
+  const status = msg.approvalStatus ?? 'pending'
+  const riskLabel =
+    msg.approvalRisk === 'exec' ? '命令执行'
+    : msg.approvalRisk === 'write' ? '文件写入'
+    : '工作区读取'
+  const argsText = (() => {
+    try {
+      const s = JSON.stringify(msg.approvalArgs ?? {}, null, 2)
+      return s.length > 260 ? s.slice(0, 260) + '\n…' : s
+    } catch {
+      return '{}'
+    }
+  })()
+
+  const borderClass =
+    status === 'pending' ? 'border-[#F59E0B]/50'
+    : status === 'approved' ? 'border-[#10B981]/40'
+    : 'border-[#EF4444]/40'
+
+  return (
+    <div
+      data-approval-card={msg.approvalId}
+      className={`max-w-[540px] rounded-xl bg-[#161616] border ${borderClass} p-3.5 flex flex-col gap-2.5 shadow-lg`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 ${
+              msg.approvalRisk === 'read'
+                ? 'bg-zinc-800 text-zinc-300'
+                : 'bg-[#F59E0B]/15 text-[#F59E0B]'
+            }`}
+          >
+            {riskLabel}
+          </span>
+          <span className="text-[12px] font-mono text-zinc-200 truncate">{msg.approvalTool}</span>
+        </div>
+        <span className="text-[11px] text-zinc-500 shrink-0">{msg.time}</span>
+      </div>
+
+      <div className="text-[12.5px] text-zinc-200 leading-relaxed">
+        {msg.approvalSummary || `请求执行工具 ${msg.approvalTool}`}
+      </div>
+
+      <pre className="text-[11px] font-mono text-zinc-400 bg-[#0A0A0A] border border-[#262626] rounded-lg px-2.5 py-2 overflow-x-auto whitespace-pre-wrap break-all">
+        {argsText}
+      </pre>
+
+      <div className="flex items-center justify-between pt-0.5">
+        {status === 'pending' ? (
+          <>
+            <span className="text-[11px] text-[#F59E0B]">等待你的审批确认后继续…</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'rejected')}
+                className="h-7 px-3 rounded-lg text-[11.5px] bg-[#0A0A0A] border border-[#262626] text-zinc-300 hover:border-[#EF4444]/60 hover:text-[#EF4444] transition-colors cursor-pointer"
+              >
+                拒绝
+              </button>
+              <button
+                type="button"
+                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'approved')}
+                className="h-7 px-3.5 rounded-lg text-[11.5px] bg-[#10B981] text-[#0A0A0A] font-medium hover:bg-[#34D399] transition-colors cursor-pointer"
+              >
+                允许执行
+              </button>
+            </div>
+          </>
+        ) : (
+          <span
+            className={`text-[11.5px] font-medium ${
+              status === 'approved' ? 'text-[#10B981]' : 'text-[#EF4444]'
+            }`}
+          >
+            {status === 'approved' ? '✓ 已允许执行' : status === 'timeout' ? '⏱ 审批超时已取消' : '✕ 已拒绝执行'}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ── 消息流 ───────────────────────────────────────────────────────────────
 export function MessageStream({
   showTrace,
@@ -166,6 +257,7 @@ export function MessageStream({
   groupName,
   groupMembers,
   onManageGroupMembers,
+  onResolveApproval,
   onRetry,
 }: {
   showTrace: boolean
@@ -178,6 +270,7 @@ export function MessageStream({
   groupName?: string
   groupMembers?: TeamBot[]
   onManageGroupMembers?: () => void
+  onResolveApproval?: (approvalId: string, decision: 'approved' | 'rejected') => void
   onRetry?: () => void
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -196,6 +289,9 @@ export function MessageStream({
         {liveMessages.length > 0 ? (
           liveMessages.map(msg => {
             if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
+            if (msg.kind === 'approval') {
+              return <LiveApprovalCard key={msg.id} msg={msg} onResolve={onResolveApproval} />
+            }
             if (msg.kind === 'handoff') {
               if (!showHandoff) return null
               return <LiveHandoffStrip key={msg.id} msg={msg} bots={allBots} />

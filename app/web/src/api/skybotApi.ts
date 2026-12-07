@@ -11,6 +11,8 @@ import type {
   ModelsResponse,
   ProjectCreatePayload,
   ProjectRecord,
+  SSEApprovalRequiredEvent,
+  SSEApprovalResolvedEvent,
   SSEDoneEvent,
   SSEErrorEvent,
   SSEDeltaEvent,
@@ -332,12 +334,29 @@ export async function streamGroupChat(
   }
 }
 
+// ── 树苗阶段 #1：高危操作审批接口 ───────────────────────────────────────
+
+export async function resolveApprovalApi(
+  approvalId: string,
+  decision: 'approved' | 'rejected',
+  reason = '',
+): Promise<{ approval_id: string; status: string }> {
+  const res = await fetch(`/approvals/${encodeURIComponent(approvalId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ decision, reason }),
+  })
+  return parseJsonOrThrow<{ approval_id: string; status: string }>(res)
+}
+
 // ── SSE Streaming Chat ───────────────────────────────────────────────────
 
 export interface StreamHandlers {
   onStatus?: (e: SSEStatusEvent) => void
   onDelta:   (e: SSEDeltaEvent)  => void
   onTrace?:  (e: SSETraceEvent)  => void
+  onApprovalRequired?: (e: SSEApprovalRequiredEvent) => void
+  onApprovalResolved?: (e: SSEApprovalResolvedEvent) => void
   onDone:    (e: SSEDoneEvent)   => void
   onError:   (e: SSEErrorEvent)  => void
 }
@@ -424,6 +443,8 @@ export async function streamChat(
       if (type === 'status')  handlers.onStatus?.(payload as unknown as SSEStatusEvent)
       else if (type === 'delta')  handlers.onDelta(payload as unknown as SSEDeltaEvent)
       else if (type === 'trace')  handlers.onTrace?.(payload as unknown as SSETraceEvent)
+      else if (type === 'approval_required') handlers.onApprovalRequired?.(payload as unknown as SSEApprovalRequiredEvent)
+      else if (type === 'approval_resolved') handlers.onApprovalResolved?.(payload as unknown as SSEApprovalResolvedEvent)
       else if (type === 'done' || type === 'error') {
         terminal = true
         if (type === 'done') handlers.onDone(payload as unknown as SSEDoneEvent)

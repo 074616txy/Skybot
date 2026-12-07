@@ -14761,6 +14761,14 @@ async function streamGroupChat(groupId, req, handlers, signal) {
     reader.releaseLock();
   }
 }
+async function resolveApprovalApi(approvalId, decision, reason = "") {
+  const res = await fetch(`/approvals/${encodeURIComponent(approvalId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision, reason })
+  });
+  return parseJsonOrThrow(res);
+}
 async function streamChat(req, handlers, signal) {
   var _a;
   let res;
@@ -14796,7 +14804,7 @@ async function streamChat(req, handlers, signal) {
   let buf = "";
   let terminal = false;
   function processChunk(chunk) {
-    var _a2, _b;
+    var _a2, _b, _c, _d;
     const frames = (buf + chunk).split(/\r?\n\r?\n/);
     buf = frames.pop() ?? "";
     for (const frame of frames) {
@@ -14819,6 +14827,8 @@ async function streamChat(req, handlers, signal) {
       if (type === "status") (_a2 = handlers.onStatus) == null ? void 0 : _a2.call(handlers, payload);
       else if (type === "delta") handlers.onDelta(payload);
       else if (type === "trace") (_b = handlers.onTrace) == null ? void 0 : _b.call(handlers, payload);
+      else if (type === "approval_required") (_c = handlers.onApprovalRequired) == null ? void 0 : _c.call(handlers, payload);
+      else if (type === "approval_resolved") (_d = handlers.onApprovalResolved) == null ? void 0 : _d.call(handlers, payload);
       else if (type === "done" || type === "error") {
         terminal = true;
         if (type === "done") handlers.onDone(payload);
@@ -15334,12 +15344,30 @@ const useChatStreamStore = create((set, get) => ({
   phase: {},
   toolDetail: {},
   controllers: {},
+  permissionMode: "accept_edits",
+  setPermissionMode: (mode) => set({ permissionMode: mode }),
+  resolveApproval: async (approvalId, decision) => {
+    set((s) => {
+      const next = {};
+      for (const [sid, list] of Object.entries(s.messages)) {
+        next[sid] = list.map(
+          (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+        );
+      }
+      return { messages: next };
+    });
+    try {
+      await resolveApprovalApi(approvalId, decision);
+    } catch {
+    }
+  },
   sendMessage: async (question) => {
     const {
       selectedBotId: botId,
       activeSessionId: sessionId,
       activeProjectId,
       selectedModel,
+      permissionMode,
       chatMode,
       controllers
     } = get();
@@ -15375,6 +15403,7 @@ const useChatStreamStore = create((set, get) => ({
         session_id: sessionId,
         bot_id: botId,
         project_id: activeProjectId ?? void 0,
+        permission_mode: permissionMode,
         mode: "single",
         model_id: selectedModel,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
@@ -15391,6 +15420,37 @@ const useChatStreamStore = create((set, get) => ({
         })),
         onTrace: (e) => updateRun((s) => ({
           messages: updateMessage(s, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }))
+        })),
+        onApprovalRequired: (e) => updateRun((s) => {
+          const card = {
+            id: `apr-${e.approval_id}`,
+            kind: "approval",
+            botId,
+            text: "",
+            time: nowTime(),
+            approvalId: e.approval_id,
+            approvalTool: e.tool,
+            approvalArgs: e.args,
+            approvalRisk: e.risk,
+            approvalSummary: e.summary,
+            approvalStatus: "pending"
+          };
+          const list = s.messages[sessionId] ?? [];
+          const idx = list.findIndex((m) => m.id === botMsg.id);
+          const updated = idx >= 0 ? [...list.slice(0, idx), card, ...list.slice(idx)] : [...list, card];
+          return {
+            phase: { ...s.phase, [botId]: "tool_running" },
+            toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
+            messages: { ...s.messages, [sessionId]: updated }
+          };
+        }),
+        onApprovalResolved: (e) => updateRun((s) => ({
+          messages: {
+            ...s.messages,
+            [sessionId]: (s.messages[sessionId] ?? []).map(
+              (m) => m.kind === "approval" && m.approvalId === e.approval_id ? { ...m, approvalStatus: e.decision } : m
+            )
+          }
         })),
         onDone: (e) => {
           var _a;
@@ -18259,6 +18319,75 @@ function LiveHandoffStrip({ msg, bots }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" })
   ] });
 }
+function LiveApprovalCard({
+  msg,
+  onResolve
+}) {
+  const status = msg.approvalStatus ?? "pending";
+  const riskLabel = msg.approvalRisk === "exec" ? "命令执行" : msg.approvalRisk === "write" ? "文件写入" : "工作区读取";
+  const argsText = (() => {
+    try {
+      const s = JSON.stringify(msg.approvalArgs ?? {}, null, 2);
+      return s.length > 260 ? s.slice(0, 260) + "\n…" : s;
+    } catch {
+      return "{}";
+    }
+  })();
+  const borderClass = status === "pending" ? "border-[#F59E0B]/50" : status === "approved" ? "border-[#10B981]/40" : "border-[#EF4444]/40";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-approval-card": msg.approvalId,
+      className: `max-w-[540px] rounded-xl bg-[#161616] border ${borderClass} p-3.5 flex flex-col gap-2.5 shadow-lg`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "span",
+              {
+                className: `px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 ${msg.approvalRisk === "read" ? "bg-zinc-800 text-zinc-300" : "bg-[#F59E0B]/15 text-[#F59E0B]"}`,
+                children: riskLabel
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono text-zinc-200 truncate", children: msg.approvalTool })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 shrink-0", children: msg.time })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] text-zinc-200 leading-relaxed", children: msg.approvalSummary || `请求执行工具 ${msg.approvalTool}` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "text-[11px] font-mono text-zinc-400 bg-[#0A0A0A] border border-[#262626] rounded-lg px-2.5 py-2 overflow-x-auto whitespace-pre-wrap break-all", children: argsText }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-between pt-0.5", children: status === "pending" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-[#F59E0B]", children: "等待你的审批确认后继续…" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "rejected")),
+                className: "h-7 px-3 rounded-lg text-[11.5px] bg-[#0A0A0A] border border-[#262626] text-zinc-300 hover:border-[#EF4444]/60 hover:text-[#EF4444] transition-colors cursor-pointer",
+                children: "拒绝"
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "approved")),
+                className: "h-7 px-3.5 rounded-lg text-[11.5px] bg-[#10B981] text-[#0A0A0A] font-medium hover:bg-[#34D399] transition-colors cursor-pointer",
+                children: "允许执行"
+              }
+            )
+          ] })
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "span",
+          {
+            className: `text-[11.5px] font-medium ${status === "approved" ? "text-[#10B981]" : "text-[#EF4444]"}`,
+            children: status === "approved" ? "✓ 已允许执行" : status === "timeout" ? "⏱ 审批超时已取消" : "✕ 已拒绝执行"
+          }
+        ) })
+      ]
+    }
+  );
+}
 function MessageStream({
   showTrace,
   showHandoff,
@@ -18269,6 +18398,7 @@ function MessageStream({
   groupName,
   groupMembers,
   onManageGroupMembers,
+  onResolveApproval,
   onRetry
 }) {
   const bottomRef = reactExports.useRef(null);
@@ -18283,6 +18413,9 @@ function MessageStream({
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5", children: [
     liveMessages.length > 0 ? liveMessages.map((msg) => {
       if (msg.kind === "user") return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveUserBubble, { msg }, msg.id);
+      if (msg.kind === "approval") {
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveApprovalCard, { msg, onResolve: onResolveApproval }, msg.id);
+      }
       if (msg.kind === "handoff") {
         if (!showHandoff) return null;
         return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveHandoffStrip, { msg, bots: allBots }, msg.id);
@@ -18338,9 +18471,9 @@ function MessageStream({
   ] }) });
 }
 const PERM_TIERS = [
-  { id: "manual", Icon: Anchor, color: "text-zinc-300", label: "手动审批", desc: "每次询问" },
-  { id: "smart", Icon: Compass, color: "text-[#10B981]", label: "智能护航", desc: "高危询问" },
-  { id: "auto", Icon: Sailboat, color: "text-[#F59E0B]", label: "全权放行", desc: "自动执行" }
+  { id: "ask", Icon: Anchor, color: "text-zinc-300", label: "手动审批", desc: "每次询问" },
+  { id: "accept_edits", Icon: Compass, color: "text-[#10B981]", label: "智能护航", desc: "高危询问" },
+  { id: "full_access", Icon: Sailboat, color: "text-[#F59E0B]", label: "全权放行", desc: "自动执行" }
 ];
 const THINK_LEVELS = ["Off", "Low", "Med", "High"];
 function ContextBattery({ used, onCompress, onClear }) {
@@ -18557,8 +18690,10 @@ function ModelSelector({
     ] })
   ] });
 }
-function PermButton() {
-  const [tier, setTier] = reactExports.useState("smart");
+function PermButton({
+  value,
+  onChange
+}) {
   const [open, setOpen] = reactExports.useState(false);
   const ref = reactExports.useRef(null);
   reactExports.useEffect(() => {
@@ -18568,7 +18703,7 @@ function PermButton() {
     if (open) document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
-  const cur = PERM_TIERS.find((t) => t.id === tier) ?? PERM_TIERS[1];
+  const cur = PERM_TIERS.find((t) => t.id === value) ?? PERM_TIERS[1];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref, className: "relative", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "button",
@@ -18576,6 +18711,7 @@ function PermButton() {
         type: "button",
         onClick: () => setOpen((o) => !o),
         title: `${cur.label} · ${cur.desc}`,
+        "aria-label": `${cur.label} · ${cur.desc}`,
         className: `w-8 h-8 rounded-lg hover:bg-[#222222] flex items-center justify-center transition-colors ${cur.color}`,
         children: /* @__PURE__ */ jsxRuntimeExports.jsx(cur.Icon, { size: 15, strokeWidth: 1.75 })
       }
@@ -18585,10 +18721,10 @@ function PermButton() {
       {
         type: "button",
         onClick: () => {
-          setTier(t.id);
+          onChange(t.id);
           setOpen(false);
         },
-        className: `flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${t.id === tier ? "bg-[#1f1f1f]" : "hover:bg-[#1f1f1f]"}`,
+        className: `flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${t.id === cur.id ? "bg-[#1f1f1f]" : "hover:bg-[#1f1f1f]"}`,
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(t.Icon, { size: 14, strokeWidth: 1.75, className: t.color }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: t.color, children: t.label }),
@@ -18735,6 +18871,8 @@ function ChatComposer({
   modelsLoading,
   modelsError,
   onRetryModels,
+  permissionMode,
+  onPermissionModeChange,
   mentionBots,
   placeholder,
   onSend,
@@ -18815,7 +18953,7 @@ function ChatComposer({
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex items-center justify-between gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(PlusMenu, {}),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(PermButton, {})
+        /* @__PURE__ */ jsxRuntimeExports.jsx(PermButton, { value: permissionMode, onChange: onPermissionModeChange })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -18890,6 +19028,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const sendMessage = useChatStreamStore((s) => s.sendMessage);
   const stopStream = useChatStreamStore((s) => s.stopStream);
   const retryLastError = useChatStreamStore((s) => s.retryLastError);
+  const permissionMode = useChatStreamStore((s) => s.permissionMode);
+  const setPermissionMode = useChatStreamStore((s) => s.setPermissionMode);
+  const resolveApproval = useChatStreamStore((s) => s.resolveApproval);
   const sendGroupMessage = useChatStreamStore((s) => s.sendGroupMessage);
   const stopGroupStream = useChatStreamStore((s) => s.stopGroupStream);
   const activeGroup = groups.find((g) => g.id === activeGroupId);
@@ -18997,6 +19138,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             groupName: activeGroup == null ? void 0 : activeGroup.name,
             groupMembers,
             onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
+            onResolveApproval: (approvalId, decision) => {
+              void resolveApproval(approvalId, decision);
+            },
             onRetry: !isGroup && phase === "error" && lastMessage ? () => {
               void retryLastError(lastMessage.id);
             } : void 0
@@ -19022,6 +19166,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             onRetryModels: () => {
               void loadModels(selectedBotId);
             },
+            permissionMode,
+            onPermissionModeChange: setPermissionMode,
             mentionBots: isGroup ? groupMembers : void 0,
             placeholder: isGroup ? "群聊：输入 @ 点名 Bot（支持多位或交接接力），直接发送则由 Leader 接球" : "随心输入，@ 提及 Bot 或文件，/ 呼出指令",
             onSend: (text) => {
