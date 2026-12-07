@@ -12,31 +12,16 @@ const PERM_TIERS = [
   { id: 'auto',   Icon: Sailboat, color: 'text-[#F59E0B]',   label: '全权放行', desc: '自动执行' },
 ] as const
 
-// ── 模型分组数据 ─────────────────────────────────────────────────────────
-const MODEL_GROUPS = [
-  {
-    vendor: 'OPENAI',
-    models: [
-      { id: 'gpt5',          label: 'GPT-5',        tag: '全能' },
-      { id: 'gpt5-mini',     label: 'GPT-5 mini',   tag: '极速' },
-    ],
-  },
-  {
-    vendor: 'ANTHROPIC',
-    models: [
-      { id: 'claude-sonnet', label: 'Claude Sonnet', tag: '代码' },
-      { id: 'claude-opus',   label: 'Claude Opus',   tag: '深度' },
-    ],
-  },
-  {
-    vendor: 'DEEPSEEK',
-    models: [
-      { id: 'deepseek-v3',  label: 'DeepSeek-V3',  tag: '通用' },
-      { id: 'deepseek-r1',  label: 'DeepSeek-R1',  tag: '推理' },
-    ],
-  },
+// ── 模型选择器（顶置 Auto + 后端真实模型 + 思考强度纯英文）──────────────────
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+
+// Mock 模式专用静态列表（仅 VITE_USE_MOCK=true 时渲染）
+const MOCK_MODEL_LIST = [
+  { id: 'gpt5',          label: 'GPT-5',        tag: '全能' },
+  { id: 'gpt5-mini',     label: 'GPT-5 mini',   tag: '极速' },
+  { id: 'claude-sonnet', label: 'Claude Sonnet', tag: '代码' },
+  { id: 'deepseek-v3',   label: 'DeepSeek-V3',  tag: '通用' },
 ] as const
-const ALL_MODELS = MODEL_GROUPS.flatMap(g => g.models.map(m => ({ ...m, vendor: g.vendor })))
 const THINK_LEVELS = ['Off', 'Low', 'Med', 'High'] as const
 
 // ── 上下文电池（点击弹出锁定 + 常驻百分比）────────────────────────────────
@@ -140,11 +125,14 @@ function ContextBattery({ used, onCompress, onClear }: {
   )
 }
 
-// ── 模型选择器（顶置 Auto + 厂商分组 + 思考强度纯英文）────────────────────
-function ModelSelector({ liveModels, selectedModel, onModelChange }: {
+// ── 模型选择器（顶置 Auto + 后端真实模型 + 思考强度纯英文）──────────────────
+function ModelSelector({ liveModels, selectedModel, onModelChange, loading, error, onRetry }: {
   liveModels: ModelItem[]
   selectedModel: string
   onModelChange: (id: string) => void
+  loading?: boolean
+  error?: boolean
+  onRetry?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [think, setThink] = useState(2)
@@ -155,10 +143,14 @@ function ModelSelector({ liveModels, selectedModel, onModelChange }: {
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
-  // Use live models if available, otherwise fall back to static list
-  const displayModels = liveModels.length > 0 ? liveModels : ALL_MODELS.map(m => ({ id: m.id, label: m.label }))
-  const curLabel = displayModels.find(m => m.id === selectedModel)?.label
-    ?? (selectedModel === 'auto' ? 'Auto' : selectedModel)
+  // Build display list: Auto always first, then backend list (or mock in VITE_USE_MOCK mode)
+  const backendModels: ModelItem[] = USE_MOCK
+    ? MOCK_MODEL_LIST.map(m => ({ id: m.id, label: m.label }))
+    : liveModels
+
+  const curLabel = selectedModel === 'auto'
+    ? 'Auto'
+    : (backendModels.find(m => m.id === selectedModel)?.label ?? selectedModel)
   const curThink = THINK_LEVELS[think]
 
   return (
@@ -171,7 +163,27 @@ function ModelSelector({ liveModels, selectedModel, onModelChange }: {
       {open && (
         <div className="absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50">
           <div className="p-2 flex flex-col gap-0.5">
-            {displayModels.map(m => (
+            {/* Auto 顶置 */}
+            <button key="auto" type="button"
+              onClick={() => { onModelChange('auto'); setOpen(false) }}
+              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${selectedModel === 'auto' ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
+              <span>Auto（跟随 Bot 默认）</span>
+            </button>
+
+            {/* 分隔线 */}
+            <div className="border-t border-[#262626] my-0.5" />
+
+            {/* 加载/错误/真实列表 */}
+            {!USE_MOCK && loading && (
+              <div className="px-2.5 py-2 text-[12px] text-zinc-500">加载真实模型中…</div>
+            )}
+            {!USE_MOCK && error && !loading && (
+              <button type="button" onClick={() => { onRetry?.() }}
+                className="px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-[#1f1f1f] rounded-lg transition-colors text-left">
+                后端未连接（点击重试）
+              </button>
+            )}
+            {(USE_MOCK || (!loading && !error)) && backendModels.map(m => (
               <button key={m.id} type="button"
                 onClick={() => { onModelChange(m.id); setOpen(false) }}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
@@ -362,7 +374,7 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 // ── 输入框主体 ───────────────────────────────────────────────────────────
 export function ChatComposer({
   running, ctxUsed, onCompress, onClear,
-  liveModels, selectedModel, onModelChange,
+  liveModels, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
   onSend, onStop,
 }: {
   running: boolean
@@ -372,6 +384,9 @@ export function ChatComposer({
   liveModels: ModelItem[]
   selectedModel: string
   onModelChange: (id: string) => void
+  modelsLoading?: boolean
+  modelsError?: boolean
+  onRetryModels?: () => void
   onSend: (text: string) => void
   onStop: () => void
 }) {
@@ -418,6 +433,9 @@ export function ChatComposer({
               liveModels={liveModels}
               selectedModel={selectedModel}
               onModelChange={onModelChange}
+              loading={modelsLoading}
+              error={modelsError}
+              onRetry={onRetryModels}
             />
             <ContextBattery used={ctxUsed} onCompress={onCompress} onClear={onClear} />
             <SendKeycap hasInput={!!input.trim()} running={running} onSend={send} onStop={onStop} />

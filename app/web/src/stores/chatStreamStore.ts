@@ -3,6 +3,7 @@ import type { ModelItem, LiveMessage, LiveTraceStep } from '../types/api'
 import { fetchModels, streamChat } from '../api/skybotApi'
 
 export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding'
+export type ChatMode = 'single' | 'group'
 
 const BOT_PERSONAS: Record<string, string> = {
   bailong: '你是白珑，团队调度指挥 Bot。负责拆解任务、分配工作、汇总进展，风格简洁有力。',
@@ -30,11 +31,16 @@ interface ChatStreamState {
   models: ModelItem[]
   defaultModel: string
   selectedModel: string
+  modelsLoading: boolean
+  modelsError: boolean
   setSelectedModel: (id: string) => void
   loadModels: () => Promise<void>
 
   selectedBotId: string
   setSelectedBotId: (id: string) => void
+
+  chatMode: ChatMode
+  setChatMode: (mode: ChatMode) => void
 
   messages: Record<string, LiveMessage[]>
   phase: Record<string, StreamPhase>
@@ -49,20 +55,26 @@ interface ChatStreamState {
 export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   models: [],
   defaultModel: 'default',
-  selectedModel: 'default',
+  selectedModel: 'auto',
+  modelsLoading: false,
+  modelsError: false,
   setSelectedModel: (id) => set({ selectedModel: id }),
 
   loadModels: async () => {
+    set({ modelsLoading: true, modelsError: false })
     try {
       const data = await fetchModels()
-      set({ models: data.models, defaultModel: data.default, selectedModel: data.default })
+      set({ models: data.models, defaultModel: data.default, modelsLoading: false })
     } catch {
-      // backend offline — keep empty list, UI falls back to placeholder
+      set({ modelsLoading: false, modelsError: true })
     }
   },
 
   selectedBotId: 'bailong',
   setSelectedBotId: (id) => set({ selectedBotId: id }),
+
+  chatMode: 'single',
+  setChatMode: (mode) => set({ chatMode: mode }),
 
   messages: {},
   phase: {},
@@ -115,7 +127,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         session_id: `skybot-${botId}`,
         bot_id: botId,
         mode: 'single',
-        model_id: get().selectedModel,
+        model_id: get().selectedModel === 'auto' ? undefined : get().selectedModel,
         system_prompt: BOT_PERSONAS[botId] ?? null,
       },
       {

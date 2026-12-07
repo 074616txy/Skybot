@@ -3,16 +3,18 @@ import {
   SquarePen, PanelLeftClose, Inbox, ChevronRight, ChevronDown,
   Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen,
 } from 'lucide-react'
+import { useChatStreamStore } from '../stores/chatStreamStore'
+import { useStore } from '../store'
 
 type BotStatus = 'online' | 'running' | 'idle'
 interface TeamBot { id: string; name: string; role: string; color: string; isLeader: boolean; status: BotStatus }
 
 const TEAM_BOTS: TeamBot[] = [
-  { id: 'b1', name: '白珑', role: 'Leader',    color: '#F5E6C8', isLeader: true,  status: 'online'  },
-  { id: 'b2', name: '橘栀', role: '前端/实现',  color: '#FDBA74', isLeader: false, status: 'running' },
-  { id: 'b3', name: '蓝汐', role: '调研/检索',  color: '#93C5FD', isLeader: false, status: 'online'  },
-  { id: 'b4', name: '暖桃', role: '文档/策划',  color: '#FDA4AF', isLeader: false, status: 'online'  },
-  { id: 'b5', name: '紫璃', role: '架构/评审',  color: '#C4B5FD', isLeader: false, status: 'idle'    },
+  { id: 'bailong', name: '白珑', role: 'Leader',    color: '#F5E6C8', isLeader: true,  status: 'online'  },
+  { id: 'juzhi',   name: '橘栀', role: '前端/实现',  color: '#FDBA74', isLeader: false, status: 'running' },
+  { id: 'lanxi',   name: '蓝汐', role: '调研/检索',  color: '#93C5FD', isLeader: false, status: 'online'  },
+  { id: 'nuantao', name: '暖桃', role: '文档/策划',  color: '#FDA4AF', isLeader: false, status: 'online'  },
+  { id: 'zili',    name: '紫璃', role: '架构/评审',  color: '#C4B5FD', isLeader: false, status: 'idle'    },
 ]
 
 const FREE_CHATS = [
@@ -57,10 +59,20 @@ function StatusDot({ status }: { status: BotStatus }) {
 
 function TeamSection() {
   const [open, setOpen] = useState(false)
+  const selectedBotId = useChatStreamStore(s => s.selectedBotId)
+  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const setChatMode = useChatStreamStore(s => s.setChatMode)
+  const setActiveView = useStore(s => s.setActiveView)
   const leaders = TEAM_BOTS.filter(b => b.isLeader)
   const workers = TEAM_BOTS.filter(b => !b.isLeader)
   const preview = TEAM_BOTS.slice(0, 3)
   const hasRunning = TEAM_BOTS.some(b => b.status === 'running')
+
+  function selectBot(botId: string) {
+    setSelectedBotId(botId)
+    setChatMode('single')
+    setActiveView('chat')
+  }
 
   return (
     <div className="px-2 py-1.5 border-b border-[#262626]/70 shrink-0">
@@ -101,7 +113,7 @@ function TeamSection() {
       {open && (
         <div className="mt-1 max-h-[188px] overflow-y-auto [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5">
           {leaders.map(b => (
-            <div key={b.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
+            <div key={b.id} onClick={() => selectBot(b.id)} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
               <BotAvatar color={b.color} size={22} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1">
@@ -117,7 +129,7 @@ function TeamSection() {
             <div className="border-b border-[#262626]/60 my-1" />
           )}
           {workers.map(b => (
-            <div key={b.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
+            <div key={b.id} onClick={() => selectBot(b.id)} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
               <BotAvatar color={b.color} size={22} />
               <div className="flex-1 min-w-0">
                 <span className="text-[12px] text-zinc-200 truncate block">{b.name}</span>
@@ -151,6 +163,22 @@ function SectionHeader({
 function FreeChatSection({ activeId, setActiveId }: { activeId: string; setActiveId: (id: string) => void }) {
   const [open, setOpen] = useState(true)
   const [items, setItems] = useState(FREE_CHATS)
+  const setChatMode = useChatStreamStore(s => s.setChatMode)
+  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const setActiveView = useStore(s => s.setActiveView)
+
+  function openFreeChat(id: string) {
+    setActiveId(id)
+    setSelectedBotId('bailong')
+    setChatMode('single')
+    setActiveView('chat')
+  }
+
+  function newFreeChat() {
+    const id = 'fc' + (items.length + 1) + '-' + Date.now()
+    setItems(p => [...p, { id, label: '新对话' }])
+    openFreeChat(id)
+  }
 
   return (
     <div>
@@ -159,7 +187,7 @@ function FreeChatSection({ activeId, setActiveId }: { activeId: string; setActiv
           ? <ChevronDown size={13} className="text-zinc-600 shrink-0" />
           : <ChevronRight size={13} className="text-zinc-600 shrink-0" />}
         <span className="text-[11px] text-zinc-500 flex-1">自由对话</span>
-        <button type="button" title="新建自由对话" onClick={e => { e.stopPropagation() }}
+        <button type="button" title="新建自由对话" onClick={e => { e.stopPropagation(); newFreeChat() }}
           className="p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-[#161616] transition-colors">
           <Plus size={13} />
         </button>
@@ -168,7 +196,7 @@ function FreeChatSection({ activeId, setActiveId }: { activeId: string; setActiv
         <div className="flex flex-col gap-0.5">
           {items.map(item => (
             <div key={item.id}
-              onClick={() => setActiveId(item.id)}
+              onClick={() => openFreeChat(item.id)}
               className={[
                 'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                 activeId === item.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
@@ -181,6 +209,12 @@ function FreeChatSection({ activeId, setActiveId }: { activeId: string; setActiv
               </button>
             </div>
           ))}
+          <div
+            onClick={newFreeChat}
+            className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors">
+            <Plus size={12} className="shrink-0" />
+            <span className="text-[12px]">新建自由对话</span>
+          </div>
         </div>
       )}
     </div>
@@ -192,6 +226,22 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
 }) {
   const [open, setOpen] = useState(project.id === 'p1')
   const [subChats, setSubChats] = useState(project.subChats)
+  const setChatMode = useChatStreamStore(s => s.setChatMode)
+  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const setActiveView = useStore(s => s.setActiveView)
+
+  function openGroupChat(id: string) {
+    setActiveId(id)
+    setChatMode('group')
+    setActiveView('chat')
+  }
+
+  function openSingleChat(id: string) {
+    setActiveId(id)
+    setSelectedBotId('bailong')
+    setChatMode('single')
+    setActiveView('chat')
+  }
 
   return (
     <div>
@@ -212,7 +262,7 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
         <div className="ml-3 pl-2.5 border-l border-[#262626] mt-1 flex flex-col gap-0.5">
           {project.pinnedChat && (
             <div
-              onClick={() => setActiveId(project.pinnedChat!.id)}
+              onClick={() => openGroupChat(project.pinnedChat!.id)}
               className={[
                 'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                 activeId === project.pinnedChat.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
@@ -226,7 +276,7 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
 
           {subChats.map(sc => (
             <div key={sc.id}
-              onClick={() => setActiveId(sc.id)}
+              onClick={() => openSingleChat(sc.id)}
               className={[
                 'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                 activeId === sc.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
@@ -242,7 +292,9 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
             </div>
           ))}
 
-          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors">
+          <div
+            onClick={() => openSingleChat('new-tmp-' + Date.now())}
+            className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors">
             <Plus size={12} className="shrink-0" />
             <span className="text-[12px]">新建临时单聊</span>
           </div>

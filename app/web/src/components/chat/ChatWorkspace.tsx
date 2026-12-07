@@ -20,11 +20,14 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
   const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const chatMode = useChatStreamStore(s => s.chatMode)
   const phase = useChatStreamStore(s => s.phase[selectedBotId] ?? 'idle')
   const toolDetail = useChatStreamStore(s => s.toolDetail[selectedBotId] ?? '')
   const models = useChatStreamStore(s => s.models)
   const selectedModel = useChatStreamStore(s => s.selectedModel)
   const setSelectedModel = useChatStreamStore(s => s.setSelectedModel)
+  const modelsLoading = useChatStreamStore(s => s.modelsLoading)
+  const modelsError = useChatStreamStore(s => s.modelsError)
   const loadModels = useChatStreamStore(s => s.loadModels)
   const messages = useChatStreamStore(s => s.messages[selectedBotId] ?? [])
   const sendMessage = useChatStreamStore(s => s.sendMessage)
@@ -86,6 +89,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onOpenBot={botId => onOpenRightDrawer('bot', botId)}
         onOpenFiles={() => onOpenRightDrawer('files')}
         liveMessages={messages}
+        chatMode={chatMode}
         onRetry={retryLastError}
       />
       <ChatComposer
@@ -96,6 +100,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         liveModels={models}
         selectedModel={selectedModel}
         onModelChange={setSelectedModel}
+        modelsLoading={modelsLoading}
+        modelsError={modelsError}
+        onRetryModels={() => { void loadModels() }}
         onSend={text => { void sendMessage(text) }}
         onStop={() => stopStream()}
       />

@@ -397,10 +397,6 @@
     position: relative;
   }
 
-  .static {
-    position: static;
-  }
-
   .inset-0 {
     inset: 0;
   }
@@ -569,6 +565,10 @@
 
   .mx-auto {
     margin-inline: auto;
+  }
+
+  .my-0\.5 {
+    margin-block: calc(var(--spacing) * .5);
   }
 
   .my-1 {
@@ -1233,6 +1233,10 @@
 
   .gap-\[3px\] {
     gap: 3px;
+  }
+
+  .gap-\[4px\] {
+    gap: 4px;
   }
 
   :where(.-space-x-1\.5 > :not(:last-child)) {
@@ -1952,6 +1956,10 @@
 
   .pt-5 {
     padding-top: calc(var(--spacing) * 5);
+  }
+
+  .pt-24 {
+    padding-top: calc(var(--spacing) * 24);
   }
 
   .pt-\[15vh\] {
