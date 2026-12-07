@@ -14622,6 +14622,120 @@ async function deleteSessionApi(sessionId) {
   const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
   return parseJsonOrThrow(res);
 }
+async function fetchGroups() {
+  const res = await fetch("/groups");
+  const data = await parseJsonOrThrow(res);
+  return data.groups ?? [];
+}
+async function createGroupApi(payload) {
+  const res = await fetch("/groups", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
+async function fetchGroupDetail(groupId) {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}`);
+  return parseJsonOrThrow(res);
+}
+async function clearGroupMessagesApi(groupId) {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}/messages`, { method: "DELETE" });
+  return parseJsonOrThrow(res);
+}
+async function deleteGroupApi(groupId) {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+  return parseJsonOrThrow(res);
+}
+async function streamGroupChat(groupId, req, handlers, signal) {
+  var _a;
+  let res;
+  try {
+    res = await fetch(`/groups/${encodeURIComponent(groupId)}/chat/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+      signal
+    });
+  } catch (err) {
+    if (signal.aborted || err.name === "AbortError") return;
+    handlers.onError({ type: "error", message: "网络连接失败，请检查网络后重试。", retryable: true });
+    return;
+  }
+  if (!res.ok) {
+    let detail = `请求失败（${res.status}）`;
+    try {
+      const j = await res.json();
+      if (typeof (j == null ? void 0 : j.detail) === "string" && j.detail) detail = j.detail;
+    } catch {
+    }
+    if (signal.aborted) return;
+    handlers.onError({ type: "error", message: detail, retryable: res.status >= 500 });
+    return;
+  }
+  const reader = (_a = res.body) == null ? void 0 : _a.getReader();
+  if (!reader) {
+    handlers.onError({ type: "error", message: "流响应不可读", retryable: true });
+    return;
+  }
+  const decoder = new TextDecoder();
+  let buf = "";
+  let terminal = false;
+  function processChunk(chunk) {
+    var _a2, _b;
+    const frames = (buf + chunk).split(/\r?\n\r?\n/);
+    buf = frames.pop() ?? "";
+    for (const frame of frames) {
+      if (signal.aborted || terminal) break;
+      let eventType = "";
+      const dataLines = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith("event:")) eventType = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+      }
+      if (!dataLines.length) continue;
+      let payload;
+      try {
+        payload = JSON.parse(dataLines.join("\n"));
+      } catch {
+        continue;
+      }
+      if (!payload || typeof payload !== "object") continue;
+      const type = payload.type || eventType;
+      if (type === "status") (_a2 = handlers.onStatus) == null ? void 0 : _a2.call(handlers, payload);
+      else if (type === "delta") handlers.onDelta(payload);
+      else if (type === "trace") (_b = handlers.onTrace) == null ? void 0 : _b.call(handlers, payload);
+      else if (type === "bot_done") handlers.onBotDone(payload);
+      else if (type === "handoff") handlers.onHandoff(payload);
+      else if (type === "error") handlers.onError(payload);
+      else if (type === "done") {
+        terminal = true;
+        handlers.onDone(payload);
+      }
+    }
+  }
+  try {
+    while (!terminal && !signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) {
+        processChunk(decoder.decode() + "\n\n");
+        if (!terminal && !signal.aborted) {
+          handlers.onError({ type: "error", message: "群聊流式连接意外中断。", retryable: true });
+        }
+        break;
+      }
+      processChunk(decoder.decode(value, { stream: true }));
+    }
+  } catch (err) {
+    if (!terminal && !signal.aborted && err.name !== "AbortError") {
+      handlers.onError({ type: "error", message: "群聊流式连接意外中断。", retryable: true });
+    }
+  } finally {
+    if (terminal) void reader.cancel().catch(() => {
+    });
+    reader.releaseLock();
+  }
+}
 async function streamChat(req, handlers, signal) {
   var _a;
   let res;
@@ -14709,6 +14823,7 @@ async function streamChat(req, handlers, signal) {
   }
 }
 const DEFAULT_BOT_ID = "bot";
+const DEFAULT_GROUP_ID = "team-main";
 const STORAGE_ACTIVE_BOT = "skybot.active_bot";
 const STORAGE_ACTIVE_SESSIONS = "skybot.active_sessions";
 function loadStoredBotId() {
@@ -14754,6 +14869,37 @@ function nowTime() {
 function toTraceStep(item) {
   const args = item.type === "tool_call" ? JSON.stringify(item.args ?? {}) : item.type === "tool_result" ? item.content ?? "" : item.message ?? "";
   return { tool: item.name, args: args.slice(0, 60), durMs: item.duration_ms ?? null };
+}
+function groupRecordToLiveMessage(rec) {
+  var _a;
+  if (rec.kind === "handoff") {
+    return {
+      id: rec.id,
+      kind: "handoff",
+      text: "",
+      fromBot: rec.from_bot ?? void 0,
+      toBot: rec.to_bot ?? void 0,
+      task: rec.task ?? "",
+      reason: rec.reason ?? void 0,
+      time: rec.time ?? ""
+    };
+  }
+  if (rec.kind === "bot") {
+    return {
+      id: rec.id,
+      kind: "bot",
+      botId: rec.bot_id ?? DEFAULT_BOT_ID,
+      text: rec.text ?? "",
+      traceSteps: ((_a = rec.trace) == null ? void 0 : _a.length) ? rec.trace.map(toTraceStep) : void 0,
+      time: rec.time ?? ""
+    };
+  }
+  return {
+    id: rec.id,
+    kind: "user",
+    text: rec.text ?? "",
+    time: rec.time ?? ""
+  };
 }
 const initialBotId = loadStoredBotId();
 const initialSessionsByBot = loadStoredSessions();
@@ -14828,7 +14974,228 @@ const useChatStreamStore = create((set, get) => ({
     void get().loadModels(targetBot);
     void get().loadSessionMessages(targetSession, targetBot);
   },
-  openGroupDemo: () => set({ chatMode: "group" }),
+  openGroupDemo: () => {
+    get().openGroupChat(DEFAULT_GROUP_ID);
+  },
+  groups: [],
+  activeGroupId: DEFAULT_GROUP_ID,
+  groupMessages: {},
+  loadedGroups: {},
+  groupPhase: "idle",
+  groupActiveBotId: null,
+  groupToolDetail: "",
+  groupController: null,
+  loadGroups: async () => {
+    try {
+      const list = await fetchGroups();
+      set({ groups: list });
+      return list;
+    } catch {
+      return get().groups;
+    }
+  },
+  openGroupChat: (groupId = DEFAULT_GROUP_ID) => {
+    set({
+      chatMode: "group",
+      activeGroupId: groupId
+    });
+    void get().loadGroups();
+    void get().loadGroupMessages(groupId);
+  },
+  loadGroupMessages: async (groupId, force = false) => {
+    const state = get();
+    if (!force && state.loadedGroups[groupId]) return;
+    try {
+      const detail = await fetchGroupDetail(groupId);
+      const restored = detail.messages.map(groupRecordToLiveMessage);
+      set((s) => ({
+        loadedGroups: { ...s.loadedGroups, [groupId]: true },
+        groupMessages: s.groupController ? s.groupMessages : { ...s.groupMessages, [groupId]: restored }
+      }));
+    } catch {
+    }
+  },
+  createGroup: async (name, memberIds) => {
+    const created = await createGroupApi({ name, member_ids: memberIds });
+    await get().loadGroups();
+    set((s) => ({
+      activeGroupId: created.id,
+      chatMode: "group",
+      loadedGroups: { ...s.loadedGroups, [created.id]: true },
+      groupMessages: { ...s.groupMessages, [created.id]: [] }
+    }));
+    return created;
+  },
+  deleteGroup: async (groupId) => {
+    await deleteGroupApi(groupId);
+    const remaining = await get().loadGroups();
+    set((s) => {
+      var _a;
+      const nextMsgs = { ...s.groupMessages };
+      delete nextMsgs[groupId];
+      const nextLoaded = { ...s.loadedGroups };
+      delete nextLoaded[groupId];
+      const nextActive = s.activeGroupId === groupId ? ((_a = remaining[0]) == null ? void 0 : _a.id) ?? DEFAULT_GROUP_ID : s.activeGroupId;
+      return {
+        groupMessages: nextMsgs,
+        loadedGroups: nextLoaded,
+        activeGroupId: nextActive
+      };
+    });
+  },
+  clearGroupMessages: async (targetGroupId) => {
+    const groupId = targetGroupId ?? get().activeGroupId;
+    await clearGroupMessagesApi(groupId);
+    set((s) => ({
+      groupMessages: { ...s.groupMessages, [groupId]: [] },
+      loadedGroups: { ...s.loadedGroups, [groupId]: true }
+    }));
+    void get().loadGroups();
+  },
+  sendGroupMessage: async (question) => {
+    const { activeGroupId: groupId, groupController } = get();
+    if (!question.trim() || groupController) return;
+    const userMsg = { id: makeId(), kind: "user", text: question, time: nowTime() };
+    const ctrl = new AbortController();
+    const turnMsgIds = {};
+    set((s) => ({
+      loadedGroups: { ...s.loadedGroups, [groupId]: true },
+      groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], userMsg] },
+      groupPhase: "thinking",
+      groupToolDetail: "",
+      groupController: ctrl
+    }));
+    function ensureTurnBubble(turnKey, botId) {
+      let msgId = turnMsgIds[turnKey];
+      if (!msgId) {
+        msgId = makeId();
+        turnMsgIds[turnKey] = msgId;
+        const bubble = {
+          id: msgId,
+          kind: "bot",
+          botId,
+          text: "",
+          isStreaming: true,
+          time: nowTime()
+        };
+        set((s) => s.groupController === ctrl && !ctrl.signal.aborted ? {
+          groupActiveBotId: botId,
+          groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], bubble] }
+        } : s);
+      }
+      return msgId;
+    }
+    function patchTurnBubble(msgId, update) {
+      set((s) => s.groupController === ctrl && !ctrl.signal.aborted ? {
+        groupMessages: {
+          ...s.groupMessages,
+          [groupId]: (s.groupMessages[groupId] ?? []).map((m) => m.id === msgId ? update(m) : m)
+        }
+      } : s);
+    }
+    function finishRun(error) {
+      set((s) => s.groupController === ctrl ? {
+        groupController: null,
+        groupPhase: error ? "error" : "idle",
+        groupToolDetail: "",
+        groupMessages: {
+          ...s.groupMessages,
+          [groupId]: (s.groupMessages[groupId] ?? []).map((m) => m.isStreaming ? { ...m, isStreaming: false } : m)
+        }
+      } : s);
+    }
+    await streamGroupChat(
+      groupId,
+      { question, model_id: null },
+      {
+        onStatus: (e) => {
+          const botId = e.bot_id ?? DEFAULT_BOT_ID;
+          const turnKey = e.turn_id ?? botId;
+          ensureTurnBubble(turnKey, botId);
+          set((s) => s.groupController === ctrl && !ctrl.signal.aborted ? {
+            groupActiveBotId: botId,
+            groupPhase: e.phase,
+            groupToolDetail: e.phase === "tool_running" ? e.detail ?? "" : ""
+          } : s);
+        },
+        onDelta: (e) => {
+          const botId = e.bot_id ?? DEFAULT_BOT_ID;
+          const turnKey = e.turn_id ?? botId;
+          const msgId = ensureTurnBubble(turnKey, botId);
+          set((s) => s.groupController === ctrl && !ctrl.signal.aborted ? { groupActiveBotId: botId, groupPhase: "responding" } : s);
+          patchTurnBubble(msgId, (m) => ({ ...m, text: m.text + e.text }));
+        },
+        onTrace: (e) => {
+          const botId = e.bot_id ?? DEFAULT_BOT_ID;
+          const turnKey = e.turn_id ?? botId;
+          const msgId = ensureTurnBubble(turnKey, botId);
+          patchTurnBubble(msgId, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }));
+        },
+        onBotDone: (e) => {
+          const msgId = ensureTurnBubble(e.turn_id, e.bot_id);
+          patchTurnBubble(msgId, (m) => {
+            var _a;
+            return {
+              ...m,
+              text: e.answer,
+              ...((_a = e.trace) == null ? void 0 : _a.length) ? { traceSteps: e.trace.map(toTraceStep) } : {},
+              isStreaming: false
+            };
+          });
+        },
+        onHandoff: (e) => {
+          const strip = {
+            id: makeId(),
+            kind: "handoff",
+            text: "",
+            fromBot: e.from_bot,
+            toBot: e.to_bot,
+            task: e.task,
+            reason: e.reason,
+            time: nowTime()
+          };
+          set((s) => s.groupController === ctrl && !ctrl.signal.aborted ? {
+            groupActiveBotId: e.to_bot,
+            groupPhase: "handoff",
+            groupToolDetail: `${e.from_bot} → ${e.to_bot}`,
+            groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], strip] }
+          } : s);
+        },
+        onError: (e) => {
+          const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID;
+          const turnKey = e.turn_id ?? `err-${makeId()}`;
+          const msgId = ensureTurnBubble(turnKey, botId);
+          patchTurnBubble(msgId, (m) => ({
+            ...m,
+            isStreaming: false,
+            error: { message: e.message, retryable: !!e.retryable }
+          }));
+          set((s) => s.groupController === ctrl ? { groupPhase: "error" } : s);
+        },
+        onDone: () => {
+          finishRun(false);
+          void get().loadGroups();
+        }
+      },
+      ctrl.signal
+    );
+    finishRun(get().groupPhase === "error");
+  },
+  stopGroupStream: () => {
+    const ctrl = get().groupController;
+    const groupId = get().activeGroupId;
+    if (!ctrl) return;
+    ctrl.abort();
+    set((s) => ({
+      groupController: null,
+      groupPhase: "idle",
+      groupToolDetail: "",
+      groupMessages: {
+        ...s.groupMessages,
+        [groupId]: (s.groupMessages[groupId] ?? []).map((m) => m.isStreaming ? { ...m, isStreaming: false } : m)
+      }
+    }));
+  },
   loadSessions: async () => {
     set({ sessionsLoading: true });
     try {
@@ -16159,14 +16526,6 @@ const useBotStore = create((set, get) => ({
   }
 }));
 const NEW_BOT_COLORS = ["#10B981", "#C4B5FD", "#93C5FD", "#FDBA74", "#FDA4AF", "#F5E6C8"];
-const PROJECTS = [
-  {
-    id: "p1",
-    name: "Skybot 工作站",
-    pinnedChat: { id: "pc1", label: "团队主群聊", hasActivity: true },
-    subChats: []
-  }
-];
 function BotAvatar$1({ color, size = 22 }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
@@ -16484,21 +16843,51 @@ function HistorySessionSection({ activeId, setActiveId }) {
     ] })
   ] });
 }
-function ProjectAccordion({ project, activeId, setActiveId }) {
-  const [open, setOpen] = reactExports.useState(project.id === "p1");
+function GroupSpaceSection({ activeId, setActiveId }) {
+  const [open, setOpen] = reactExports.useState(true);
+  const [creating, setCreating] = reactExports.useState(false);
+  const [groupName, setGroupName] = reactExports.useState("");
+  const [selectedMembers, setSelectedMembers] = reactExports.useState([]);
+  const [submitting, setSubmitting] = reactExports.useState(false);
+  const groups = useChatStreamStore((s) => s.groups);
+  const activeGroupId = useChatStreamStore((s) => s.activeGroupId);
   const chatMode = useChatStreamStore((s) => s.chatMode);
-  const openGroupDemo = useChatStreamStore((s) => s.openGroupDemo);
+  const groupRunning = useChatStreamStore((s) => !!s.groupController);
+  const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
+  const createGroup = useChatStreamStore((s) => s.createGroup);
+  const deleteGroup = useChatStreamStore((s) => s.deleteGroup);
   const createNewSession = useChatStreamStore((s) => s.createNewSession);
+  const bots = useBotStore((s) => s.bots);
   const setActiveView = useStore((s) => s.setActiveView);
-  function openGroupChat(id) {
-    setActiveId(id);
-    openGroupDemo();
+  function handleOpenGroup(groupId) {
+    setActiveId(`grp-${groupId}`);
+    openGroupChat(groupId);
     setActiveView("chat");
   }
   function handleNewTmpChat() {
     const id = createNewSession();
     setActiveId(id);
     setActiveView("chat");
+  }
+  function toggleMember(botId) {
+    setSelectedMembers(
+      (prev) => prev.includes(botId) ? prev.filter((id) => id !== botId) : [...prev, botId]
+    );
+  }
+  async function handleCreateGroup(e) {
+    e.preventDefault();
+    if (!groupName.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      const created = await createGroup(groupName.trim(), selectedMembers);
+      setGroupName("");
+      setSelectedMembers([]);
+      setCreating(false);
+      setActiveId(`grp-${created.id}`);
+      setActiveView("chat");
+    } finally {
+      setSubmitting(false);
+    }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -16508,24 +16897,81 @@ function ProjectAccordion({ project, activeId, setActiveId }) {
         onClick: () => setOpen((v) => !v),
         children: [
           open ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 13, className: "text-zinc-500 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 13, className: "text-zinc-500 shrink-0" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] text-zinc-300 flex-1 truncate", children: project.name }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] text-zinc-300 flex-1 truncate", children: "Skybot 工作站" }),
           open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 13, className: "text-zinc-600 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 13, className: "text-zinc-600 shrink-0" })
         ]
       }
     ),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ml-3 pl-2.5 border-l border-[#262626] mt-1 flex flex-col gap-0.5", children: [
-      project.pinnedChat && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      groups.map((grp) => {
+        const isSelected = chatMode === "group" && (activeGroupId === grp.id || activeId === `grp-${grp.id}`);
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            onClick: () => handleOpenGroup(grp.id),
+            className: [
+              "group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
+              isSelected ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"
+            ].join(" "),
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Hash, { size: 13, className: isSelected ? "text-[#10B981] shrink-0" : "text-zinc-600 shrink-0" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] flex-1 truncate", children: grp.name }),
+              isSelected && groupRunning && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" }),
+              grp.id !== "team-main" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  title: "删除群聊",
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    void deleteGroup(grp.id);
+                  },
+                  className: "p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 })
+                }
+              )
+            ]
+          },
+          grp.id
+        );
+      }),
+      creating ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleCreateGroup, className: "my-1 p-2 rounded-lg bg-[#161616] border border-[#262626] flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            value: groupName,
+            onChange: (e) => setGroupName(e.target.value),
+            placeholder: "群聊名称",
+            autoFocus: true,
+            className: "w-full text-[12px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+          }
+        ),
+        bots.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-1", children: bots.map((b) => {
+          const checked = selectedMembers.includes(b.id);
+          return /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: () => toggleMember(b.id),
+              className: `text-[11px] px-1.5 py-0.5 rounded border transition-colors ${checked ? "border-[#10B981] text-[#10B981] bg-[#10B981]/10" : "border-[#262626] text-zinc-400"}`,
+              children: b.name
+            },
+            b.id
+          );
+        }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10px] text-zinc-600", children: "不选成员默认拉入全部启用 Bot" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-end gap-1", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setCreating(false), className: "text-[11px] px-2 py-0.5 text-zinc-500", children: "取消" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !groupName.trim() || submitting, className: "text-[11px] px-2.5 py-0.5 rounded bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40", children: submitting ? "创建中…" : "创建" })
+        ] })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "div",
         {
-          onClick: () => openGroupChat(project.pinnedChat.id),
-          className: [
-            "flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
-            chatMode === "group" && activeId === project.pinnedChat.id ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"
-          ].join(" "),
+          onClick: () => setCreating(true),
+          className: "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors",
           children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Hash, { size: 13, className: chatMode === "group" && activeId === project.pinnedChat.id ? "text-[#10B981] shrink-0" : "text-zinc-600 shrink-0" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] flex-1 truncate", children: project.pinnedChat.label }),
-            project.pinnedChat.hasActivity && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12, className: "shrink-0" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px]", children: "新建群聊" })
           ]
         }
       ),
@@ -16547,13 +16993,15 @@ function SecondarySidebar() {
   const [activeId, setActiveId] = reactExports.useState("");
   const createNewSession = useChatStreamStore((s) => s.createNewSession);
   const loadSessions = useChatStreamStore((s) => s.loadSessions);
+  const loadGroups = useChatStreamStore((s) => s.loadGroups);
   const loadBots = useBotStore((s) => s.loadBots);
   const loaded = useBotStore((s) => s.loaded);
   const setActiveView = useStore((s) => s.setActiveView);
   reactExports.useEffect(() => {
     if (!loaded) void loadBots();
     void loadSessions();
-  }, [loaded, loadBots, loadSessions]);
+    void loadGroups();
+  }, [loaded, loadBots, loadGroups, loadSessions]);
   function openNewChat() {
     const newId = createNewSession();
     setActiveId(newId);
@@ -16609,7 +17057,7 @@ function SecondarySidebar() {
           /* @__PURE__ */ jsxRuntimeExports.jsx(HistorySessionSection, { activeId, setActiveId }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(SectionHeader, { label: "项目空间", addTitle: "新建项目" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1", children: PROJECTS.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectAccordion, { project: p, activeId, setActiveId }, p.id)) })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1", children: /* @__PURE__ */ jsxRuntimeExports.jsx(GroupSpaceSection, { activeId, setActiveId }) })
           ] })
         ] })
       ]
@@ -16628,35 +17076,6 @@ const STATUS_COLOR = {
   running: "#F59E0B",
   idle: "#52525B"
 };
-const MOCK_STREAM = [
-  {
-    kind: "user",
-    text: "把团队工作站升级成多 Agent 协作布局：先落左栏导航与二级目录，然后接中栏协作聊天区。"
-  },
-  {
-    kind: "bot",
-    botId: "bailong",
-    time: "14:02",
-    text: "收到。我把它拆成三步推进：\n\n1. 拆解侧边栏架构，定下导航轨与二级目录栏的层级关系\n2. 实现 SecondarySidebar 静态骨架，统一暗黑 token 与豆豆眼头像风格\n3. 联调中栏协作工作区与右栏抽屉\n\n左栏部分我现在交给橘栀落地，完成后在群里同步。"
-  },
-  { kind: "handoff", fromId: "bailong", toId: "juzhi", task: "实现二级目录栏静态骨架" },
-  {
-    kind: "bot",
-    botId: "juzhi",
-    time: "14:11",
-    text: "骨架做完了。导航轨加二级目录栏都已就位，颜色统一走 #0A0A0A / #161616 / #262626 这套 token，头像保持全站豆豆眼风格。构建通过，可以直接验收。",
-    trace: {
-      summary: "读取 App.tsx → 编写组件 → 校验构建",
-      total: "4.2s",
-      steps: [
-        { tool: "read_file", args: "App.tsx · 定位主布局挂载点", dur: "0.4s" },
-        { tool: "write_file", args: "NavRail.tsx · 48px 导航轨与图标态", dur: "2.8s" },
-        { tool: "run_build", args: "vite build · 类型与产物校验", dur: "1.0s" }
-      ]
-    },
-    fileDiff: { file: "SecondarySidebar.tsx", add: 128, del: 14 }
-  }
-];
 function DotAvatar({ color, size = 22, dim = false }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
@@ -16684,6 +17103,7 @@ const LIVE_STATES = {
   thinking: { id: "thinking", label: "THINKING", glow: "#A855F7", sub: "正在思考…" },
   tool_running: { id: "coding", label: "TOOL RUNNING", glow: "#F59E0B", sub: "正在调用工具" },
   responding: { id: "chatting", label: "RESPONDING", glow: "#22D3EE", sub: "正在输出…" },
+  handoff: { id: "handoff", label: "HANDOFF", glow: "#FB7185", sub: "任务交接中" },
   error: { id: "error", label: "ERROR", glow: "#EF4444", sub: "生成失败" }
 };
 function StateIcon({ id, glow }) {
@@ -17216,79 +17636,6 @@ function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace,
     ] })
   ] });
 }
-function HandoffStrip({ item }) {
-  const from = TEAM_BOTS.find((b) => b.id === item.fromId);
-  const to = TEAM_BOTS.find((b) => b.id === item.toId);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 py-1 px-2 select-none", "aria-label": "任务交接", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] text-zinc-500 whitespace-nowrap", children: [
-      (from == null ? void 0 : from.name) ?? item.fromId,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mx-1.5 text-zinc-600", children: "──" }),
-      "交接任务：",
-      item.task,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mx-1.5 text-zinc-600", children: "──▶" }),
-      (to == null ? void 0 : to.name) ?? item.toId
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" })
-  ] });
-}
-function TraceCard({ trace }) {
-  const [open, setOpen] = reactExports.useState(false);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-2", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "button",
-      {
-        type: "button",
-        onClick: () => setOpen((o) => !o),
-        className: "w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#161616]/70 hover:bg-[#161616] text-xs text-zinc-400 transition-colors",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex-1", children: [
-            "已执行 ",
-            trace.steps.length,
-            " 步 · ",
-            trace.summary,
-            " · ",
-            trace.total
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 12, strokeWidth: 1.75, className: `text-zinc-600 transition-transform duration-200 ${open ? "rotate-180" : ""}` })
-        ]
-      }
-    ),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 ml-3 flex flex-col gap-1 border-l border-[#262626] pl-3 py-1", children: trace.steps.map((s, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-2 text-[11px] text-zinc-400", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 10, strokeWidth: 2.5, className: "mt-0.5 text-[#10B981] shrink-0" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-300", children: s.tool }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 flex-1 min-w-0 truncate", children: s.args }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600 shrink-0", children: s.dur })
-    ] }, i)) })
-  ] });
-}
-function FileDiffCard({ diff, onOpen }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "button",
-    {
-      type: "button",
-      onClick: onOpen,
-      className: "mt-2 w-full max-w-[320px] bg-[#161616] border border-[#262626] hover:border-zinc-600 rounded-xl px-3.5 py-2 flex items-center justify-between transition-colors text-left",
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(FileCode, { size: 14, strokeWidth: 1.75, className: "text-zinc-500 shrink-0" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200", children: diff.file })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 shrink-0", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-mono text-[#10B981]", children: [
-            "+",
-            diff.add
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-mono text-[#EF4444]", children: [
-            "-",
-            diff.del
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 ml-1", children: "查看 Diff →" })
-        ] })
-      ]
-    }
-  );
-}
 function LiveTraceCard({ steps }) {
   const [open, setOpen] = reactExports.useState(false);
   if (!steps.length) return null;
@@ -17388,77 +17735,74 @@ function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }) {
 function LiveUserBubble({ msg }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end gap-3 max-w-[640px] self-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed", children: msg.text }) });
 }
-function UserBubble({ item }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end gap-3 max-w-[640px] self-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-    item.note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 mb-1 text-right pr-1", children: "中途补充" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed", children: item.text })
-  ] }) });
-}
-function BotMessage({ item, showTrace, onOpenBot, onOpenFiles }) {
-  const bot = TEAM_BOTS.find((b) => b.id === item.botId) ?? TEAM_BOTS[0];
-  const dotColor = STATUS_COLOR[bot.status];
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col max-w-[640px] self-start w-full", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
-      {
-        className: "flex items-center gap-2 mb-2 cursor-pointer group",
-        onClick: () => onOpenBot(bot.id),
-        role: "button",
-        tabIndex: 0,
-        onKeyDown: (e) => e.key === "Enter" && onOpenBot(bot.id),
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: bot.color, size: 26 }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors", children: bot.name }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500", children: bot.baseRole }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-600", children: item.time }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0 ml-0.5", style: { backgroundColor: dotColor } })
-        ]
-      }
-    ),
-    item.trace && showTrace && /* @__PURE__ */ jsxRuntimeExports.jsx(TraceCard, { trace: item.trace }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[14px] text-zinc-100 leading-relaxed whitespace-pre-wrap pl-0.5", children: item.text }),
-    item.fileDiff && /* @__PURE__ */ jsxRuntimeExports.jsx(FileDiffCard, { diff: item.fileDiff, onOpen: onOpenFiles })
+function LiveHandoffStrip({ msg, bots }) {
+  var _a, _b;
+  const fromName = ((_a = bots.find((b) => b.id === msg.fromBot)) == null ? void 0 : _a.name) ?? msg.fromBot ?? "Bot";
+  const toName = ((_b = bots.find((b) => b.id === msg.toBot)) == null ? void 0 : _b.name) ?? msg.toBot ?? "Bot";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 py-1 px-2 select-none", "aria-label": "任务交接", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] text-zinc-400 whitespace-nowrap max-w-[80%] truncate", title: msg.reason || msg.task, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-200 font-medium", children: fromName }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mx-1.5 text-zinc-600", children: "──" }),
+      "交接任务：",
+      msg.task || "协作接力",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mx-1.5 text-zinc-600", children: "──▶" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#10B981] font-medium", children: toName })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" })
   ] });
 }
-function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, liveMessages, chatMode, bot, onRetry }) {
+function MessageStream({
+  showTrace,
+  showHandoff,
+  onOpenBot,
+  liveMessages,
+  chatMode,
+  bot,
+  groupName,
+  groupMembers,
+  onRetry
+}) {
   const bottomRef = reactExports.useRef(null);
   const isGroup = chatMode === "group";
   const lastMessage = liveMessages[liveMessages.length - 1];
+  const allBotRecords = useBotStore((s) => s.bots);
+  const allBots = allBotRecords.map((b) => toTeamBot(b));
   reactExports.useEffect(() => {
     var _a;
-    if (!isGroup && lastMessage) (_a = bottomRef.current) == null ? void 0 : _a.scrollIntoView({ behavior: "smooth" });
-  }, [isGroup, lastMessage]);
+    if (lastMessage) (_a = bottomRef.current) == null ? void 0 : _a.scrollIntoView({ behavior: "smooth" });
+  }, [lastMessage]);
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5", children: [
-    !isGroup && liveMessages.length > 0 ? liveMessages.map((msg) => {
+    liveMessages.length > 0 ? liveMessages.map((msg) => {
       if (msg.kind === "user") return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveUserBubble, { msg }, msg.id);
+      if (msg.kind === "handoff") {
+        if (!showHandoff) return null;
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveHandoffStrip, { msg, bots: allBots }, msg.id);
+      }
+      const msgBot = allBots.find((b) => b.id === msg.botId) ?? bot;
       return /* @__PURE__ */ jsxRuntimeExports.jsx(
         LiveBotBubble,
         {
           msg,
-          bot,
+          bot: msgBot,
           showTrace,
           onOpenBot,
-          onRetry: msg === lastMessage ? onRetry : void 0
+          onRetry: !isGroup && msg === lastMessage ? onRetry : void 0
         },
         msg.id
       );
-    }) : isGroup ? /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: MOCK_STREAM.map((item, i) => {
-      if (item.kind === "user") return /* @__PURE__ */ jsxRuntimeExports.jsx(UserBubble, { item }, i);
-      if (item.kind === "handoff") {
-        if (!showHandoff) return null;
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(HandoffStrip, { item }, i);
-      }
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(
-        BotMessage,
-        {
-          item,
-          showTrace,
-          onOpenBot,
-          onOpenFiles
-        },
-        i
-      );
-    }) }) : (
+    }) : isGroup ? (
+      /* 真实群聊空态 */
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center justify-center h-full pt-20 gap-3 select-none", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center -space-x-2", children: ((groupMembers == null ? void 0 : groupMembers.length) ? groupMembers : [bot]).slice(0, 5).map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-full ring-2 ring-[#0A0A0A]", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: m.color, size: 34 }) }, m.id)) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[14px] text-zinc-200 font-medium", children: groupName || "团队主群聊" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12.5px] text-zinc-500 text-center max-w-[360px] leading-relaxed", children: [
+          "输入 ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-300", children: "@Bot名" }),
+          " 可点名多位成员依次作答；未 @ 时由 Leader 或首位成员接球，支持自动交接接力。"
+        ] })
+      ] })
+    ) : (
       /* 单聊空态 */
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center justify-center h-full pt-24 gap-3 select-none", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: bot.color, size: 40 }),
@@ -17870,11 +18214,23 @@ function ChatComposer({
   modelsLoading,
   modelsError,
   onRetryModels,
+  mentionBots,
+  placeholder,
   onSend,
   onStop
 }) {
   const [input, setInput] = reactExports.useState("");
   const textareaRef = reactExports.useRef(null);
+  const mentionMatch = (mentionBots == null ? void 0 : mentionBots.length) ? input.match(/(?:^|\s)@([^\s@]*)$/) : null;
+  const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
+  const mentionCandidates = mentionQuery !== null && mentionBots ? mentionBots.filter(
+    (b) => b.name.toLowerCase().includes(mentionQuery) || b.id.toLowerCase().includes(mentionQuery)
+  ) : [];
+  function insertMention(bot) {
+    var _a;
+    setInput((prev) => prev.replace(/@[^\s@]*$/, `@${bot.name} `));
+    (_a = textareaRef.current) == null ? void 0 : _a.focus();
+  }
   function autoGrow() {
     const el = textareaRef.current;
     if (!el) return;
@@ -17887,7 +18243,27 @@ function ChatComposer({
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "";
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors", children: [
+    mentionCandidates.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500", children: "选择要 @ 唤醒的 Bot" }),
+      mentionCandidates.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          onMouseDown: (e) => {
+            e.preventDefault();
+            insertMention(b);
+          },
+          className: "flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 18 }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200 truncate", children: b.name }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 ml-auto truncate", children: b.role })
+          ]
+        },
+        b.id
+      ))
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "textarea",
       {
@@ -17899,13 +18275,18 @@ function ChatComposer({
         },
         onKeyDown: (e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (mentionCandidates.length > 0 && mentionQuery !== null) {
+              e.preventDefault();
+              insertMention(mentionCandidates[0]);
+              return;
+            }
             e.preventDefault();
             send();
           }
         },
         rows: 1,
         disabled,
-        placeholder: disabled ? "团队主群聊演示" : "随心输入，@ 提及 Bot 或文件，/ 呼出指令",
+        placeholder: placeholder ?? "随心输入，@ 提及 Bot 或文件，/ 呼出指令",
         "aria-label": "消息输入框",
         className: "bg-transparent resize-none outline-none w-full min-h-[44px] max-h-[160px] text-[14px] text-zinc-100 placeholder:text-zinc-500 leading-relaxed"
       }
@@ -17946,7 +18327,7 @@ const FALLBACK_BOT = {
   status: "online"
 };
 function ChatWorkspace({ onOpenRightDrawer }) {
-  var _a;
+  var _a, _b;
   const [showTrace, setShowTrace] = reactExports.useState(true);
   const [showHandoff, setShowHandoff] = reactExports.useState(true);
   const [ctxUsed, setCtxUsed] = reactExports.useState(0.68);
@@ -17956,8 +18337,17 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
   const chatMode = useChatStreamStore((s) => s.chatMode);
   const isGroup = chatMode === "group";
-  const phase = useChatStreamStore((s) => s.phase[selectedBotId] ?? "idle");
-  const toolDetail = useChatStreamStore((s) => s.toolDetail[selectedBotId] ?? "");
+  const singlePhase = useChatStreamStore((s) => s.phase[selectedBotId] ?? "idle");
+  const singleToolDetail = useChatStreamStore((s) => s.toolDetail[selectedBotId] ?? "");
+  const singleMessages = useChatStreamStore((s) => s.messages[activeSessionId] ?? EMPTY_MESSAGES);
+  const singleRunning = useChatStreamStore((s) => !!s.controllers[selectedBotId]);
+  const groups = useChatStreamStore((s) => s.groups);
+  const activeGroupId = useChatStreamStore((s) => s.activeGroupId);
+  const groupMessages = useChatStreamStore((s) => s.groupMessages[activeGroupId] ?? EMPTY_MESSAGES);
+  const groupPhase = useChatStreamStore((s) => s.groupPhase);
+  const groupActiveBotId = useChatStreamStore((s) => s.groupActiveBotId);
+  const groupToolDetail = useChatStreamStore((s) => s.groupToolDetail);
+  const groupRunning = useChatStreamStore((s) => !!s.groupController);
   const models = useChatStreamStore((s) => s.models);
   const botProvider = useChatStreamStore((s) => s.botProviderByBot[selectedBotId] ?? "any");
   const providerUnconfigured = useChatStreamStore((s) => s.providerUnconfiguredByBot[selectedBotId] ?? false);
@@ -17967,15 +18357,29 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const modelsError = useChatStreamStore((s) => s.modelsError);
   const loadModels = useChatStreamStore((s) => s.loadModels);
   const loadSessions = useChatStreamStore((s) => s.loadSessions);
+  const loadGroups = useChatStreamStore((s) => s.loadGroups);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
   const createNewSession = useChatStreamStore((s) => s.createNewSession);
-  const messages = useChatStreamStore((s) => s.messages[activeSessionId] ?? EMPTY_MESSAGES);
-  const running = useChatStreamStore((s) => !isGroup && !!s.controllers[selectedBotId]);
+  const clearGroupMessages = useChatStreamStore((s) => s.clearGroupMessages);
   const sendMessage = useChatStreamStore((s) => s.sendMessage);
   const stopStream = useChatStreamStore((s) => s.stopStream);
   const retryLastError = useChatStreamStore((s) => s.retryLastError);
-  const botRecord = bots.find((b) => b.id === selectedBotId) ?? bots[0];
-  const bot = botRecord ? toTeamBot(botRecord, running) : FALLBACK_BOT;
+  const sendGroupMessage = useChatStreamStore((s) => s.sendGroupMessage);
+  const stopGroupStream = useChatStreamStore((s) => s.stopGroupStream);
+  const activeGroup = groups.find((g) => g.id === activeGroupId);
+  const enabledBotRecords = bots.filter((b) => b.enabled);
+  const groupMemberRecords = ((_a = activeGroup == null ? void 0 : activeGroup.member_ids) == null ? void 0 : _a.length) ? activeGroup.member_ids.map((mid) => enabledBotRecords.find((b) => b.id === mid)).filter((b) => !!b) : enabledBotRecords;
+  const groupMembers = groupMemberRecords.map(
+    (b) => toTeamBot(b, groupRunning && groupActiveBotId === b.id)
+  );
+  const singleBotRecord = bots.find((b) => b.id === selectedBotId) ?? bots[0];
+  const activeGroupBotRecord = (groupActiveBotId ? bots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupMemberRecords[0] ?? singleBotRecord;
+  const displayBotRecord = isGroup ? activeGroupBotRecord : singleBotRecord;
+  const running = isGroup ? groupRunning : singleRunning;
+  const phase = isGroup ? groupPhase : singlePhase;
+  const toolDetail = isGroup ? groupToolDetail : singleToolDetail;
+  const messages = isGroup ? groupMessages : singleMessages;
+  const bot = displayBotRecord ? toTeamBot(displayBotRecord, running) : FALLBACK_BOT;
   const lastMessage = messages[messages.length - 1];
   reactExports.useEffect(() => {
     let active = true;
@@ -17987,15 +18391,17 @@ function ChatWorkspace({ onOpenRightDrawer }) {
       const resolvedBotId = list.some((b) => b.id === curBot) ? curBot : ((_a2 = list[0]) == null ? void 0 : _a2.id) ?? DEFAULT_BOT_ID;
       openSingleChat(resolvedBotId);
       void loadSessions();
+      void loadGroups();
     })();
     return () => {
       active = false;
     };
-  }, [loadBots, loadSessions, openSingleChat]);
+  }, [loadBots, loadGroups, loadSessions, openSingleChat]);
   reactExports.useEffect(() => () => {
-    const { controllers } = useChatStreamStore.getState();
-    for (const botId of Object.keys(controllers)) stopStream(botId);
-  }, [stopStream]);
+    const state = useChatStreamStore.getState();
+    for (const botId of Object.keys(state.controllers)) stopStream(botId);
+    stopGroupStream();
+  }, [stopGroupStream, stopStream]);
   function handleCompress() {
     const start = ctxUsed;
     const target = 0.18;
@@ -18008,68 +18414,85 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     }, 100);
   }
   function handleClear() {
-    createNewSession(selectedBotId);
+    if (isGroup) {
+      void clearGroupMessages(activeGroupId);
+    } else {
+      createNewSession(selectedBotId);
+    }
     setCtxUsed(0);
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": isGroup ? "团队主群聊" : `${bot.name} 1v1`, className: "flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      TopBar,
-      {
-        demo: isGroup,
-        bot,
-        phase: isGroup ? "idle" : phase,
-        toolDetail,
-        errorDetail: (_a = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _a.message,
-        onAbort: running ? () => stopStream(selectedBotId) : void 0,
-        showTrace,
-        showHandoff,
-        onToggleTrace: () => setShowTrace((v) => !v),
-        onToggleHandoff: () => setShowHandoff((v) => !v),
-        onOpenRightDrawer
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      MessageStream,
-      {
-        showTrace,
-        showHandoff,
-        onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
-        onOpenFiles: () => onOpenRightDrawer("files"),
-        liveMessages: messages,
-        chatMode,
-        bot,
-        onRetry: phase === "error" && lastMessage ? () => {
-          void retryLastError(lastMessage.id);
-        } : void 0
-      },
-      isGroup ? "group-messages" : `messages-${activeSessionId}`
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ChatComposer,
-      {
-        running,
-        disabled: isGroup,
-        ctxUsed,
-        onCompress: handleCompress,
-        onClear: handleClear,
-        liveModels: models,
-        botProvider,
-        providerUnconfigured,
-        selectedModel,
-        onModelChange: setSelectedModel,
-        modelsLoading,
-        modelsError,
-        onRetryModels: () => {
-          void loadModels(selectedBotId);
-        },
-        onSend: (text) => {
-          void sendMessage(text);
-        },
-        onStop: () => stopStream(selectedBotId)
-      },
-      isGroup ? "group-composer" : `composer-${selectedBotId}`
-    )
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "section",
+    {
+      "aria-label": isGroup ? (activeGroup == null ? void 0 : activeGroup.name) || "团队主群聊" : `${bot.name} 1v1`,
+      className: "flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          TopBar,
+          {
+            demo: false,
+            bot,
+            phase,
+            toolDetail,
+            errorDetail: (_b = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _b.message,
+            onAbort: running ? () => isGroup ? stopGroupStream() : stopStream(selectedBotId) : void 0,
+            showTrace,
+            showHandoff,
+            onToggleTrace: () => setShowTrace((v) => !v),
+            onToggleHandoff: () => setShowHandoff((v) => !v),
+            onOpenRightDrawer
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          MessageStream,
+          {
+            showTrace,
+            showHandoff,
+            onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
+            onOpenFiles: () => onOpenRightDrawer("files"),
+            liveMessages: messages,
+            chatMode,
+            bot,
+            groupName: activeGroup == null ? void 0 : activeGroup.name,
+            groupMembers,
+            onRetry: !isGroup && phase === "error" && lastMessage ? () => {
+              void retryLastError(lastMessage.id);
+            } : void 0
+          },
+          isGroup ? `group-${activeGroupId}` : `messages-${activeSessionId}`
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ChatComposer,
+          {
+            running,
+            disabled: false,
+            ctxUsed,
+            onCompress: handleCompress,
+            onClear: handleClear,
+            liveModels: models,
+            botProvider: isGroup ? "any" : botProvider,
+            providerUnconfigured: isGroup ? false : providerUnconfigured,
+            selectedModel: isGroup ? null : selectedModel,
+            onModelChange: isGroup ? () => {
+            } : setSelectedModel,
+            modelsLoading,
+            modelsError,
+            onRetryModels: () => {
+              void loadModels(selectedBotId);
+            },
+            mentionBots: isGroup ? groupMembers : void 0,
+            placeholder: isGroup ? "群聊：输入 @ 点名 Bot（支持多位或交接接力），直接发送则由 Leader 接球" : "随心输入，@ 提及 Bot 或文件，/ 呼出指令",
+            onSend: (text) => {
+              if (isGroup) void sendGroupMessage(text);
+              else void sendMessage(text);
+            },
+            onStop: () => isGroup ? stopGroupStream() : stopStream(selectedBotId)
+          },
+          isGroup ? `group-composer-${activeGroupId}` : `composer-${selectedBotId}`
+        )
+      ]
+    }
+  );
 }
 function TeamMapPage() {
   const depts = {};

@@ -1,0 +1,54 @@
+"""P2 多 Bot 群聊与编排 Schema。"""
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from app.schemas.chat import TraceItem
+
+
+class GroupMessageRecord(BaseModel):
+    id: str
+    kind: Literal["user", "bot", "handoff"]
+    text: str = ""
+    bot_id: Optional[str] = None
+    trace: list[TraceItem] = []
+    from_bot: Optional[str] = None
+    to_bot: Optional[str] = None
+    task: Optional[str] = None
+    reason: Optional[str] = None
+    time: str = ""
+
+
+class GroupSummary(BaseModel):
+    id: str
+    name: str
+    member_ids: list[str] = []
+    message_count: int = 0
+    created_at: str
+    updated_at: str
+
+
+class GroupDetail(GroupSummary):
+    messages: list[GroupMessageRecord] = []
+
+
+class GroupListResponse(BaseModel):
+    groups: list[GroupSummary]
+
+
+class GroupCreateRequest(BaseModel):
+    id: Optional[str] = None
+    name: str = Field(..., min_length=1, max_length=64)
+    member_ids: list[str] = []
+
+
+class GroupUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    member_ids: Optional[list[str]] = None
+
+
+class GroupChatRequest(BaseModel):
+    question: str = Field(..., min_length=1)
+    model_id: Optional[str] = None
+    user_context: Optional[dict] = None

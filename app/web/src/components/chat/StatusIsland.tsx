@@ -47,6 +47,7 @@ const LIVE_STATES: Record<StreamPhase, IslandState> = {
   thinking:     { id: 'thinking', label: 'THINKING',     glow: '#A855F7', sub: '正在思考…' },
   tool_running: { id: 'coding',   label: 'TOOL RUNNING', glow: '#F59E0B', sub: '正在调用工具' },
   responding:   { id: 'chatting', label: 'RESPONDING',   glow: '#22D3EE', sub: '正在输出…' },
+  handoff:      { id: 'handoff',  label: 'HANDOFF',      glow: '#FB7185', sub: '任务交接中' },
   error:        { id: 'error',    label: 'ERROR',        glow: '#EF4444', sub: '生成失败' },
 }
 

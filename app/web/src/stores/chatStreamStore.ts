@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type {
+  GroupMessageRecord,
+  GroupSummary,
   LiveMessage,
   LiveTraceStep,
   ModelItem,
@@ -7,16 +9,23 @@ import type {
   TraceItem,
 } from '../types/api'
 import {
+  clearGroupMessagesApi,
+  createGroupApi,
+  deleteGroupApi,
   deleteSessionApi,
+  fetchGroupDetail,
+  fetchGroups,
   fetchModels,
   fetchSessionMessages,
   fetchSessions,
   streamChat,
+  streamGroupChat,
 } from '../api/skybotApi'
 
-export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'error'
+export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'handoff' | 'error'
 export type ChatMode = 'single' | 'group'
 export const DEFAULT_BOT_ID = 'bot'
+export const DEFAULT_GROUP_ID = 'team-main'
 
 const STORAGE_ACTIVE_BOT = 'skybot.active_bot'
 const STORAGE_ACTIVE_SESSIONS = 'skybot.active_sessions'
@@ -74,6 +83,37 @@ function toTraceStep(item: TraceItem): LiveTraceStep {
   return { tool: item.name, args: args.slice(0, 60), durMs: item.duration_ms ?? null }
 }
 
+function groupRecordToLiveMessage(rec: GroupMessageRecord): LiveMessage {
+  if (rec.kind === 'handoff') {
+    return {
+      id: rec.id,
+      kind: 'handoff',
+      text: '',
+      fromBot: rec.from_bot ?? undefined,
+      toBot: rec.to_bot ?? undefined,
+      task: rec.task ?? '',
+      reason: rec.reason ?? undefined,
+      time: rec.time ?? '',
+    }
+  }
+  if (rec.kind === 'bot') {
+    return {
+      id: rec.id,
+      kind: 'bot',
+      botId: rec.bot_id ?? DEFAULT_BOT_ID,
+      text: rec.text ?? '',
+      traceSteps: rec.trace?.length ? rec.trace.map(toTraceStep) : undefined,
+      time: rec.time ?? '',
+    }
+  }
+  return {
+    id: rec.id,
+    kind: 'user',
+    text: rec.text ?? '',
+    time: rec.time ?? '',
+  }
+}
+
 interface ChatStreamState {
   // 按 Bot 隔离的模型列表与已选模型（顶层字段同步当前选中 Bot）
   models: ModelItem[]
@@ -103,6 +143,24 @@ interface ChatStreamState {
   loadSessionMessages: (sessionId: string, botId?: string, force?: boolean) => Promise<void>
   createNewSession: (botId?: string) => string
   deleteSession: (sessionId: string) => Promise<void>
+
+  // P2：真实多 Bot 群聊状态与动作
+  groups: GroupSummary[]
+  activeGroupId: string
+  groupMessages: Record<string, LiveMessage[]>
+  loadedGroups: Record<string, boolean>
+  groupPhase: StreamPhase
+  groupActiveBotId: string | null
+  groupToolDetail: string
+  groupController: AbortController | null
+  loadGroups: () => Promise<GroupSummary[]>
+  openGroupChat: (groupId?: string) => void
+  loadGroupMessages: (groupId: string, force?: boolean) => Promise<void>
+  createGroup: (name: string, memberIds: string[]) => Promise<GroupSummary>
+  deleteGroup: (groupId: string) => Promise<void>
+  clearGroupMessages: (groupId?: string) => Promise<void>
+  sendGroupMessage: (question: string) => Promise<void>
+  stopGroupStream: () => void
 
   // 按 sessionId 存储消息，按 botId 存储流式状态与中断器
   messages: Record<string, LiveMessage[]>
@@ -196,7 +254,255 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     void get().loadSessionMessages(targetSession, targetBot)
   },
 
-  openGroupDemo: () => set({ chatMode: 'group' }),
+  openGroupDemo: () => {
+    get().openGroupChat(DEFAULT_GROUP_ID)
+  },
+
+  groups: [],
+  activeGroupId: DEFAULT_GROUP_ID,
+  groupMessages: {},
+  loadedGroups: {},
+  groupPhase: 'idle',
+  groupActiveBotId: null,
+  groupToolDetail: '',
+  groupController: null,
+
+  loadGroups: async () => {
+    try {
+      const list = await fetchGroups()
+      set({ groups: list })
+      return list
+    } catch {
+      return get().groups
+    }
+  },
+
+  openGroupChat: (groupId = DEFAULT_GROUP_ID) => {
+    set({
+      chatMode: 'group',
+      activeGroupId: groupId,
+    })
+    void get().loadGroups()
+    void get().loadGroupMessages(groupId)
+  },
+
+  loadGroupMessages: async (groupId, force = false) => {
+    const state = get()
+    if (!force && state.loadedGroups[groupId]) return
+    try {
+      const detail = await fetchGroupDetail(groupId)
+      const restored = detail.messages.map(groupRecordToLiveMessage)
+      set(s => ({
+        loadedGroups: { ...s.loadedGroups, [groupId]: true },
+        groupMessages: s.groupController
+          ? s.groupMessages
+          : { ...s.groupMessages, [groupId]: restored },
+      }))
+    } catch {}
+  },
+
+  createGroup: async (name, memberIds) => {
+    const created = await createGroupApi({ name, member_ids: memberIds })
+    await get().loadGroups()
+    set(s => ({
+      activeGroupId: created.id,
+      chatMode: 'group',
+      loadedGroups: { ...s.loadedGroups, [created.id]: true },
+      groupMessages: { ...s.groupMessages, [created.id]: [] },
+    }))
+    return created
+  },
+
+  deleteGroup: async (groupId) => {
+    await deleteGroupApi(groupId)
+    const remaining = await get().loadGroups()
+    set(s => {
+      const nextMsgs = { ...s.groupMessages }
+      delete nextMsgs[groupId]
+      const nextLoaded = { ...s.loadedGroups }
+      delete nextLoaded[groupId]
+      const nextActive = s.activeGroupId === groupId
+        ? (remaining[0]?.id ?? DEFAULT_GROUP_ID)
+        : s.activeGroupId
+      return {
+        groupMessages: nextMsgs,
+        loadedGroups: nextLoaded,
+        activeGroupId: nextActive,
+      }
+    })
+  },
+
+  clearGroupMessages: async (targetGroupId) => {
+    const groupId = targetGroupId ?? get().activeGroupId
+    await clearGroupMessagesApi(groupId)
+    set(s => ({
+      groupMessages: { ...s.groupMessages, [groupId]: [] },
+      loadedGroups: { ...s.loadedGroups, [groupId]: true },
+    }))
+    void get().loadGroups()
+  },
+
+  sendGroupMessage: async (question) => {
+    const { activeGroupId: groupId, groupController } = get()
+    if (!question.trim() || groupController) return
+
+    const userMsg: LiveMessage = { id: makeId(), kind: 'user', text: question, time: nowTime() }
+    const ctrl = new AbortController()
+    const turnMsgIds: Record<string, string> = {}
+
+    set(s => ({
+      loadedGroups: { ...s.loadedGroups, [groupId]: true },
+      groupMessages: { ...s.groupMessages, [groupId]: [...(s.groupMessages[groupId] ?? []), userMsg] },
+      groupPhase: 'thinking',
+      groupToolDetail: '',
+      groupController: ctrl,
+    }))
+
+    function ensureTurnBubble(turnKey: string, botId: string) {
+      let msgId = turnMsgIds[turnKey]
+      if (!msgId) {
+        msgId = makeId()
+        turnMsgIds[turnKey] = msgId
+        const bubble: LiveMessage = {
+          id: msgId,
+          kind: 'bot',
+          botId,
+          text: '',
+          isStreaming: true,
+          time: nowTime(),
+        }
+        set(s => (s.groupController === ctrl && !ctrl.signal.aborted
+          ? {
+              groupActiveBotId: botId,
+              groupMessages: { ...s.groupMessages, [groupId]: [...(s.groupMessages[groupId] ?? []), bubble] },
+            }
+          : s))
+      }
+      return msgId
+    }
+
+    function patchTurnBubble(msgId: string, update: (m: LiveMessage) => LiveMessage) {
+      set(s => (s.groupController === ctrl && !ctrl.signal.aborted
+        ? {
+            groupMessages: {
+              ...s.groupMessages,
+              [groupId]: (s.groupMessages[groupId] ?? []).map(m => m.id === msgId ? update(m) : m),
+            },
+          }
+        : s))
+    }
+
+    function finishRun(error?: boolean) {
+      set(s => (s.groupController === ctrl
+        ? {
+            groupController: null,
+            groupPhase: error ? 'error' : 'idle',
+            groupToolDetail: '',
+            groupMessages: {
+              ...s.groupMessages,
+              [groupId]: (s.groupMessages[groupId] ?? []).map(m => m.isStreaming ? { ...m, isStreaming: false } : m),
+            },
+          }
+        : s))
+    }
+
+    await streamGroupChat(
+      groupId,
+      { question, model_id: null },
+      {
+        onStatus: e => {
+          const botId = e.bot_id ?? DEFAULT_BOT_ID
+          const turnKey = e.turn_id ?? botId
+          ensureTurnBubble(turnKey, botId)
+          set(s => (s.groupController === ctrl && !ctrl.signal.aborted
+            ? {
+                groupActiveBotId: botId,
+                groupPhase: e.phase,
+                groupToolDetail: e.phase === 'tool_running' ? (e.detail ?? '') : '',
+              }
+            : s))
+        },
+        onDelta: e => {
+          const botId = e.bot_id ?? DEFAULT_BOT_ID
+          const turnKey = e.turn_id ?? botId
+          const msgId = ensureTurnBubble(turnKey, botId)
+          set(s => (s.groupController === ctrl && !ctrl.signal.aborted
+            ? { groupActiveBotId: botId, groupPhase: 'responding' }
+            : s))
+          patchTurnBubble(msgId, m => ({ ...m, text: m.text + e.text }))
+        },
+        onTrace: e => {
+          const botId = e.bot_id ?? DEFAULT_BOT_ID
+          const turnKey = e.turn_id ?? botId
+          const msgId = ensureTurnBubble(turnKey, botId)
+          patchTurnBubble(msgId, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] }))
+        },
+        onBotDone: e => {
+          const msgId = ensureTurnBubble(e.turn_id, e.bot_id)
+          patchTurnBubble(msgId, m => ({
+            ...m,
+            text: e.answer,
+            ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}),
+            isStreaming: false,
+          }))
+        },
+        onHandoff: e => {
+          const strip: LiveMessage = {
+            id: makeId(),
+            kind: 'handoff',
+            text: '',
+            fromBot: e.from_bot,
+            toBot: e.to_bot,
+            task: e.task,
+            reason: e.reason,
+            time: nowTime(),
+          }
+          set(s => (s.groupController === ctrl && !ctrl.signal.aborted
+            ? {
+                groupActiveBotId: e.to_bot,
+                groupPhase: 'handoff',
+                groupToolDetail: `${e.from_bot} → ${e.to_bot}`,
+                groupMessages: { ...s.groupMessages, [groupId]: [...(s.groupMessages[groupId] ?? []), strip] },
+              }
+            : s))
+        },
+        onError: e => {
+          const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID
+          const turnKey = e.turn_id ?? `err-${makeId()}`
+          const msgId = ensureTurnBubble(turnKey, botId)
+          patchTurnBubble(msgId, m => ({
+            ...m,
+            isStreaming: false,
+            error: { message: e.message, retryable: !!e.retryable },
+          }))
+          set(s => (s.groupController === ctrl ? { groupPhase: 'error' } : s))
+        },
+        onDone: () => {
+          finishRun(false)
+          void get().loadGroups()
+        },
+      },
+      ctrl.signal,
+    )
+
+    finishRun(get().groupPhase === 'error')
+  },
+
+  stopGroupStream: () => {
+    const ctrl = get().groupController
+    const groupId = get().activeGroupId
+    if (!ctrl) return
+    ctrl.abort()
+    set(s => ({
+      groupController: null,
+      groupPhase: 'idle',
+      groupToolDetail: '',
+      groupMessages: {
+        ...s.groupMessages,
+        [groupId]: (s.groupMessages[groupId] ?? []).map(m => m.isStreaming ? { ...m, isStreaming: false } : m),
+      },
+    }))
+  },
 
   loadSessions: async () => {
     set({ sessionsLoading: true })

@@ -53,13 +53,22 @@ MAX_TOOL_ITERATIONS = 3
 #     真正的执行（call MCP 或跑本地函数）由本模块分发完成。
 
 class Skybot:
-    def __init__(self, max_rounds: int = 5, memory: SessionMemory | None = None):
+    def __init__(
+        self,
+        max_rounds: int = 5,
+        memory: SessionMemory | None = None,
+        extra_tools: list[dict] | None = None,
+        extra_tool_executor=None,
+    ):
         # 会话记忆：这个 agent 实例独立持有一段对话。
         # 为什么允许从外面传 memory 进来？（记忆持久化后新增）
         #   历史可能已经从磁盘恢复好了，而且"变了要落盘"的回调由 SessionManager 提供。
         #   Agent 只负责对话逻辑，不该自己决定记忆存哪儿 —— 存储的接线交给上层。
         #   不传时退化成纯内存记忆（老行为，方便单独跑/测试）。
         self.memory = memory if memory is not None else SessionMemory(max_rounds=max_rounds)
+        # P2 群聊编排扩展点：允许上层为当前回合挂载额外工具（如 local_handoff）
+        self._extra_tools = list(extra_tools) if extra_tools else []
+        self._extra_tool_executor = extra_tool_executor
 
         # 工具定义 **懒加载**：不在 __init__ 里拉取。
         #
@@ -96,6 +105,8 @@ class Skybot:
             # 明确打日志说明降级原因，方便排查（验收要求日志可见）
             logger.warning(f"[MCP] AIHOT 不可用：{e}，已降级为仅本地工具")
 
+        if self._extra_tools:
+            tools += self._extra_tools
         self._tools = tools
         return self._tools
 
@@ -106,6 +117,12 @@ class Skybot:
     #   成功记 tool_result、失败记 error，trace 才能区分；
     #   同时失败也照样有文本回喂给 LLM，模型可以自己改参数重试。
     def _execute_tool(self, name: str, arguments: dict) -> ToolOutcome:
+        # 优先交给上层扩展工具（例如 P2 群聊编排挂载的 local_handoff）
+        if callable(self._extra_tool_executor):
+            custom = self._extra_tool_executor(name, arguments)
+            if custom is not None:
+                return custom
+
         # 内部工具命名空间
         if name.startswith("local_"):
             if name == calculator_tool.TOOL_NAME:

@@ -167,6 +167,85 @@ export interface SSEErrorEvent {
   retryable?: boolean
   run_id?: string
   bot_id?: string | null
+  turn_id?: string
+}
+
+// ── P2: Group Chat & Orchestration Types ──────────────────────────────────
+
+export interface GroupMessageRecord {
+  id: string
+  kind: 'user' | 'bot' | 'handoff'
+  text: string
+  bot_id?: string | null
+  trace?: TraceItem[]
+  from_bot?: string | null
+  to_bot?: string | null
+  task?: string | null
+  reason?: string | null
+  time: string
+}
+
+export interface GroupSummary {
+  id: string
+  name: string
+  member_ids: string[]
+  message_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface GroupDetail extends GroupSummary {
+  messages: GroupMessageRecord[]
+}
+
+export interface GroupCreatePayload {
+  id?: string
+  name: string
+  member_ids?: string[]
+}
+
+export interface GroupChatRequest {
+  question: string
+  model_id?: string | null
+  user_context?: Record<string, unknown>
+}
+
+export interface SSEGroupStatusEvent extends SSEStatusEvent {
+  turn_id?: string
+}
+
+export interface SSEGroupDeltaEvent extends SSEDeltaEvent {
+  turn_id?: string
+}
+
+export interface SSEGroupTraceEvent extends SSETraceEvent {
+  turn_id?: string
+}
+
+export interface SSEGroupBotDoneEvent {
+  type: 'bot_done'
+  answer: string
+  trace: TraceItem[]
+  run_id: string
+  bot_id: string
+  turn_id: string
+}
+
+export interface SSEHandoffEvent {
+  type: 'handoff'
+  from_bot: string
+  to_bot: string
+  task: string
+  reason?: string
+  run_id: string
+  bot_id?: string
+}
+
+export interface SSEGroupDoneEvent {
+  type: 'done'
+  turns: number
+  handoffs: number
+  run_id: string
 }
 
 // Live message types used by chatStreamStore and MessageStream
@@ -178,11 +257,15 @@ export interface LiveTraceStep {
 
 export interface LiveMessage {
   id: string
-  kind: 'user' | 'bot'
+  kind: 'user' | 'bot' | 'handoff'
   botId?: string
   text: string
   traceSteps?: LiveTraceStep[]
   isStreaming?: boolean
   error?: { message: string; retryable: boolean }
   time: string
+  fromBot?: string
+  toBot?: string
+  task?: string
+  reason?: string
 }

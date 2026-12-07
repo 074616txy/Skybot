@@ -17,6 +17,13 @@ from app.bots import (
 from app.core import models
 from app.core.llm.errors import LLMError
 from app.core.session_manager import SessionManager
+from app.groups import (
+    GroupAlreadyExistsError,
+    GroupNotFoundError,
+    GroupStore,
+    InvalidGroupIdError,
+)
+from app.orchestration import stream_group_chat
 from app.schemas.bots import (
     BotCreateRequest,
     BotListResponse,
@@ -29,6 +36,13 @@ from app.schemas.bots import (
     SessionMessagesResponse,
 )
 from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.groups import (
+    GroupChatRequest,
+    GroupCreateRequest,
+    GroupDetail,
+    GroupListResponse,
+    GroupUpdateRequest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +57,9 @@ sessions = SessionManager(max_sessions=100)
 
 # Bot 目录管理器：data/bots/{bot_id}/（bot.json + SOUL.md + MEMORY.md）
 bot_store = BotStore()
+
+# P2 群聊管理器：data/groups/{group_id}.json
+group_store = GroupStore()
 
 # 前端静态文件目录（原生 HTML/CSS/JS，无构建步骤）
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -260,6 +277,118 @@ def delete_session(session_id: str):
         raise HTTPException(status_code=400, detail=str(e))
     deleted = sessions.delete_session(session_id)
     return {"deleted": deleted, "session_id": session_id}
+
+
+# ---------- P2：多 Bot 群聊管理与流式编排接口 ----------
+
+
+def _handle_group_error(exc: Exception) -> None:
+    if isinstance(exc, (InvalidGroupIdError, ValueError)):
+        raise HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, GroupNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, GroupAlreadyExistsError):
+        raise HTTPException(status_code=409, detail=str(exc))
+    raise exc
+
+
+@app.get("/groups", response_model=GroupListResponse)
+def list_groups():
+    return {"groups": group_store.list_groups()}
+
+
+@app.post("/groups", response_model=GroupDetail, status_code=201)
+def create_group(request: GroupCreateRequest):
+    try:
+        return group_store.create_group(request.model_dump())
+    except Exception as e:
+        _handle_group_error(e)
+
+
+@app.get("/groups/{group_id}", response_model=GroupDetail)
+def get_group(group_id: str):
+    try:
+        detail = group_store.get_group(group_id)
+    except Exception as e:
+        _handle_group_error(e)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"群聊 {group_id!r} 不存在")
+    return detail
+
+
+@app.patch("/groups/{group_id}", response_model=GroupDetail)
+def update_group(group_id: str, request: GroupUpdateRequest):
+    try:
+        return group_store.update_group(group_id, request.model_dump(exclude_unset=True))
+    except Exception as e:
+        _handle_group_error(e)
+
+
+@app.delete("/groups/{group_id}")
+def delete_group(group_id: str):
+    try:
+        group_store.delete_group(group_id)
+        return {"deleted": True, "group_id": group_id}
+    except Exception as e:
+        _handle_group_error(e)
+
+
+@app.delete("/groups/{group_id}/messages", response_model=GroupDetail)
+def clear_group_messages(group_id: str):
+    try:
+        return group_store.clear_messages(group_id)
+    except Exception as e:
+        _handle_group_error(e)
+
+
+@app.post("/groups/{group_id}/chat/stream")
+def group_chat_stream(group_id: str, request: GroupChatRequest):
+    """P2 多 Bot 群聊流式编排（@路由 + local_handoff 接力）。"""
+    try:
+        group = group_store.get_group(group_id)
+    except Exception as e:
+        _handle_group_error(e)
+    if group is None:
+        raise HTTPException(status_code=404, detail=f"群聊 {group_id!r} 不存在")
+
+    # 显式传了非法 model_id 时在建流前拦截
+    if request.model_id is not None and str(request.model_id).strip():
+        try:
+            models.resolve(request.model_id)
+        except models.UnknownModelError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"未知的模型 ID：{request.model_id}。可选值见 GET /models。",
+            )
+
+    async def events():
+        stream = stream_group_chat(
+            group_id=group_id,
+            question=request.question,
+            bot_store=bot_store,
+            group_store=group_store,
+            model_id=request.model_id,
+            user_context=request.user_context,
+        )
+        try:
+            while True:
+                event = await run_in_threadpool(_next_event, stream)
+                if event is _STREAM_END:
+                    break
+                yield _sse(event).encode("utf-8")
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ---------- 流式对话（SSE） ----------

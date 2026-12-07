@@ -12,18 +12,6 @@ type BotStatus = 'online' | 'running' | 'idle'
 
 const NEW_BOT_COLORS = ['#10B981', '#C4B5FD', '#93C5FD', '#FDBA74', '#FDA4AF', '#F5E6C8']
 
-interface SubChat   { id: string; label: string }
-interface PinnedChat { id: string; label: string; hasActivity: boolean }
-interface Project   { id: string; name: string; pinnedChat: PinnedChat | null; subChats: SubChat[] }
-
-const PROJECTS: Project[] = [
-  {
-    id: 'p1', name: 'Skybot 工作站',
-    pinnedChat: { id: 'pc1', label: '团队主群聊', hasActivity: true },
-    subChats: [],
-  },
-]
-
 function BotAvatar({ color, size = 22 }: { color: string; size?: number }) {
   return (
     <div
@@ -334,18 +322,29 @@ function HistorySessionSection({ activeId, setActiveId }: { activeId: string; se
   )
 }
 
-function ProjectAccordion({ project, activeId, setActiveId }: {
-  project: Project; activeId: string; setActiveId: (id: string) => void
+function GroupSpaceSection({ activeId, setActiveId }: {
+  activeId: string; setActiveId: (id: string) => void
 }) {
-  const [open, setOpen] = useState(project.id === 'p1')
+  const [open, setOpen] = useState(true)
+  const [creating, setCreating] = useState(false)
+  const [groupName, setGroupName] = useState('')
+  const [selectedMembers, setSelectedMembers] = useState<string[]>([])
+  const [submitting, setSubmitting] = useState(false)
+
+  const groups = useChatStreamStore(s => s.groups)
+  const activeGroupId = useChatStreamStore(s => s.activeGroupId)
   const chatMode = useChatStreamStore(s => s.chatMode)
-  const openGroupDemo = useChatStreamStore(s => s.openGroupDemo)
+  const groupRunning = useChatStreamStore(s => !!s.groupController)
+  const openGroupChat = useChatStreamStore(s => s.openGroupChat)
+  const createGroup = useChatStreamStore(s => s.createGroup)
+  const deleteGroup = useChatStreamStore(s => s.deleteGroup)
   const createNewSession = useChatStreamStore(s => s.createNewSession)
+  const bots = useBotStore(s => s.bots)
   const setActiveView = useStore(s => s.setActiveView)
 
-  function openGroupChat(id: string) {
-    setActiveId(id)
-    openGroupDemo()
+  function handleOpenGroup(groupId: string) {
+    setActiveId(`grp-${groupId}`)
+    openGroupChat(groupId)
     setActiveView('chat')
   }
 
@@ -353,6 +352,28 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
     const id = createNewSession()
     setActiveId(id)
     setActiveView('chat')
+  }
+
+  function toggleMember(botId: string) {
+    setSelectedMembers(prev =>
+      prev.includes(botId) ? prev.filter(id => id !== botId) : [...prev, botId]
+    )
+  }
+
+  async function handleCreateGroup(e: React.FormEvent) {
+    e.preventDefault()
+    if (!groupName.trim() || submitting) return
+    setSubmitting(true)
+    try {
+      const created = await createGroup(groupName.trim(), selectedMembers)
+      setGroupName('')
+      setSelectedMembers([])
+      setCreating(false)
+      setActiveId(`grp-${created.id}`)
+      setActiveView('chat')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -364,7 +385,7 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
         {open
           ? <FolderOpen size={13} className="text-zinc-500 shrink-0" />
           : <Folder     size={13} className="text-zinc-500 shrink-0" />}
-        <span className="text-[13px] text-zinc-300 flex-1 truncate">{project.name}</span>
+        <span className="text-[13px] text-zinc-300 flex-1 truncate">Skybot 工作站</span>
         {open
           ? <ChevronDown  size={13} className="text-zinc-600 shrink-0" />
           : <ChevronRight size={13} className="text-zinc-600 shrink-0" />}
@@ -372,17 +393,77 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
 
       {open && (
         <div className="ml-3 pl-2.5 border-l border-[#262626] mt-1 flex flex-col gap-0.5">
-          {project.pinnedChat && (
+          {groups.map(grp => {
+            const isSelected = chatMode === 'group' && (activeGroupId === grp.id || activeId === `grp-${grp.id}`)
+            return (
+              <div
+                key={grp.id}
+                onClick={() => handleOpenGroup(grp.id)}
+                className={[
+                  'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                  isSelected ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+                ].join(' ')}
+              >
+                <Hash size={13} className={isSelected ? 'text-[#10B981] shrink-0' : 'text-zinc-600 shrink-0'} />
+                <span className="text-[13px] flex-1 truncate">{grp.name}</span>
+                {isSelected && groupRunning && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
+                )}
+                {grp.id !== 'team-main' && (
+                  <button
+                    type="button"
+                    title="删除群聊"
+                    onClick={e => { e.stopPropagation(); void deleteGroup(grp.id) }}
+                    className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+
+          {creating ? (
+            <form onSubmit={handleCreateGroup} className="my-1 p-2 rounded-lg bg-[#161616] border border-[#262626] flex flex-col gap-1.5">
+              <input
+                value={groupName}
+                onChange={e => setGroupName(e.target.value)}
+                placeholder="群聊名称"
+                autoFocus
+                className="w-full text-[12px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+              />
+              {bots.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {bots.map(b => {
+                    const checked = selectedMembers.includes(b.id)
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => toggleMember(b.id)}
+                        className={`text-[11px] px-1.5 py-0.5 rounded border transition-colors ${checked ? 'border-[#10B981] text-[#10B981] bg-[#10B981]/10' : 'border-[#262626] text-zinc-400'}`}
+                      >
+                        {b.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <div className="text-[10px] text-zinc-600">不选成员默认拉入全部启用 Bot</div>
+              <div className="flex justify-end gap-1">
+                <button type="button" onClick={() => setCreating(false)} className="text-[11px] px-2 py-0.5 text-zinc-500">取消</button>
+                <button type="submit" disabled={!groupName.trim() || submitting} className="text-[11px] px-2.5 py-0.5 rounded bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40">
+                  {submitting ? '创建中…' : '创建'}
+                </button>
+              </div>
+            </form>
+          ) : (
             <div
-              onClick={() => openGroupChat(project.pinnedChat!.id)}
-              className={[
-                'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                chatMode === 'group' && activeId === project.pinnedChat.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
-              ].join(' ')}
+              onClick={() => setCreating(true)}
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
             >
-              <Hash size={13} className={chatMode === 'group' && activeId === project.pinnedChat.id ? 'text-[#10B981] shrink-0' : 'text-zinc-600 shrink-0'} />
-              <span className="text-[13px] flex-1 truncate">{project.pinnedChat.label}</span>
-              {project.pinnedChat.hasActivity && <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />}
+              <Plus size={12} className="shrink-0" />
+              <span className="text-[12px]">新建群聊</span>
             </div>
           )}
 
@@ -403,6 +484,7 @@ export function SecondarySidebar() {
   const [activeId, setActiveId] = useState('')
   const createNewSession = useChatStreamStore(s => s.createNewSession)
   const loadSessions = useChatStreamStore(s => s.loadSessions)
+  const loadGroups = useChatStreamStore(s => s.loadGroups)
   const loadBots = useBotStore(s => s.loadBots)
   const loaded = useBotStore(s => s.loaded)
   const setActiveView = useStore(s => s.setActiveView)
@@ -410,7 +492,8 @@ export function SecondarySidebar() {
   useEffect(() => {
     if (!loaded) void loadBots()
     void loadSessions()
-  }, [loaded, loadBots, loadSessions])
+    void loadGroups()
+  }, [loaded, loadBots, loadGroups, loadSessions])
 
   function openNewChat() {
     const newId = createNewSession()
@@ -463,9 +546,7 @@ export function SecondarySidebar() {
         <div>
           <SectionHeader label="项目空间" addTitle="新建项目" />
           <div className="flex flex-col gap-1">
-            {PROJECTS.map(p => (
-              <ProjectAccordion key={p.id} project={p} activeId={activeId} setActiveId={setActiveId} />
-            ))}
+            <GroupSpaceSection activeId={activeId} setActiveId={setActiveId} />
           </div>
         </div>
       </div>

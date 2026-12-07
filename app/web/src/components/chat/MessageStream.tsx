@@ -1,77 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, FileCode, RefreshCw } from 'lucide-react'
-import { TEAM_BOTS, MOCK_STREAM, STATUS_COLOR, type StreamItem, type TraceBlock, type FileDiff, type TeamBot } from './chatData'
+import { Check, ChevronDown, RefreshCw } from 'lucide-react'
+import { STATUS_COLOR, type TeamBot } from './chatData'
 import type { LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
-
-// ── A2A 交接条 ───────────────────────────────────────────────────────────
-function HandoffStrip({ item }: { item: Extract<StreamItem, { kind: 'handoff' }> }) {
-  const from = TEAM_BOTS.find(b => b.id === item.fromId)
-  const to   = TEAM_BOTS.find(b => b.id === item.toId)
-  return (
-    <div className="flex items-center gap-2 py-1 px-2 select-none" aria-label="任务交接">
-      <div className="flex-1 h-px bg-[#262626]" />
-      <span className="text-[11px] text-zinc-500 whitespace-nowrap">
-        {from?.name ?? item.fromId}
-        <span className="mx-1.5 text-zinc-600">──</span>
-        交接任务：{item.task}
-        <span className="mx-1.5 text-zinc-600">──▶</span>
-        {to?.name ?? item.toId}
-      </span>
-      <div className="flex-1 h-px bg-[#262626]" />
-    </div>
-  )
-}
-
-// ── Trace 卡 ─────────────────────────────────────────────────────────────
-function TraceCard({ trace }: { trace: TraceBlock }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="mb-2">
-      <button
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        className="w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#161616]/70 hover:bg-[#161616] text-xs text-zinc-400 transition-colors"
-      >
-        <span className="flex-1">已执行 {trace.steps.length} 步 · {trace.summary} · {trace.total}</span>
-        <ChevronDown size={12} strokeWidth={1.75} className={`text-zinc-600 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {open && (
-        <div className="mt-1 ml-3 flex flex-col gap-1 border-l border-[#262626] pl-3 py-1">
-          {trace.steps.map((s, i) => (
-            <div key={i} className="flex items-start gap-2 text-[11px] text-zinc-400">
-              <Check size={10} strokeWidth={2.5} className="mt-0.5 text-[#10B981] shrink-0" />
-              <span className="font-mono text-zinc-300">{s.tool}</span>
-              <span className="text-zinc-500 flex-1 min-w-0 truncate">{s.args}</span>
-              <span className="text-zinc-600 shrink-0">{s.dur}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ── 文件 Diff 卡 ─────────────────────────────────────────────────────────
-function FileDiffCard({ diff, onOpen }: { diff: FileDiff; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="mt-2 w-full max-w-[320px] bg-[#161616] border border-[#262626] hover:border-zinc-600 rounded-xl px-3.5 py-2 flex items-center justify-between transition-colors text-left"
-    >
-      <div className="flex items-center gap-2">
-        <FileCode size={14} strokeWidth={1.75} className="text-zinc-500 shrink-0" />
-        <span className="text-[12px] text-zinc-200">{diff.file}</span>
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="text-[12px] font-mono text-[#10B981]">+{diff.add}</span>
-        <span className="text-[12px] font-mono text-[#EF4444]">-{diff.del}</span>
-        <span className="text-[11px] text-zinc-500 ml-1">查看 Diff →</span>
-      </div>
-    </button>
-  )
-}
+import { useBotStore, toTeamBot } from '../../stores/botStore'
 
 // ── Live Trace Card (real data from SSE) ─────────────────────────────────
 function LiveTraceCard({ steps }: { steps: LiveTraceStep[] }) {
@@ -203,59 +135,38 @@ function LiveUserBubble({ msg }: { msg: LiveMessage }) {
     </div>
   )
 }
-function UserBubble({ item }: { item: Extract<StreamItem, { kind: 'user' }> }) {
+
+// ── Live Handoff Strip (P2 真实交接条) ────────────────────────────────────
+function LiveHandoffStrip({ msg, bots }: { msg: LiveMessage; bots: TeamBot[] }) {
+  const fromName = bots.find(b => b.id === msg.fromBot)?.name ?? msg.fromBot ?? 'Bot'
+  const toName = bots.find(b => b.id === msg.toBot)?.name ?? msg.toBot ?? 'Bot'
   return (
-    <div className="flex justify-end gap-3 max-w-[640px] self-end">
-      <div className="relative">
-        {item.note && (
-          <div className="text-[11px] text-zinc-500 mb-1 text-right pr-1">中途补充</div>
-        )}
-        <div className="bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed">
-          {item.text}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ── Bot 消息 ─────────────────────────────────────────────────────────────
-function BotMessage({ item, showTrace, onOpenBot, onOpenFiles }: {
-  item: Extract<StreamItem, { kind: 'bot' }>
-  showTrace: boolean
-  onOpenBot: (id: string) => void
-  onOpenFiles: () => void
-}) {
-  const bot = TEAM_BOTS.find(b => b.id === item.botId) ?? TEAM_BOTS[0]
-  const dotColor = STATUS_COLOR[bot.status]
-
-  return (
-    <div className="flex flex-col max-w-[640px] self-start w-full">
-      <div
-        className="flex items-center gap-2 mb-2 cursor-pointer group"
-        onClick={() => onOpenBot(bot.id)}
-        role="button" tabIndex={0}
-        onKeyDown={e => e.key === 'Enter' && onOpenBot(bot.id)}
-      >
-        <DotAvatar color={bot.color} size={26} />
-        <span className="text-[13px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors">{bot.name}</span>
-        <span className="text-[11px] text-zinc-500">{bot.baseRole}</span>
-        <span className="text-[11px] text-zinc-600">{item.time}</span>
-        <span className="w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" style={{ backgroundColor: dotColor }} />
-      </div>
-
-      {item.trace && showTrace && <TraceCard trace={item.trace} />}
-
-      <div className="text-[14px] text-zinc-100 leading-relaxed whitespace-pre-wrap pl-0.5">
-        {item.text}
-      </div>
-
-      {item.fileDiff && <FileDiffCard diff={item.fileDiff} onOpen={onOpenFiles} />}
+    <div className="flex items-center gap-2 py-1 px-2 select-none" aria-label="任务交接">
+      <div className="flex-1 h-px bg-[#262626]" />
+      <span className="text-[11px] text-zinc-400 whitespace-nowrap max-w-[80%] truncate" title={msg.reason || msg.task}>
+        <span className="text-zinc-200 font-medium">{fromName}</span>
+        <span className="mx-1.5 text-zinc-600">──</span>
+        交接任务：{msg.task || '协作接力'}
+        <span className="mx-1.5 text-zinc-600">──▶</span>
+        <span className="text-[#10B981] font-medium">{toName}</span>
+      </span>
+      <div className="flex-1 h-px bg-[#262626]" />
     </div>
   )
 }
 
 // ── 消息流 ───────────────────────────────────────────────────────────────
-export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, liveMessages, chatMode, bot, onRetry }: {
+export function MessageStream({
+  showTrace,
+  showHandoff,
+  onOpenBot,
+  liveMessages,
+  chatMode,
+  bot,
+  groupName,
+  groupMembers,
+  onRetry,
+}: {
   showTrace: boolean
   showHandoff: boolean
   onOpenBot: (id: string) => void
@@ -263,52 +174,57 @@ export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, 
   liveMessages: LiveMessage[]
   chatMode: 'single' | 'group'
   bot: TeamBot
+  groupName?: string
+  groupMembers?: TeamBot[]
   onRetry?: () => void
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const isGroup = chatMode === 'group'
   const lastMessage = liveMessages[liveMessages.length - 1]
+  const allBotRecords = useBotStore(s => s.bots)
+  const allBots = allBotRecords.map(b => toTeamBot(b))
 
   useEffect(() => {
-    if (!isGroup && lastMessage) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [isGroup, lastMessage])
+    if (lastMessage) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [lastMessage])
 
   return (
     <div className="flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden">
       <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
-        {!isGroup && liveMessages.length > 0 ? (
+        {liveMessages.length > 0 ? (
           liveMessages.map(msg => {
             if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
+            if (msg.kind === 'handoff') {
+              if (!showHandoff) return null
+              return <LiveHandoffStrip key={msg.id} msg={msg} bots={allBots} />
+            }
+            const msgBot = allBots.find(b => b.id === msg.botId) ?? bot
             return (
               <LiveBotBubble
                 key={msg.id}
                 msg={msg}
-                bot={bot}
+                bot={msgBot}
                 showTrace={showTrace}
                 onOpenBot={onOpenBot}
-                onRetry={msg === lastMessage ? onRetry : undefined}
+                onRetry={!isGroup && msg === lastMessage ? onRetry : undefined}
               />
             )
           })
         ) : isGroup ? (
-          <>
-            {MOCK_STREAM.map((item, i) => {
-              if (item.kind === 'user') return <UserBubble key={i} item={item} />
-              if (item.kind === 'handoff') {
-                if (!showHandoff) return null
-                return <HandoffStrip key={i} item={item} />
-              }
-              return (
-                <BotMessage
-                  key={i}
-                  item={item}
-                  showTrace={showTrace}
-                  onOpenBot={onOpenBot}
-                  onOpenFiles={onOpenFiles}
-                />
-              )
-            })}
-          </>
+          /* 真实群聊空态 */
+          <div className="flex flex-col items-center justify-center h-full pt-20 gap-3 select-none">
+            <div className="flex items-center -space-x-2">
+              {(groupMembers?.length ? groupMembers : [bot]).slice(0, 5).map(m => (
+                <div key={m.id} className="rounded-full ring-2 ring-[#0A0A0A]">
+                  <DotAvatar color={m.color} size={34} />
+                </div>
+              ))}
+            </div>
+            <span className="text-[14px] text-zinc-200 font-medium">{groupName || '团队主群聊'}</span>
+            <span className="text-[12.5px] text-zinc-500 text-center max-w-[360px] leading-relaxed">
+              输入 <span className="font-mono text-zinc-300">@Bot名</span> 可点名多位成员依次作答；未 @ 时由 Leader 或首位成员接球，支持自动交接接力。
+            </span>
+          </div>
         ) : (
           /* 单聊空态 */
           <div className="flex flex-col items-center justify-center h-full pt-24 gap-3 select-none">

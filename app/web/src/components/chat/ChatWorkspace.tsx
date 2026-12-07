@@ -35,8 +35,22 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const activeSessionId = useChatStreamStore(s => s.activeSessionId)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const isGroup = chatMode === 'group'
-  const phase = useChatStreamStore(s => s.phase[selectedBotId] ?? 'idle')
-  const toolDetail = useChatStreamStore(s => s.toolDetail[selectedBotId] ?? '')
+
+  // 单聊状态
+  const singlePhase = useChatStreamStore(s => s.phase[selectedBotId] ?? 'idle')
+  const singleToolDetail = useChatStreamStore(s => s.toolDetail[selectedBotId] ?? '')
+  const singleMessages = useChatStreamStore(s => s.messages[activeSessionId] ?? EMPTY_MESSAGES)
+  const singleRunning = useChatStreamStore(s => !!s.controllers[selectedBotId])
+
+  // P2 群聊状态
+  const groups = useChatStreamStore(s => s.groups)
+  const activeGroupId = useChatStreamStore(s => s.activeGroupId)
+  const groupMessages = useChatStreamStore(s => s.groupMessages[activeGroupId] ?? EMPTY_MESSAGES)
+  const groupPhase = useChatStreamStore(s => s.groupPhase)
+  const groupActiveBotId = useChatStreamStore(s => s.groupActiveBotId)
+  const groupToolDetail = useChatStreamStore(s => s.groupToolDetail)
+  const groupRunning = useChatStreamStore(s => !!s.groupController)
+
   const models = useChatStreamStore(s => s.models)
   const botProvider = useChatStreamStore(s => s.botProviderByBot[selectedBotId] ?? 'any')
   const providerUnconfigured = useChatStreamStore(s => s.providerUnconfiguredByBot[selectedBotId] ?? false)
@@ -46,19 +60,42 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const modelsError = useChatStreamStore(s => s.modelsError)
   const loadModels = useChatStreamStore(s => s.loadModels)
   const loadSessions = useChatStreamStore(s => s.loadSessions)
+  const loadGroups = useChatStreamStore(s => s.loadGroups)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const createNewSession = useChatStreamStore(s => s.createNewSession)
-  const messages = useChatStreamStore(s => s.messages[activeSessionId] ?? EMPTY_MESSAGES)
-  const running = useChatStreamStore(s => !isGroup && !!s.controllers[selectedBotId])
+  const clearGroupMessages = useChatStreamStore(s => s.clearGroupMessages)
   const sendMessage = useChatStreamStore(s => s.sendMessage)
   const stopStream = useChatStreamStore(s => s.stopStream)
   const retryLastError = useChatStreamStore(s => s.retryLastError)
+  const sendGroupMessage = useChatStreamStore(s => s.sendGroupMessage)
+  const stopGroupStream = useChatStreamStore(s => s.stopGroupStream)
 
-  const botRecord = bots.find(b => b.id === selectedBotId) ?? bots[0]
-  const bot: TeamBot = botRecord ? toTeamBot(botRecord, running) : FALLBACK_BOT
+  const activeGroup = groups.find(g => g.id === activeGroupId)
+  const enabledBotRecords = bots.filter(b => b.enabled)
+  const groupMemberRecords = activeGroup?.member_ids?.length
+    ? activeGroup.member_ids
+        .map(mid => enabledBotRecords.find(b => b.id === mid))
+        .filter((b): b is NonNullable<typeof b> => !!b)
+    : enabledBotRecords
+  const groupMembers: TeamBot[] = groupMemberRecords.map(b =>
+    toTeamBot(b, groupRunning && groupActiveBotId === b.id)
+  )
+
+  const singleBotRecord = bots.find(b => b.id === selectedBotId) ?? bots[0]
+  const activeGroupBotRecord =
+    (groupActiveBotId ? bots.find(b => b.id === groupActiveBotId) : undefined)
+    ?? groupMemberRecords[0]
+    ?? singleBotRecord
+
+  const displayBotRecord = isGroup ? activeGroupBotRecord : singleBotRecord
+  const running = isGroup ? groupRunning : singleRunning
+  const phase = isGroup ? groupPhase : singlePhase
+  const toolDetail = isGroup ? groupToolDetail : singleToolDetail
+  const messages = isGroup ? groupMessages : singleMessages
+  const bot: TeamBot = displayBotRecord ? toTeamBot(displayBotRecord, running) : FALLBACK_BOT
   const lastMessage = messages[messages.length - 1]
 
-  // 启动时加载真实 Bot 列表与历史会话，确保当前选中的 bot 存在并恢复对应历史消息
+  // 启动时加载真实 Bot、会话与群聊列表
   useEffect(() => {
     let active = true
     void (async () => {
@@ -70,14 +107,16 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         : (list[0]?.id ?? DEFAULT_BOT_ID)
       openSingleChat(resolvedBotId)
       void loadSessions()
+      void loadGroups()
     })()
     return () => { active = false }
-  }, [loadBots, loadSessions, openSingleChat])
+  }, [loadBots, loadGroups, loadSessions, openSingleChat])
 
   useEffect(() => () => {
-    const { controllers } = useChatStreamStore.getState()
-    for (const botId of Object.keys(controllers)) stopStream(botId)
-  }, [stopStream])
+    const state = useChatStreamStore.getState()
+    for (const botId of Object.keys(state.controllers)) stopStream(botId)
+    stopGroupStream()
+  }, [stopGroupStream, stopStream])
 
   function handleCompress() {
     const start = ctxUsed
@@ -92,20 +131,27 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   }
 
   function handleClear() {
-    createNewSession(selectedBotId)
+    if (isGroup) {
+      void clearGroupMessages(activeGroupId)
+    } else {
+      createNewSession(selectedBotId)
+    }
     setCtxUsed(0)
   }
 
   return (
-    <section aria-label={isGroup ? '团队主群聊' : `${bot.name} 1v1`} className="flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative">
-      {/* 悬浮渐隐顶栏：absolute，不占流内高度 */}
+    <section
+      aria-label={isGroup ? (activeGroup?.name || '团队主群聊') : `${bot.name} 1v1`}
+      className="flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative"
+    >
+      {/* 悬浮渐隐顶栏：单聊与群聊均走真实流式状态 */}
       <TopBar
-        demo={isGroup}
+        demo={false}
         bot={bot}
-        phase={isGroup ? 'idle' : phase}
+        phase={phase}
         toolDetail={toolDetail}
         errorDetail={lastMessage?.error?.message}
-        onAbort={running ? () => stopStream(selectedBotId) : undefined}
+        onAbort={running ? () => (isGroup ? stopGroupStream() : stopStream(selectedBotId)) : undefined}
         showTrace={showTrace}
         showHandoff={showHandoff}
         onToggleTrace={() => setShowTrace(v => !v)}
@@ -113,7 +159,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onOpenRightDrawer={onOpenRightDrawer}
       />
       <MessageStream
-        key={isGroup ? 'group-messages' : `messages-${activeSessionId}`}
+        key={isGroup ? `group-${activeGroupId}` : `messages-${activeSessionId}`}
         showTrace={showTrace}
         showHandoff={showHandoff}
         onOpenBot={botId => onOpenRightDrawer('bot', botId)}
@@ -121,25 +167,36 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         liveMessages={messages}
         chatMode={chatMode}
         bot={bot}
-        onRetry={phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
+        groupName={activeGroup?.name}
+        groupMembers={groupMembers}
+        onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
       />
       <ChatComposer
-        key={isGroup ? 'group-composer' : `composer-${selectedBotId}`}
+        key={isGroup ? `group-composer-${activeGroupId}` : `composer-${selectedBotId}`}
         running={running}
-        disabled={isGroup}
+        disabled={false}
         ctxUsed={ctxUsed}
         onCompress={handleCompress}
         onClear={handleClear}
         liveModels={models}
-        botProvider={botProvider}
-        providerUnconfigured={providerUnconfigured}
-        selectedModel={selectedModel}
-        onModelChange={setSelectedModel}
+        botProvider={isGroup ? 'any' : botProvider}
+        providerUnconfigured={isGroup ? false : providerUnconfigured}
+        selectedModel={isGroup ? null : selectedModel}
+        onModelChange={isGroup ? () => {} : setSelectedModel}
         modelsLoading={modelsLoading}
         modelsError={modelsError}
         onRetryModels={() => { void loadModels(selectedBotId) }}
-        onSend={text => { void sendMessage(text) }}
-        onStop={() => stopStream(selectedBotId)}
+        mentionBots={isGroup ? groupMembers : undefined}
+        placeholder={
+          isGroup
+            ? '群聊：输入 @ 点名 Bot（支持多位或交接接力），直接发送则由 Leader 接球'
+            : '随心输入，@ 提及 Bot 或文件，/ 呼出指令'
+        }
+        onSend={text => {
+          if (isGroup) void sendGroupMessage(text)
+          else void sendMessage(text)
+        }}
+        onStop={() => (isGroup ? stopGroupStream() : stopStream(selectedBotId))}
       />
     </section>
   )

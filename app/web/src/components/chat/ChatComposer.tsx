@@ -4,6 +4,8 @@ import {
   Anchor, Compass, Sailboat, ChevronDown, Square,
 } from 'lucide-react'
 import type { ModelItem } from '../../types/api'
+import type { TeamBot } from './chatData'
+import { DotAvatar } from './StatusIsland'
 
 // ── 权限航海图标 ─────────────────────────────────────────────────────────
 const PERM_TIERS = [
@@ -374,6 +376,7 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 export function ChatComposer({
   running, disabled, ctxUsed, onCompress, onClear,
   liveModels, botProvider, providerUnconfigured, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
+  mentionBots, placeholder,
   onSend, onStop,
 }: {
   running: boolean
@@ -389,11 +392,27 @@ export function ChatComposer({
   modelsLoading?: boolean
   modelsError?: boolean
   onRetryModels?: () => void
+  mentionBots?: TeamBot[]
+  placeholder?: string
   onSend: (text: string) => void
   onStop: () => void
 }) {
   const [input, setInput] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // P2：输入末尾为 @xxx 时弹出群成员候选列表
+  const mentionMatch = mentionBots?.length ? input.match(/(?:^|\s)@([^\s@]*)$/) : null
+  const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null
+  const mentionCandidates = mentionQuery !== null && mentionBots
+    ? mentionBots.filter(b =>
+        b.name.toLowerCase().includes(mentionQuery) || b.id.toLowerCase().includes(mentionQuery)
+      )
+    : []
+
+  function insertMention(bot: TeamBot) {
+    setInput(prev => prev.replace(/@[^\s@]*$/, `@${bot.name} `))
+    textareaRef.current?.focus()
+  }
 
   function autoGrow() {
     const el = textareaRef.current; if (!el) return
@@ -410,19 +429,41 @@ export function ChatComposer({
 
   return (
     <div className="px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]">
-      <div className="max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
+      <div className="relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
+        {mentionCandidates.length > 0 && (
+          <div className="absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="px-2 py-1 text-[10.5px] text-zinc-500">选择要 @ 唤醒的 Bot</div>
+            {mentionCandidates.map(b => (
+              <button
+                key={b.id}
+                type="button"
+                onMouseDown={e => { e.preventDefault(); insertMention(b) }}
+                className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors"
+              >
+                <DotAvatar color={b.color} size={18} />
+                <span className="text-[12px] text-zinc-200 truncate">{b.name}</span>
+                <span className="text-[11px] text-zinc-500 ml-auto truncate">{b.role}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           ref={textareaRef}
           value={input}
           onChange={e => { setInput(e.target.value); autoGrow() }}
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (mentionCandidates.length > 0 && mentionQuery !== null) {
+                e.preventDefault()
+                insertMention(mentionCandidates[0])
+                return
+              }
               e.preventDefault(); send()
             }
           }}
           rows={1}
           disabled={disabled}
-          placeholder={disabled ? '团队主群聊演示' : '随心输入，@ 提及 Bot 或文件，/ 呼出指令'}
+          placeholder={placeholder ?? '随心输入，@ 提及 Bot 或文件，/ 呼出指令'}
           aria-label="消息输入框"
           className="bg-transparent resize-none outline-none w-full min-h-[44px] max-h-[160px] text-[14px] text-zinc-100 placeholder:text-zinc-500 leading-relaxed"
         />

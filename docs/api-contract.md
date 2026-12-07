@@ -1,8 +1,8 @@
-# Skybot Agent 接口契约（P0 + P1 现行版）
+# Skybot Agent 接口契约（P0 + P1 + P2 种子版）
 
 > 前后端共用的唯一接口约定。前端只按本文档对接，后端改动必须同步更新它。
-> 兼容原则：**只做增量**。P0 事件名（`status` / `delta` / `trace` / `done` / `error`）与所有旧字段一个不改，
-> 旧请求体（只传 `question`）行为与 P0 完全一致。
+> 兼容原则：**只做增量**。P0/P1 事件名与所有旧字段一个不改，
+> 旧请求体（只传 `question`）行为完全一致。
 
 服务地址默认 `http://127.0.0.1:8000`，无鉴权（本地开发）。所有响应 `Content-Type: application/json`，
 流式接口为 `text/event-stream`。
@@ -251,22 +251,55 @@ data/bots/{bot_id}/
 
 ---
 
-## 5. P2 预留协议（**仅声明结构，当前未实现**）
+## 5. P2 现行接口（种子版）：多 Bot 群聊 `@路由` 与 `handoff` 接力
 
-### 5.1 SSE 预留事件（P0/P1 不下发，前端可先按未知事件忽略）
+### 5.1 群聊管理接口（`data/groups/{group_id}.json`）
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /groups` | 列出群聊摘要；目录为空时自动种子化默认主群聊 `team-main`（`member_ids: []` 表示自动纳入所有已启用 Bot） |
+| `POST /groups` | 新建群聊（`name` 必填，`id`、`member_ids` 可选） |
+| `GET /groups/{group_id}` | 获取群聊元信息与全部历史消息（含 `user` / `bot` / `handoff` 三类条目，供刷新回放） |
+| `PATCH /groups/{group_id}` | 更新群名或成员列表 |
+| `DELETE /groups/{group_id}` | 删除群聊（非法 ID 返 `400`，不存在返 `404`） |
+| `DELETE /groups/{group_id}/messages` | 清空群聊历史消息 |
+
+### 5.2 `POST /groups/{group_id}/chat/stream` — 群聊多 Bot 流式编排（SSE）
+
+请求体：
 
 ```jsonc
-// handoff：任务移交给另一个 bot
-{ "type": "handoff", "from_bot": "skybot", "to_bot": "assistant-pm",
-  "reason": "需要产品排期", "run_id": "…", "bot_id": "skybot" }
+{
+  "question": "@助手A 帮我规划一下，需要计算可以交给 @助手B",
+  "model_id": null,         // 可选：留空时每个 Bot 各自走自己绑定的 provider/default_model
+  "user_context": null
+}
+```
 
-// approval_required：需要用户批准（对应 permission_mode = "ask" / "accept_edits"）
+路由与编排规则：
+1. **`@路由`**：按出现顺序匹配消息中的 `@Bot名` 或 `@bot_id`（支持同时 `@` 多个 Bot 依次回复）；未 `@` 任何人时默认由群内 `is_leader=true` 的 Bot 响应，若无 Leader 则由首位已启用 Bot 响应。
+2. **`handoff` 接力**：群聊模式自动为发言 Bot 注入 `local_handoff(to_bot, task, reason)` 工具；禁止自转、禁止转给群外 Bot，单轮用户触发最多 **3 跳（`MAX_HANDOFF_DEPTH = 3`）** 防死循环。
+3. **SSE 事件序列**：
+   - `status`：`{ "type": "status", "phase": "thinking|tool_running|responding", "detail"?, "bot_id", "turn_id", "run_id" }`
+   - `trace`：`{ "type": "trace", "item": TraceItem, "bot_id", "turn_id", "run_id" }`
+   - `delta`：`{ "type": "delta", "text": "...", "bot_id", "turn_id", "run_id" }`
+   - `bot_done`：`{ "type": "bot_done", "answer": "...", "trace": [...], "bot_id", "turn_id", "run_id" }`
+   - `handoff`：`{ "type": "handoff", "from_bot": "...", "to_bot": "...", "task": "...", "reason": "...", "bot_id": "<to_bot>", "run_id": "..." }`
+   - `done`：`{ "type": "done", "turns": 2, "handoffs": 1, "run_id": "..." }`
+   - `error`：`{ "type": "error", "message": "...", "code"?, "retryable", "bot_id"?, "turn_id"?, "run_id" }`
+
+---
+
+## 6. 后续预留事件（树苗 / 大树阶段）
+
+```jsonc
+// approval_required：高危操作审批卡片（对应 permission_mode = "ask" / "accept_edits"）
 { "type": "approval_required", "action": "write_file", "write_scope": "app/",
-  "paths": ["app/main.py"], "run_id": "…", "bot_id": "skybot" }
+  "paths": ["app/main.py"], "run_id": "…", "bot_id": "bot" }
 
-// file_diff：文件改动预览（P2 文件编辑）
+// file_diff：文件改动预览
 { "type": "file_diff", "path": "app/main.py", "change": "modify",
-  "diff": "@@ -1,3 +1,4 @@\n…", "run_id": "…", "bot_id": "skybot" }
+  "diff": "@@ -1,3 +1,4 @@\n…", "run_id": "…", "bot_id": "bot" }
 ```
 
 兼容要求：前端遇到不认识的事件类型必须安全忽略，不得中断渲染。

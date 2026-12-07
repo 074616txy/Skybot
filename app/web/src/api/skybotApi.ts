@@ -4,10 +4,20 @@ import type {
   BotTextFile,
   BotUpdatePayload,
   ChatStreamRequest,
+  GroupChatRequest,
+  GroupCreatePayload,
+  GroupDetail,
+  GroupSummary,
   ModelsResponse,
   SSEDoneEvent,
   SSEErrorEvent,
   SSEDeltaEvent,
+  SSEGroupBotDoneEvent,
+  SSEGroupDeltaEvent,
+  SSEGroupDoneEvent,
+  SSEGroupStatusEvent,
+  SSEGroupTraceEvent,
+  SSEHandoffEvent,
   SSEStatusEvent,
   SSETraceEvent,
   SessionMessagesResponse,
@@ -150,6 +160,140 @@ export async function fetchSessionMessages(sessionId: string): Promise<SessionMe
 export async function deleteSessionApi(sessionId: string): Promise<{ deleted: boolean; session_id: string }> {
   const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
   return parseJsonOrThrow<{ deleted: boolean; session_id: string }>(res)
+}
+
+// ── P2: Group Chat & Multi-Bot Orchestration APIs ────────────────────────
+
+export async function fetchGroups(): Promise<GroupSummary[]> {
+  const res = await fetch('/groups')
+  const data = await parseJsonOrThrow<{ groups: GroupSummary[] }>(res)
+  return data.groups ?? []
+}
+
+export async function createGroupApi(payload: GroupCreatePayload): Promise<GroupDetail> {
+  const res = await fetch('/groups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<GroupDetail>(res)
+}
+
+export async function fetchGroupDetail(groupId: string): Promise<GroupDetail> {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}`)
+  return parseJsonOrThrow<GroupDetail>(res)
+}
+
+export async function clearGroupMessagesApi(groupId: string): Promise<GroupDetail> {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}/messages`, { method: 'DELETE' })
+  return parseJsonOrThrow<GroupDetail>(res)
+}
+
+export async function deleteGroupApi(groupId: string): Promise<{ deleted: boolean; group_id: string }> {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; group_id: string }>(res)
+}
+
+export interface GroupStreamHandlers {
+  onStatus?: (e: SSEGroupStatusEvent) => void
+  onDelta:   (e: SSEGroupDeltaEvent)  => void
+  onTrace?:  (e: SSEGroupTraceEvent)  => void
+  onBotDone: (e: SSEGroupBotDoneEvent) => void
+  onHandoff: (e: SSEHandoffEvent) => void
+  onDone:    (e: SSEGroupDoneEvent)   => void
+  onError:   (e: SSEErrorEvent)  => void
+}
+
+export async function streamGroupChat(
+  groupId: string,
+  req: GroupChatRequest,
+  handlers: GroupStreamHandlers,
+  signal: AbortSignal,
+): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(`/groups/${encodeURIComponent(groupId)}/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+      signal,
+    })
+  } catch (err) {
+    if (signal.aborted || (err as Error).name === 'AbortError') return
+    handlers.onError({ type: 'error', message: '网络连接失败，请检查网络后重试。', retryable: true })
+    return
+  }
+
+  if (!res.ok) {
+    let detail = `请求失败（${res.status}）`
+    try {
+      const j = await res.json() as { detail?: unknown }
+      if (typeof j?.detail === 'string' && j.detail) detail = j.detail
+    } catch {}
+    if (signal.aborted) return
+    handlers.onError({ type: 'error', message: detail, retryable: res.status >= 500 })
+    return
+  }
+
+  const reader = res.body?.getReader()
+  if (!reader) {
+    handlers.onError({ type: 'error', message: '流响应不可读', retryable: true })
+    return
+  }
+
+  const decoder = new TextDecoder()
+  let buf = ''
+  let terminal = false
+
+  function processChunk(chunk: string) {
+    const frames = (buf + chunk).split(/\r?\n\r?\n/)
+    buf = frames.pop() ?? ''
+    for (const frame of frames) {
+      if (signal.aborted || terminal) break
+      let eventType = ''
+      const dataLines: string[] = []
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) eventType = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+      }
+      if (!dataLines.length) continue
+      let payload: Record<string, unknown>
+      try { payload = JSON.parse(dataLines.join('\n')) } catch { continue }
+      if (!payload || typeof payload !== 'object') continue
+      const type = (payload.type as string) || eventType
+      if (type === 'status') handlers.onStatus?.(payload as unknown as SSEGroupStatusEvent)
+      else if (type === 'delta') handlers.onDelta(payload as unknown as SSEGroupDeltaEvent)
+      else if (type === 'trace') handlers.onTrace?.(payload as unknown as SSEGroupTraceEvent)
+      else if (type === 'bot_done') handlers.onBotDone(payload as unknown as SSEGroupBotDoneEvent)
+      else if (type === 'handoff') handlers.onHandoff(payload as unknown as SSEHandoffEvent)
+      else if (type === 'error') handlers.onError(payload as unknown as SSEErrorEvent)
+      else if (type === 'done') {
+        terminal = true
+        handlers.onDone(payload as unknown as SSEGroupDoneEvent)
+      }
+    }
+  }
+
+  try {
+    while (!terminal && !signal.aborted) {
+      const { done, value } = await reader.read()
+      if (done) {
+        processChunk(decoder.decode() + '\n\n')
+        if (!terminal && !signal.aborted) {
+          handlers.onError({ type: 'error', message: '群聊流式连接意外中断。', retryable: true })
+        }
+        break
+      }
+      processChunk(decoder.decode(value, { stream: true }))
+    }
+  } catch (err) {
+    if (!terminal && !signal.aborted && (err as Error).name !== 'AbortError') {
+      handlers.onError({ type: 'error', message: '群聊流式连接意外中断。', retryable: true })
+    }
+  } finally {
+    if (terminal) void reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
 }
 
 // ── SSE Streaming Chat ───────────────────────────────────────────────────
