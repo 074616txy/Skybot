@@ -34,12 +34,14 @@ from app.projects import (
     ProjectStore,
 )
 from app.projects.native import (
+    build_project_file_tree,
     clone_git_project,
     create_new_project_folder,
     current_platform_label,
     default_projects_parent_dir,
     pick_local_folder,
 )
+from app.tools.workspace import resolve_sandbox_path
 from app.schemas.bots import (
     BotCreateRequest,
     BotListResponse,
@@ -496,6 +498,48 @@ def delete_project(project_id: str):
         return {"deleted": True, "project_id": project_id}
     except Exception as e:
         _handle_project_error(e)
+
+
+@app.get("/projects/{project_id}/files")
+def list_project_files(project_id: str, depth: int = 4):
+    """读取项目绑定本地目录的真实文件树（供右侧抽屉「项目文件」展示）。"""
+    try:
+        rec = project_store.get_project(project_id)
+    except Exception as e:
+        _handle_project_error(e)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"项目 {project_id!r} 不存在")
+    ws = rec.get("workspace_path")
+    if not ws:
+        return {"project_id": project_id, "workspace_path": None, "nodes": []}
+    clamped_depth = max(1, min(6, depth))
+    nodes = build_project_file_tree(ws, max_depth=clamped_depth)
+    return {"project_id": project_id, "workspace_path": ws, "nodes": nodes}
+
+
+@app.get("/projects/{project_id}/file")
+def read_project_file(project_id: str, path: str):
+    """只读预览项目工作区内的单个文本文件（受路径沙箱与 .env 安全红线保护）。"""
+    try:
+        rec = project_store.get_project(project_id)
+    except Exception as e:
+        _handle_project_error(e)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"项目 {project_id!r} 不存在")
+    ws = rec.get("workspace_path")
+    if not ws:
+        raise HTTPException(status_code=400, detail="该项目尚未绑定本地工作目录")
+    try:
+        target = resolve_sandbox_path(ws, path)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"文件不存在：{path}")
+    text = target.read_text(encoding="utf-8", errors="replace")
+    truncated = len(text) > 32000
+    if truncated:
+        text = text[:32000] + "\n\n...（文件过长，仅预览前 32000 字符）"
+    return {"project_id": project_id, "path": path, "content": text, "truncated": truncated}
 
 
 # ---------- P2：多 Bot 群聊管理与流式编排接口 ----------

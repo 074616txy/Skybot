@@ -11,6 +11,7 @@ import { BotAvatar } from './drawer/BotAvatar'
 import { BotSettingsView, Toggle, type SettingsPage } from './drawer/BotSettingsView'
 import type { DrawerBot, ConnectorItem } from './drawer/types'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../stores/chatStreamStore'
+import { fetchProjectFiles, readProjectFileApi, type ProjectFileNode } from '../api/skybotApi'
 import {
   PERMISSION_ORDER,
   serializeMemoryMarkdown,
@@ -62,22 +63,6 @@ const PRESET_CONNECTORS = [
   { id:'web',   name:'Web 检索',     icon: <Globe    size={16} strokeWidth={1.75}/> },
   { id:'notion',name:'Notion',       icon: <FileText size={16} strokeWidth={1.75}/> },
   { id:'ctx7',  name:'Context7',     icon: <Zap      size={16} strokeWidth={1.75}/> },
-]
-
-const FILE_TREE_MOCK = [
-  { path:'app/web/src/components/', isDir:true, expanded:true, children:[
-    { path:'NavRail.tsx',           badge:{ label:'+新增',    color:'#10B981' } },
-    { path:'SecondarySidebar.tsx',  badge:{ label:'+128 -14', color:'#10B981' } },
-    { path:'chat/', isDir:true, expanded:true, children:[
-      { path:'ChatWorkspace.tsx' }, { path:'StatusIsland.tsx' },
-      { path:'MessageStream.tsx' }, { path:'ChatComposer.tsx' },
-    ]},
-  ]},
-  { path:'app/web/src/', isDir:true, expanded:false, children:[
-    { path:'App.tsx' }, { path:'store.ts' },
-  ]},
-  { path:'app/core/llm/', isDir:true, expanded:false, children:[] },
-  { path:'docs/', isDir:true, expanded:false, children:[{ path:'ui-reference-map.md' }] },
 ]
 
 const BOT_ARCHIVE_MOCK = [
@@ -485,7 +470,42 @@ function AddConnectorModal({ bot, onAdd, onClose }: {
 
 // ── 文件视图 ───────────────────────────────────────────────────────────────
 
-type TreeNode = { path: string; isDir?: boolean; expanded?: boolean; children?: TreeNode[]; badge?: { label: string; color: string } }
+type TreeNode = {
+  name?: string
+  path: string
+  isDir?: boolean
+  expanded?: boolean
+  children?: TreeNode[]
+  badge?: { label: string; color: string }
+}
+
+function toTreeNodes(list: ProjectFileNode[], depth = 0): TreeNode[] {
+  return list.map(n => ({
+    name: n.name,
+    path: n.path,
+    isDir: n.is_dir,
+    expanded: depth === 0,
+    children: n.children ? toTreeNodes(n.children, depth + 1) : undefined,
+  }))
+}
+
+function filterTreeNodes(nodes: TreeNode[], query: string): TreeNode[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return nodes
+  const result: TreeNode[] = []
+  for (const node of nodes) {
+    const label = (node.name ?? node.path).toLowerCase()
+    const filteredChildren = node.children ? filterTreeNodes(node.children, q) : []
+    if (label.includes(q) || node.path.toLowerCase().includes(q) || filteredChildren.length > 0) {
+      result.push({
+        ...node,
+        expanded: filteredChildren.length > 0 ? true : node.expanded,
+        children: node.children ? filteredChildren : undefined,
+      })
+    }
+  }
+  return result
+}
 
 function FileTree({ nodes, depth = 0, highlighted, onHighlight }: {
   nodes: TreeNode[]; depth?: number; highlighted: string; onHighlight: (p: string) => void
@@ -495,29 +515,35 @@ function FileTree({ nodes, depth = 0, highlighted, onHighlight }: {
   )
   return (
     <div>
-      {nodes.map(node => (
-        <div key={node.path}>
-          <div
-            className={`flex items-center gap-1.5 py-1 px-1.5 rounded-md group cursor-pointer hover:bg-white/[0.03] transition-colors duration-150 ${highlighted === node.path ? 'bg-white/[0.05]' : ''}`}
-            style={{ paddingLeft: depth * 12 + 6 }}
-            onClick={() => { if (node.isDir) setExpanded(e => ({ ...e, [node.path]: !e[node.path] })); else onHighlight(node.path) }}
-          >
-            {node.isDir
-              ? <ChevronRight size={11} strokeWidth={1.75} className={`text-zinc-600 flex-shrink-0 transition-transform duration-150 ${expanded[node.path] ? 'rotate-90' : ''}`} />
-              : <span className="w-3 flex-shrink-0" />}
-            <Folder size={12} strokeWidth={1.75} className={`flex-shrink-0 ${node.isDir ? 'text-zinc-500' : 'text-zinc-600'}`} />
-            <span className={`text-[12px] flex-1 min-w-0 truncate ${highlighted === node.path ? 'text-zinc-100' : 'text-zinc-300'}`}>{node.path}</span>
-            {node.badge && <span className="text-[10px] font-mono flex-shrink-0" style={{ color: node.badge.color }}>{node.badge.label}</span>}
-            {!node.isDir && (
-              <button type="button" title="引用到输入框" onClick={e => e.stopPropagation()}
-                className="text-[10px] text-zinc-600 hover:text-[#10B981] opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex-shrink-0 focus:outline-none focus-visible:outline-none">@</button>
+      {nodes.map(node => {
+        const displayName = node.name ?? node.path
+        const isOpen = expanded[node.path] ?? node.expanded ?? false
+        return (
+          <div key={node.path}>
+            <div
+              className={`flex items-center gap-1.5 py-1 px-1.5 rounded-md group cursor-pointer hover:bg-white/[0.03] transition-colors duration-150 ${highlighted === node.path ? 'bg-white/[0.05]' : ''}`}
+              style={{ paddingLeft: depth * 12 + 6 }}
+              title={node.path}
+              onClick={() => {
+                if (node.isDir) setExpanded(e => ({ ...e, [node.path]: !isOpen }))
+                else onHighlight(node.path)
+              }}
+            >
+              {node.isDir
+                ? <ChevronRight size={11} strokeWidth={1.75} className={`text-zinc-600 flex-shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-90' : ''}`} />
+                : <span className="w-3 flex-shrink-0" />}
+              {node.isDir
+                ? <Folder size={12} strokeWidth={1.75} className="flex-shrink-0 text-[#10B981]/70" />
+                : <FileText size={12} strokeWidth={1.75} className="flex-shrink-0 text-zinc-500" />}
+              <span className={`text-[12px] flex-1 min-w-0 truncate ${highlighted === node.path ? 'text-zinc-100' : 'text-zinc-300'}`}>{displayName}</span>
+              {node.badge && <span className="text-[10px] font-mono flex-shrink-0" style={{ color: node.badge.color }}>{node.badge.label}</span>}
+            </div>
+            {node.isDir && node.children && isOpen && (
+              <FileTree nodes={node.children} depth={depth + 1} highlighted={highlighted} onHighlight={onHighlight} />
             )}
           </div>
-          {node.isDir && node.children && expanded[node.path] && (
-            <FileTree nodes={node.children} depth={depth + 1} highlighted={highlighted} onHighlight={onHighlight} />
-          )}
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -526,6 +552,71 @@ function FilesView() {
   const [subTab, setSubTab] = useState<'project' | 'archive'>('project')
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState('')
+  const [manualProjectId, setManualProjectId] = useState<string>('')
+  const [treeNodes, setTreeNodes] = useState<TreeNode[]>([])
+  const [workspacePath, setWorkspacePath] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ path: string; content: string } | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+
+  const projects = useChatStreamStore(s => s.projects)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
+  const chatMode = useChatStreamStore(s => s.chatMode)
+  const activeGroupId = useChatStreamStore(s => s.activeGroupId)
+  const groups = useChatStreamStore(s => s.groups)
+
+  // 自动优先锁定当前聊天所在项目，其次第一个绑定了本地目录的项目
+  const groupProjectId = chatMode === 'group'
+    ? groups.find(g => g.id === activeGroupId)?.project_id ?? null
+    : null
+  const firstBoundProject = projects.find(p => !!p.workspace_path)?.id ?? projects[0]?.id ?? ''
+  const resolvedProjectId =
+    (manualProjectId && projects.some(p => p.id === manualProjectId) ? manualProjectId : '')
+    || activeProjectId
+    || groupProjectId
+    || firstBoundProject
+
+  async function refreshTree(projectId: string) {
+    if (!projectId) return
+    setLoading(true)
+    setLoadErr(null)
+    try {
+      const data = await fetchProjectFiles(projectId, 4)
+      setWorkspacePath(data.workspace_path)
+      setTreeNodes(toTreeNodes(data.nodes))
+    } catch (err) {
+      setLoadErr((err as Error).message)
+      setTreeNodes([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (subTab === 'project' && resolvedProjectId) {
+      setPreview(null)
+      setHighlighted('')
+      void refreshTree(resolvedProjectId)
+    }
+  }, [subTab, resolvedProjectId])
+
+  async function handleSelectFile(relPath: string) {
+    setHighlighted(relPath)
+    if (!resolvedProjectId || subTab !== 'project') return
+    setPreviewLoading(true)
+    try {
+      const data = await readProjectFileApi(resolvedProjectId, relPath)
+      setPreview({ path: data.path, content: data.content })
+    } catch (err) {
+      setPreview({ path: relPath, content: `无法预览：${(err as Error).message}` })
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
+
+  const visibleNodes = filterTreeNodes(treeNodes, query)
+
   return (
     <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 flex flex-col gap-2.5 [&::-webkit-scrollbar]:hidden">
       <div className="flex gap-1.5 p-0.5 rounded-lg bg-[#161616] border border-[#262626]">
@@ -536,23 +627,83 @@ function FilesView() {
           </button>
         ))}
       </div>
+
+      {subTab === 'project' && projects.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <select
+            value={resolvedProjectId}
+            onChange={e => setManualProjectId(e.target.value)}
+            aria-label="选择要查看的项目"
+            className="w-full text-[12px] px-2.5 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/50"
+          >
+            {projects.map(p => (
+              <option key={p.id} value={p.id}>
+                {p.name}{p.workspace_path ? '' : '（未绑定目录）'}
+              </option>
+            ))}
+          </select>
+          {workspacePath && (
+            <div className="text-[10.5px] font-mono text-zinc-500 truncate px-1" title={workspacePath}>
+              {workspacePath}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center gap-2">
         <input value={query} onChange={e => setQuery(e.target.value)} placeholder="查找文件..."
           className="flex-1 min-w-0 text-[12px] px-2.5 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/50 transition-colors duration-150" />
-        <button type="button" className="text-zinc-500 hover:text-zinc-300 transition-colors duration-150 focus:outline-none focus-visible:outline-none">
-          <RefreshCw size={14} strokeWidth={1.75} />
+        <button
+          type="button"
+          title="刷新目录"
+          onClick={() => { if (resolvedProjectId) void refreshTree(resolvedProjectId) }}
+          className="text-zinc-500 hover:text-zinc-300 transition-colors duration-150 focus:outline-none focus-visible:outline-none"
+        >
+          <RefreshCw size={14} strokeWidth={1.75} className={loading ? 'animate-spin text-[#10B981]' : ''} />
         </button>
       </div>
+
       {subTab === 'project' ? (
         <>
-          <FileTree nodes={FILE_TREE_MOCK} highlighted={highlighted} onHighlight={setHighlighted} />
-          <div className="mt-1 flex items-center gap-2 bg-[#161616] border border-[#262626] rounded-xl px-3.5 py-2.5">
-            <FileCode size={14} strokeWidth={1.75} className="text-zinc-500 flex-shrink-0" />
-            <span className="text-[12px] text-zinc-300 flex-1 truncate">SecondarySidebar.tsx</span>
-            <span className="text-[11px] font-mono text-[#10B981]">+128</span>
-            <span className="text-[11px] font-mono text-[#EF4444]">-14</span>
-            <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors duration-150 whitespace-nowrap focus:outline-none focus-visible:outline-none">查看 Diff →</button>
-          </div>
+          {loadErr && <div className="text-[11.5px] text-[#EF4444] px-1">{loadErr}</div>}
+          {!loading && !workspacePath ? (
+            <div className="px-2 py-6 text-center text-[12px] text-zinc-500 leading-relaxed">
+              当前项目尚未绑定本地文件夹。<br />
+              请在左侧「项目空间」点 + 选择「浏览文件夹...」或切换已绑定的项目。
+            </div>
+          ) : visibleNodes.length === 0 && !loading ? (
+            <div className="px-2 py-4 text-center text-[12px] text-zinc-500">
+              {query ? '没有匹配的文件' : '目录为空'}
+            </div>
+          ) : (
+            <FileTree
+              key={`${resolvedProjectId}-${query ? 'q' : 'all'}-${treeNodes.length}`}
+              nodes={visibleNodes}
+              highlighted={highlighted}
+              onHighlight={p => { void handleSelectFile(p) }}
+            />
+          )}
+
+          {(preview || previewLoading) && (
+            <div className="mt-1 rounded-xl bg-[#111316] border border-[#262626] overflow-hidden flex flex-col">
+              <div className="px-3 py-1.5 border-b border-[#262626] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <FileCode size={13} className="text-[#10B981] shrink-0" />
+                  <span className="text-[11.5px] font-mono text-zinc-200 truncate">{preview?.path || highlighted}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  className="text-zinc-500 hover:text-zinc-200 text-[11px] cursor-pointer"
+                >
+                  关闭
+                </button>
+              </div>
+              <pre className="p-2.5 text-[11px] font-mono text-zinc-300 max-h-[240px] overflow-auto whitespace-pre-wrap break-all">
+                {previewLoading ? '读取中…' : preview?.content}
+              </pre>
+            </div>
+          )}
         </>
       ) : (
         <FileTree nodes={BOT_ARCHIVE_MOCK} highlighted={highlighted} onHighlight={setHighlighted} />

@@ -226,6 +226,32 @@ export async function cloneRemoteProjectApi(payload: {
   return parseJsonOrThrow<ProjectRecord>(res)
 }
 
+export interface ProjectFileNode {
+  name: string
+  path: string
+  is_dir: boolean
+  size?: number
+  children?: ProjectFileNode[]
+}
+
+export async function fetchProjectFiles(
+  projectId: string,
+  depth = 4,
+): Promise<{ project_id: string; workspace_path: string | null; nodes: ProjectFileNode[] }> {
+  const res = await fetch(`/projects/${encodeURIComponent(projectId)}/files?depth=${depth}`)
+  return parseJsonOrThrow<{ project_id: string; workspace_path: string | null; nodes: ProjectFileNode[] }>(res)
+}
+
+export async function readProjectFileApi(
+  projectId: string,
+  relPath: string,
+): Promise<{ project_id: string; path: string; content: string; truncated: boolean }> {
+  const res = await fetch(
+    `/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(relPath)}`,
+  )
+  return parseJsonOrThrow<{ project_id: string; path: string; content: string; truncated: boolean }>(res)
+}
+
 export async function deleteProjectApi(projectId: string): Promise<{ deleted: boolean; project_id: string }> {
   const res = await fetch(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
   return parseJsonOrThrow<{ deleted: boolean; project_id: string }>(res)

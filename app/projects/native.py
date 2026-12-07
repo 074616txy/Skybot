@@ -169,3 +169,68 @@ def clone_git_project(
         raise RuntimeError(f"git clone 失败：{err}")
 
     return target
+
+
+_TREE_SKIP_NAMES = {".git", "node_modules", "__pycache__", ".venv", "venv", ".idea"}
+
+
+def build_project_file_tree(
+    workspace_root: str,
+    *,
+    max_depth: int = 4,
+    max_nodes: int = 300,
+) -> list[dict]:
+    """扫描项目工作区目录，返回前端文件树节点（跳过 .git / .env* / node_modules 等）。"""
+    root_path = Path(os.path.realpath(workspace_root))
+    if not root_path.is_dir():
+        return []
+
+    counter = {"count": 0}
+
+    def walk(dir_path: Path, depth: int) -> list[dict]:
+        if depth > max_depth or counter["count"] >= max_nodes:
+            return []
+        try:
+            children = sorted(
+                dir_path.iterdir(),
+                key=lambda p: (not p.is_dir(), p.name.lower()),
+            )
+        except OSError:
+            return []
+
+        nodes: list[dict] = []
+        for entry in children:
+            if counter["count"] >= max_nodes:
+                break
+            low = entry.name.lower()
+            if entry.name in _TREE_SKIP_NAMES or low == ".env" or low.startswith(".env."):
+                continue
+            rel = entry.relative_to(root_path).as_posix()
+            counter["count"] += 1
+            if entry.is_dir():
+                sub = walk(entry, depth + 1) if depth < max_depth else []
+                nodes.append(
+                    {
+                        "name": entry.name,
+                        "path": rel,
+                        "is_dir": True,
+                        "children": sub,
+                    }
+                )
+            else:
+                try:
+                    size = entry.stat().st_size
+                except OSError:
+                    size = 0
+                nodes.append(
+                    {
+                        "name": entry.name,
+                        "path": rel,
+                        "is_dir": False,
+                        "size": size,
+                    }
+                )
+        return nodes
+
+    return walk(root_path, 1)
+

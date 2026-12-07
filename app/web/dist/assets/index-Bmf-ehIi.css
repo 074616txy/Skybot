@@ -113,6 +113,7 @@
     --radius-2xl: 1rem;
     --ease-out: cubic-bezier(0, 0, .2, 1);
     --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+    --animate-spin: spin 1s linear infinite;
     --animate-pulse: pulse 2s cubic-bezier(.4, 0, .6, 1) infinite;
     --blur-sm: 8px;
     --default-transition-duration: .15s;
@@ -855,6 +856,10 @@
     max-height: 160px;
   }
 
+  .max-h-\[240px\] {
+    max-height: 240px;
+  }
+
   .max-h-\[268px\] {
     max-height: 268px;
   }
@@ -1180,6 +1185,10 @@
     animation: var(--animate-pulse);
   }
 
+  .animate-spin {
+    animation: var(--animate-spin);
+  }
+
   .cursor-col-resize {
     cursor: col-resize;
   }
@@ -1356,6 +1365,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     overflow: hidden;
+  }
+
+  .overflow-auto {
+    overflow: auto;
   }
 
   .overflow-hidden {
@@ -2415,6 +2428,10 @@
 
   .text-\[\#10B981\] {
     color: #10b981;
+  }
+
+  .text-\[\#10B981\]\/70 {
+    color: oklab(69.5873% -.142158 .0448781 / .7);
   }
 
   .text-\[\#10B981\]\/80 {
@@ -3484,6 +3501,12 @@ body {
   syntax: "*";
   inherits: false;
   initial-value: "";
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes pulse {

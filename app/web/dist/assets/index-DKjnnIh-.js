@@ -14663,6 +14663,16 @@ async function cloneRemoteProjectApi(payload) {
   });
   return parseJsonOrThrow(res);
 }
+async function fetchProjectFiles(projectId, depth = 4) {
+  const res = await fetch(`/projects/${encodeURIComponent(projectId)}/files?depth=${depth}`);
+  return parseJsonOrThrow(res);
+}
+async function readProjectFileApi(projectId, relPath) {
+  const res = await fetch(
+    `/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(relPath)}`
+  );
+  return parseJsonOrThrow(res);
+}
 async function deleteProjectApi(projectId) {
   const res = await fetch(`/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" });
   return parseJsonOrThrow(res);
@@ -21209,24 +21219,6 @@ const PRESET_CONNECTORS = [
   { id: "notion", name: "Notion", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 16, strokeWidth: 1.75 }) },
   { id: "ctx7", name: "Context7", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Zap, { size: 16, strokeWidth: 1.75 }) }
 ];
-const FILE_TREE_MOCK = [
-  { path: "app/web/src/components/", isDir: true, expanded: true, children: [
-    { path: "NavRail.tsx", badge: { label: "+新增", color: "#10B981" } },
-    { path: "SecondarySidebar.tsx", badge: { label: "+128 -14", color: "#10B981" } },
-    { path: "chat/", isDir: true, expanded: true, children: [
-      { path: "ChatWorkspace.tsx" },
-      { path: "StatusIsland.tsx" },
-      { path: "MessageStream.tsx" },
-      { path: "ChatComposer.tsx" }
-    ] }
-  ] },
-  { path: "app/web/src/", isDir: true, expanded: false, children: [
-    { path: "App.tsx" },
-    { path: "store.ts" }
-  ] },
-  { path: "app/core/llm/", isDir: true, expanded: false, children: [] },
-  { path: "docs/", isDir: true, expanded: false, children: [{ path: "ui-reference-map.md" }] }
-];
 const BOT_ARCHIVE_MOCK = [
   { path: "memory/", isDir: true, expanded: true, children: [{ path: "2026-12-05.md" }] },
   { path: "SOUL.md" },
@@ -21699,45 +21691,118 @@ function AddConnectorModal({ bot, onAdd, onClose }) {
     )
   ] });
 }
+function toTreeNodes(list, depth = 0) {
+  return list.map((n) => ({
+    name: n.name,
+    path: n.path,
+    isDir: n.is_dir,
+    expanded: depth === 0,
+    children: n.children ? toTreeNodes(n.children, depth + 1) : void 0
+  }));
+}
+function filterTreeNodes(nodes, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return nodes;
+  const result = [];
+  for (const node of nodes) {
+    const label = (node.name ?? node.path).toLowerCase();
+    const filteredChildren = node.children ? filterTreeNodes(node.children, q) : [];
+    if (label.includes(q) || node.path.toLowerCase().includes(q) || filteredChildren.length > 0) {
+      result.push({
+        ...node,
+        expanded: filteredChildren.length > 0 ? true : node.expanded,
+        children: node.children ? filteredChildren : void 0
+      });
+    }
+  }
+  return result;
+}
 function FileTree({ nodes, depth = 0, highlighted, onHighlight }) {
   const [expanded, setExpanded] = reactExports.useState(
     () => Object.fromEntries(nodes.map((n) => [n.path, n.expanded ?? false]))
   );
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: nodes.map((node) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
-      {
-        className: `flex items-center gap-1.5 py-1 px-1.5 rounded-md group cursor-pointer hover:bg-white/[0.03] transition-colors duration-150 ${highlighted === node.path ? "bg-white/[0.05]" : ""}`,
-        style: { paddingLeft: depth * 12 + 6 },
-        onClick: () => {
-          if (node.isDir) setExpanded((e) => ({ ...e, [node.path]: !e[node.path] }));
-          else onHighlight(node.path);
-        },
-        children: [
-          node.isDir ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 11, strokeWidth: 1.75, className: `text-zinc-600 flex-shrink-0 transition-transform duration-150 ${expanded[node.path] ? "rotate-90" : ""}` }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-3 flex-shrink-0" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 12, strokeWidth: 1.75, className: `flex-shrink-0 ${node.isDir ? "text-zinc-500" : "text-zinc-600"}` }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[12px] flex-1 min-w-0 truncate ${highlighted === node.path ? "text-zinc-100" : "text-zinc-300"}`, children: node.path }),
-          node.badge && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono flex-shrink-0", style: { color: node.badge.color }, children: node.badge.label }),
-          !node.isDir && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              title: "引用到输入框",
-              onClick: (e) => e.stopPropagation(),
-              className: "text-[10px] text-zinc-600 hover:text-[#10B981] opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex-shrink-0 focus:outline-none focus-visible:outline-none",
-              children: "@"
-            }
-          )
-        ]
-      }
-    ),
-    node.isDir && node.children && expanded[node.path] && /* @__PURE__ */ jsxRuntimeExports.jsx(FileTree, { nodes: node.children, depth: depth + 1, highlighted, onHighlight })
-  ] }, node.path)) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: nodes.map((node) => {
+    const displayName = node.name ?? node.path;
+    const isOpen = expanded[node.path] ?? node.expanded ?? false;
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          className: `flex items-center gap-1.5 py-1 px-1.5 rounded-md group cursor-pointer hover:bg-white/[0.03] transition-colors duration-150 ${highlighted === node.path ? "bg-white/[0.05]" : ""}`,
+          style: { paddingLeft: depth * 12 + 6 },
+          title: node.path,
+          onClick: () => {
+            if (node.isDir) setExpanded((e) => ({ ...e, [node.path]: !isOpen }));
+            else onHighlight(node.path);
+          },
+          children: [
+            node.isDir ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 11, strokeWidth: 1.75, className: `text-zinc-600 flex-shrink-0 transition-transform duration-150 ${isOpen ? "rotate-90" : ""}` }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-3 flex-shrink-0" }),
+            node.isDir ? /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 12, strokeWidth: 1.75, className: "flex-shrink-0 text-[#10B981]/70" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 12, strokeWidth: 1.75, className: "flex-shrink-0 text-zinc-500" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[12px] flex-1 min-w-0 truncate ${highlighted === node.path ? "text-zinc-100" : "text-zinc-300"}`, children: displayName }),
+            node.badge && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono flex-shrink-0", style: { color: node.badge.color }, children: node.badge.label })
+          ]
+        }
+      ),
+      node.isDir && node.children && isOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(FileTree, { nodes: node.children, depth: depth + 1, highlighted, onHighlight })
+    ] }, node.path);
+  }) });
 }
 function FilesView() {
+  var _a, _b, _c;
   const [subTab, setSubTab] = reactExports.useState("project");
   const [query, setQuery] = reactExports.useState("");
   const [highlighted, setHighlighted] = reactExports.useState("");
+  const [manualProjectId, setManualProjectId] = reactExports.useState("");
+  const [treeNodes, setTreeNodes] = reactExports.useState([]);
+  const [workspacePath, setWorkspacePath] = reactExports.useState(null);
+  const [loading, setLoading] = reactExports.useState(false);
+  const [loadErr, setLoadErr] = reactExports.useState(null);
+  const [preview, setPreview] = reactExports.useState(null);
+  const [previewLoading, setPreviewLoading] = reactExports.useState(false);
+  const projects = useChatStreamStore((s) => s.projects);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
+  const chatMode = useChatStreamStore((s) => s.chatMode);
+  const activeGroupId = useChatStreamStore((s) => s.activeGroupId);
+  const groups = useChatStreamStore((s) => s.groups);
+  const groupProjectId = chatMode === "group" ? ((_a = groups.find((g) => g.id === activeGroupId)) == null ? void 0 : _a.project_id) ?? null : null;
+  const firstBoundProject = ((_b = projects.find((p) => !!p.workspace_path)) == null ? void 0 : _b.id) ?? ((_c = projects[0]) == null ? void 0 : _c.id) ?? "";
+  const resolvedProjectId = (manualProjectId && projects.some((p) => p.id === manualProjectId) ? manualProjectId : "") || activeProjectId || groupProjectId || firstBoundProject;
+  async function refreshTree(projectId) {
+    if (!projectId) return;
+    setLoading(true);
+    setLoadErr(null);
+    try {
+      const data = await fetchProjectFiles(projectId, 4);
+      setWorkspacePath(data.workspace_path);
+      setTreeNodes(toTreeNodes(data.nodes));
+    } catch (err) {
+      setLoadErr(err.message);
+      setTreeNodes([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+  reactExports.useEffect(() => {
+    if (subTab === "project" && resolvedProjectId) {
+      setPreview(null);
+      setHighlighted("");
+      void refreshTree(resolvedProjectId);
+    }
+  }, [subTab, resolvedProjectId]);
+  async function handleSelectFile(relPath) {
+    setHighlighted(relPath);
+    if (!resolvedProjectId || subTab !== "project") return;
+    setPreviewLoading(true);
+    try {
+      const data = await readProjectFileApi(resolvedProjectId, relPath);
+      setPreview({ path: data.path, content: data.content });
+    } catch (err) {
+      setPreview({ path: relPath, content: `无法预览：${err.message}` });
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+  const visibleNodes = filterTreeNodes(treeNodes, query);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 overflow-y-auto overscroll-contain px-3 py-3 flex flex-col gap-2.5 [&::-webkit-scrollbar]:hidden", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex gap-1.5 p-0.5 rounded-lg bg-[#161616] border border-[#262626]", children: ["project", "archive"].map((t) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       "button",
@@ -21749,6 +21814,22 @@ function FilesView() {
       },
       t
     )) }),
+    subTab === "project" && projects.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "select",
+        {
+          value: resolvedProjectId,
+          onChange: (e) => setManualProjectId(e.target.value),
+          "aria-label": "选择要查看的项目",
+          className: "w-full text-[12px] px-2.5 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/50",
+          children: projects.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: p.id, children: [
+            p.name,
+            p.workspace_path ? "" : "（未绑定目录）"
+          ] }, p.id))
+        }
+      ),
+      workspacePath && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] font-mono text-zinc-500 truncate px-1", title: workspacePath, children: workspacePath })
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
@@ -21759,16 +21840,53 @@ function FilesView() {
           className: "flex-1 min-w-0 text-[12px] px-2.5 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/50 transition-colors duration-150"
         }
       ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "text-zinc-500 hover:text-zinc-300 transition-colors duration-150 focus:outline-none focus-visible:outline-none", children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 14, strokeWidth: 1.75 }) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          title: "刷新目录",
+          onClick: () => {
+            if (resolvedProjectId) void refreshTree(resolvedProjectId);
+          },
+          className: "text-zinc-500 hover:text-zinc-300 transition-colors duration-150 focus:outline-none focus-visible:outline-none",
+          children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 14, strokeWidth: 1.75, className: loading ? "animate-spin text-[#10B981]" : "" })
+        }
+      )
     ] }),
     subTab === "project" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(FileTree, { nodes: FILE_TREE_MOCK, highlighted, onHighlight: setHighlighted }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 flex items-center gap-2 bg-[#161616] border border-[#262626] rounded-xl px-3.5 py-2.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(FileCode, { size: 14, strokeWidth: 1.75, className: "text-zinc-500 flex-shrink-0" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-300 flex-1 truncate", children: "SecondarySidebar.tsx" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono text-[#10B981]", children: "+128" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono text-[#EF4444]", children: "-14" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors duration-150 whitespace-nowrap focus:outline-none focus-visible:outline-none", children: "查看 Diff →" })
+      loadErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-[#EF4444] px-1", children: loadErr }),
+      !loading && !workspacePath ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2 py-6 text-center text-[12px] text-zinc-500 leading-relaxed", children: [
+        "当前项目尚未绑定本地文件夹。",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
+        "请在左侧「项目空间」点 + 选择「浏览文件夹...」或切换已绑定的项目。"
+      ] }) : visibleNodes.length === 0 && !loading ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-4 text-center text-[12px] text-zinc-500", children: query ? "没有匹配的文件" : "目录为空" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+        FileTree,
+        {
+          nodes: visibleNodes,
+          highlighted,
+          onHighlight: (p) => {
+            void handleSelectFile(p);
+          }
+        },
+        `${resolvedProjectId}-${query ? "q" : "all"}-${treeNodes.length}`
+      ),
+      (preview || previewLoading) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 rounded-xl bg-[#111316] border border-[#262626] overflow-hidden flex flex-col", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 border-b border-[#262626] flex items-center justify-between gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(FileCode, { size: 13, className: "text-[#10B981] shrink-0" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-zinc-200 truncate", children: (preview == null ? void 0 : preview.path) || highlighted })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: () => setPreview(null),
+              className: "text-zinc-500 hover:text-zinc-200 text-[11px] cursor-pointer",
+              children: "关闭"
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "p-2.5 text-[11px] font-mono text-zinc-300 max-h-[240px] overflow-auto whitespace-pre-wrap break-all", children: previewLoading ? "读取中…" : preview == null ? void 0 : preview.content })
       ] })
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FileTree, { nodes: BOT_ARCHIVE_MOCK, highlighted, onHighlight: setHighlighted })
   ] });
