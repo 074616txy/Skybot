@@ -15999,9 +15999,11 @@ function MeteorLayer({ dimmed }) {
 }
 function IslandPill({
   stateIdx,
+  subOverride,
   onCycleState,
   onOpenBot,
-  onSetLeader
+  onSetLeader,
+  onAbort
 }) {
   const [open, setOpen] = reactExports.useState(false);
   const [pressing, setPressing] = reactExports.useState(false);
@@ -16121,7 +16123,7 @@ function IslandPill({
                   /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: working.color, size: 22 }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 min-w-0", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono tracking-widest text-zinc-100", children: st.label }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-400 truncate", children: st.sub })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-400 truncate", children: subOverride ?? st.sub })
                   ] }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
                 ] }),
@@ -16158,7 +16160,10 @@ function IslandPill({
                 ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⏸ 暂停" }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⇄ 换人" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 终止" })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
+                    onAbort == null ? void 0 : onAbort();
+                    setOpen(false);
+                  }, className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 终止" })
                 ] }) }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5", children: TEAM_BOTS.map((b, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -16327,11 +16332,24 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }) {
     ] })
   ] });
 }
-function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer, onSetLeader }) {
-  const [stateIdx, setStateIdx] = reactExports.useState(running ? 1 : 0);
+function TopBar({ running, phase, toolDetail, onAbort, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer, onSetLeader }) {
+  const phaseToIdx = {
+    thinking: 3,
+    // THINKING
+    tool_running: 1,
+    // CODING
+    responding: 2,
+    // CHATTING
+    idle: 0
+    // READY
+  };
+  const liveIdx = running && phase ? phaseToIdx[phase] ?? 1 : 0;
+  const [demoIdx, setDemoIdx] = reactExports.useState(null);
+  const stateIdx = demoIdx !== null ? demoIdx : liveIdx;
+  const subOverride = phase === "tool_running" && toolDetail ? `正在调用 ${toolDetail}` : void 0;
   reactExports.useEffect(() => {
-    setStateIdx(running ? 1 : 0);
-  }, [running]);
+    setDemoIdx(null);
+  }, [phase, running]);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: `
         @keyframes starDrift1 { from { background-position: 0 0, 20px 15px; } to { background-position: -370px -290px, -610px -530px; } }
@@ -16357,9 +16375,11 @@ function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggleTrace, 
         IslandPill,
         {
           stateIdx,
-          onCycleState: () => setStateIdx((i) => (i + 1) % ISLAND_STATES.length),
+          subOverride,
+          onCycleState: () => setDemoIdx((i) => ((i ?? liveIdx) + 1) % ISLAND_STATES.length),
           onOpenBot: (id) => onOpenRightDrawer("bot", id),
-          onSetLeader
+          onSetLeader,
+          onAbort
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 pointer-events-auto", children: [
@@ -16378,7 +16398,7 @@ function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggleTrace, 
           {
             type: "button",
             title: "更多",
-            onClick: onToggleDemo,
+            onClick: () => setDemoIdx((i) => ((i ?? liveIdx) + 1) % ISLAND_STATES.length),
             className: "w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm",
             children: /* @__PURE__ */ jsxRuntimeExports.jsx(Ellipsis, { size: 16, strokeWidth: 1.75 })
           }
@@ -16460,6 +16480,83 @@ function FileDiffCard({ diff, onOpen }) {
     }
   );
 }
+function LiveTraceCard({ steps }) {
+  const [open, setOpen] = reactExports.useState(false);
+  if (!steps.length) return null;
+  const totalMs = steps.reduce((s, t) => s + (t.durMs ?? 0), 0);
+  const totalStr = totalMs > 0 ? `${totalMs}ms` : "…";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "button",
+      {
+        type: "button",
+        onClick: () => setOpen((o) => !o),
+        className: "w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#161616]/70 hover:bg-[#161616] text-xs text-zinc-400 transition-colors",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex-1", children: [
+            "已执行 ",
+            steps.length,
+            " 步 · ",
+            totalStr
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 12, strokeWidth: 1.75, className: `text-zinc-600 transition-transform duration-200 ${open ? "rotate-180" : ""}` })
+        ]
+      }
+    ),
+    open && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 ml-3 flex flex-col gap-1 border-l border-[#262626] pl-3 py-1", children: steps.map((s, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-2 text-[11px] text-zinc-400", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 10, strokeWidth: 2.5, className: "mt-0.5 text-[#10B981] shrink-0" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-300", children: s.tool }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 flex-1 min-w-0 truncate", children: s.args }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600 shrink-0", children: s.durMs != null ? `${s.durMs}ms` : "…" })
+    ] }, i)) })
+  ] });
+}
+function LiveBotBubble({ msg, showTrace, onOpenBot, onRetry }) {
+  const bot = TEAM_BOTS.find((b) => b.id === msg.botId) ?? TEAM_BOTS[0];
+  const dotColor = STATUS_COLOR[bot.status];
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col max-w-[640px] self-start w-full", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        className: "flex items-center gap-2 mb-2 cursor-pointer group",
+        onClick: () => onOpenBot(bot.id),
+        role: "button",
+        tabIndex: 0,
+        onKeyDown: (e) => e.key === "Enter" && onOpenBot(bot.id),
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: bot.color, size: 26 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors", children: bot.name }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500", children: bot.baseRole }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-600", children: msg.time }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0 ml-0.5", style: { backgroundColor: dotColor } })
+        ]
+      }
+    ),
+    showTrace && msg.traceSteps && msg.traceSteps.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(LiveTraceCard, { steps: msg.traceSteps }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[14px] text-zinc-100 leading-relaxed whitespace-pre-wrap pl-0.5", children: [
+      msg.text,
+      msg.isStreaming && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-block w-[2px] h-[14px] ml-0.5 bg-zinc-400 align-middle", style: { animation: "keycapBreath4 1s ease-in-out infinite" } })
+    ] }),
+    msg.error && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex items-center gap-2 text-[12px] text-[#EF4444]", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: msg.error.message }),
+      msg.error.retryable && onRetry && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          onClick: onRetry,
+          className: "flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161616] border border-[#262626] text-zinc-300 hover:border-zinc-500 transition-colors",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 11, strokeWidth: 1.75 }),
+            "一键重试"
+          ]
+        }
+      )
+    ] })
+  ] });
+}
+function LiveUserBubble({ msg }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end gap-3 max-w-[640px] self-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed", children: msg.text }) });
+}
 function UserBubble({ item }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end gap-3 max-w-[640px] self-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
     item.note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 mb-1 text-right pr-1", children: "中途补充" }),
@@ -16492,24 +16589,46 @@ function BotMessage({ item, showTrace, onOpenBot, onOpenFiles }) {
     item.fileDiff && /* @__PURE__ */ jsxRuntimeExports.jsx(FileDiffCard, { diff: item.fileDiff, onOpen: onOpenFiles })
   ] });
 }
-function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5", children: MOCK_STREAM.map((item, i) => {
-    if (item.kind === "user") return /* @__PURE__ */ jsxRuntimeExports.jsx(UserBubble, { item }, i);
-    if (item.kind === "handoff") {
-      if (!showHandoff) return null;
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(HandoffStrip, { item }, i);
-    }
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(
-      BotMessage,
-      {
-        item,
-        showTrace,
-        onOpenBot,
-        onOpenFiles
-      },
-      i
-    );
-  }) }) });
+function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, liveMessages, onRetry }) {
+  var _a;
+  const bottomRef = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    var _a2;
+    (_a2 = bottomRef.current) == null ? void 0 : _a2.scrollIntoView({ behavior: "smooth" });
+  }, [liveMessages == null ? void 0 : liveMessages.length, (_a = liveMessages == null ? void 0 : liveMessages[liveMessages.length - 1]) == null ? void 0 : _a.text]);
+  const hasLive = liveMessages && liveMessages.length > 0;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5", children: [
+    hasLive ? liveMessages.map((msg) => {
+      if (msg.kind === "user") return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveUserBubble, { msg }, msg.id);
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(
+        LiveBotBubble,
+        {
+          msg,
+          showTrace,
+          onOpenBot,
+          onRetry
+        },
+        msg.id
+      );
+    }) : MOCK_STREAM.map((item, i) => {
+      if (item.kind === "user") return /* @__PURE__ */ jsxRuntimeExports.jsx(UserBubble, { item }, i);
+      if (item.kind === "handoff") {
+        if (!showHandoff) return null;
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(HandoffStrip, { item }, i);
+      }
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(
+        BotMessage,
+        {
+          item,
+          showTrace,
+          onOpenBot,
+          onOpenFiles
+        },
+        i
+      );
+    }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: bottomRef })
+  ] }) });
 }
 const PERM_TIERS = [
   { id: "manual", Icon: Anchor, color: "text-zinc-300", label: "手动审批", desc: "每次询问" },
@@ -16652,11 +16771,10 @@ function ContextBattery({ used, onCompress, onClear }) {
     ] })
   ] });
 }
-function ModelSelector() {
+function ModelSelector({ liveModels, selectedModel, onModelChange }) {
+  var _a;
   const [open, setOpen] = reactExports.useState(false);
-  const [model, setModel] = reactExports.useState("auto");
   const [think, setThink] = reactExports.useState(2);
-  const [expandedAll, setExpandedAll] = reactExports.useState(true);
   const ref = reactExports.useRef(null);
   reactExports.useEffect(() => {
     function close(e) {
@@ -16665,15 +16783,9 @@ function ModelSelector() {
     if (open) document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
-  const [focusVendor, setFocusVendor] = reactExports.useState(null);
-  const visibleGroups = focusVendor && !expandedAll ? MODEL_GROUPS.filter((g) => g.vendor === focusVendor) : MODEL_GROUPS;
-  const cur = model === "auto" ? { label: "Auto" } : ALL_MODELS.find((m) => m.id === model) ?? { label: "Auto" };
+  const displayModels = liveModels.length > 0 ? liveModels : ALL_MODELS.map((m) => ({ id: m.id, label: m.label }));
+  const curLabel = ((_a = displayModels.find((m) => m.id === selectedModel)) == null ? void 0 : _a.label) ?? (selectedModel === "auto" ? "Auto" : selectedModel);
   const curThink = THINK_LEVELS[think];
-  function selectModel(id, vendor) {
-    setModel(id);
-    if (id !== "auto" && vendor) setFocusVendor(vendor);
-    setOpen(false);
-  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref, className: "relative", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "button",
@@ -16683,7 +16795,7 @@ function ModelSelector() {
         className: "h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 transition-colors",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-            cur.label,
+            curLabel,
             " · ",
             curThink
           ] }),
@@ -16692,43 +16804,19 @@ function ModelSelector() {
       }
     ),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "p-2 flex flex-col gap-0.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "p-2 flex flex-col gap-0.5", children: displayModels.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         "button",
         {
           type: "button",
-          onClick: () => selectModel("auto"),
-          className: `flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${model === "auto" ? "bg-[#1f1f1f] text-zinc-100" : "text-zinc-300 hover:bg-[#1f1f1f]"}`,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Auto" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 text-[11px]", children: "跟随各 Bot 配置" })
-          ]
-        }
-      ) }),
-      visibleGroups.map((g) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2 pb-1.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10px] uppercase tracking-widest text-zinc-500 px-2.5 pt-2 pb-1", children: g.vendor }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-0.5", children: g.models.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => selectModel(m.id, g.vendor),
-            className: `flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === model ? "bg-[#1f1f1f] text-zinc-100" : "text-zinc-300 hover:bg-[#1f1f1f]"}`,
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.label }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: m.tag })
-            ]
+          onClick: () => {
+            onModelChange(m.id);
+            setOpen(false);
           },
-          m.id
-        )) })
-      ] }, g.vendor)),
-      focusVendor && !expandedAll && /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          onClick: () => setExpandedAll(true),
-          className: "w-full text-left px-4 py-2 text-[11px] text-zinc-500 hover:text-zinc-300 border-t border-[#262626] transition-colors",
-          children: "展开全部模型 ▾"
-        }
-      ),
+          className: `flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? "bg-[#1f1f1f] text-zinc-100" : "text-zinc-300 hover:bg-[#1f1f1f]"}`,
+          children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.label })
+        },
+        m.id
+      )) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-[#262626] px-3 py-2.5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 mb-1.5", children: "思考强度" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex gap-1", children: THINK_LEVELS.map((lv, i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -16909,7 +16997,17 @@ function SendKeycap({ hasInput, running, onSend, onStop }) {
     }
   );
 }
-function ChatComposer({ running, ctxUsed, onCompress, onClear }) {
+function ChatComposer({
+  running,
+  ctxUsed,
+  onCompress,
+  onClear,
+  liveModels,
+  selectedModel,
+  onModelChange,
+  onSend,
+  onStop
+}) {
   const [input, setInput] = reactExports.useState("");
   const textareaRef = reactExports.useRef(null);
   function autoGrow() {
@@ -16920,7 +17018,7 @@ function ChatComposer({ running, ctxUsed, onCompress, onClear }) {
   }
   function send() {
     if (!input.trim()) return;
-    console.log("[placeholder] 发送消息:", input.trim());
+    onSend(input.trim());
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "";
   }
@@ -16952,23 +17050,255 @@ function ChatComposer({ running, ctxUsed, onCompress, onClear }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(PermButton, {})
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ModelSelector, {}),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ModelSelector,
+          {
+            liveModels,
+            selectedModel,
+            onModelChange
+          }
+        ),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ContextBattery, { used: ctxUsed, onCompress, onClear }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(SendKeycap, { hasInput: !!input.trim(), running, onSend: send, onStop: () => console.log("[placeholder] 停止运行") })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SendKeycap, { hasInput: !!input.trim(), running, onSend: send, onStop })
       ] })
     ] })
   ] }) });
 }
+async function fetchModels() {
+  const res = await fetch("/models");
+  if (!res.ok) throw new Error(`GET /models failed: ${res.status}`);
+  return res.json();
+}
+async function streamChat(req, handlers, signal) {
+  var _a;
+  let res;
+  try {
+    res = await fetch("/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+      signal
+    });
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    handlers.onError({ type: "error", message: "网络连接失败，请检查网络后重试。", retryable: true });
+    return;
+  }
+  if (!res.ok) {
+    let detail = `请求失败（${res.status}）`;
+    try {
+      const j = await res.json();
+      if (j.detail) detail = j.detail;
+    } catch {
+    }
+    handlers.onError({ type: "error", message: detail, retryable: res.status >= 500 });
+    return;
+  }
+  const reader = (_a = res.body) == null ? void 0 : _a.getReader();
+  if (!reader) {
+    handlers.onError({ type: "error", message: "流响应不可读", retryable: true });
+    return;
+  }
+  const decoder = new TextDecoder();
+  let buf = "";
+  function processChunk(chunk) {
+    var _a2, _b;
+    const frames = (buf + chunk).split(/\n\n/);
+    buf = frames.pop() ?? "";
+    for (const frame of frames) {
+      if (!frame.trim()) continue;
+      let eventType = "";
+      let dataLine = "";
+      for (const line of frame.split("\n")) {
+        if (line.startsWith("event:")) eventType = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLine = line.slice(5).trim();
+      }
+      if (!dataLine) continue;
+      let payload;
+      try {
+        payload = JSON.parse(dataLine);
+      } catch {
+        continue;
+      }
+      const type = payload.type || eventType;
+      if (type === "status") (_a2 = handlers.onStatus) == null ? void 0 : _a2.call(handlers, payload);
+      else if (type === "delta") handlers.onDelta(payload);
+      else if (type === "trace") (_b = handlers.onTrace) == null ? void 0 : _b.call(handlers, payload);
+      else if (type === "done") handlers.onDone(payload);
+      else if (type === "error") handlers.onError(payload);
+    }
+  }
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      processChunk(decoder.decode(value, { stream: true }));
+    }
+    if (buf.trim()) processChunk("\n\n");
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    handlers.onError({ type: "error", message: "生成中断，已显示的内容保留，可以直接重试。", code: "llm_stream_interrupted", retryable: true });
+  } finally {
+    reader.releaseLock();
+  }
+}
+const BOT_PERSONAS = {
+  bailong: "你是白珑，团队调度指挥 Bot。负责拆解任务、分配工作、汇总进展，风格简洁有力。",
+  juzhi: "你是橘栀，前端实现 Bot。专注 React/TypeScript 编码与组件实现，重视代码质量。",
+  lanxi: "你是蓝汐，调研检索 Bot。专注信息搜集、知识查询与技术调研，回答精确有据。",
+  nuantao: "你是暖桃，文档策划 Bot。负责文档编写、内容规划与 PRD 输出，表达清晰温暖。",
+  zili: "你是紫璃，架构评审 Bot。专注架构设计、代码评审与技术风险识别，思维严谨。"
+};
+function makeId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+function nowTime() {
+  const d = /* @__PURE__ */ new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+function findLastIdx(arr, pred) {
+  for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i])) return i;
+  return -1;
+}
+const useChatStreamStore = create((set, get) => ({
+  models: [],
+  defaultModel: "default",
+  selectedModel: "default",
+  setSelectedModel: (id) => set({ selectedModel: id }),
+  loadModels: async () => {
+    try {
+      const data = await fetchModels();
+      set({ models: data.models, defaultModel: data.default, selectedModel: data.default });
+    } catch {
+    }
+  },
+  selectedBotId: "bailong",
+  setSelectedBotId: (id) => set({ selectedBotId: id }),
+  messages: {},
+  phase: {},
+  toolDetail: {},
+  controllers: {},
+  sendMessage: async (question) => {
+    const botId = get().selectedBotId;
+    const userMsg = { id: makeId(), kind: "user", text: question, time: nowTime() };
+    const botMsg = { id: makeId(), kind: "bot", botId, text: "", isStreaming: true, time: nowTime() };
+    const ctrl = new AbortController();
+    set((s) => ({
+      messages: { ...s.messages, [botId]: [...s.messages[botId] ?? [], userMsg, botMsg] },
+      phase: { ...s.phase, [botId]: "thinking" },
+      controllers: { ...s.controllers, [botId]: ctrl }
+    }));
+    const appendDelta = (text) => set((s) => {
+      const list = s.messages[botId] ?? [];
+      const idx = findLastIdx(list, (m) => m.kind === "bot" && !!m.isStreaming);
+      if (idx < 0) return {};
+      const updated = list.map((m, i) => i === idx ? { ...m, text: m.text + text } : m);
+      return { messages: { ...s.messages, [botId]: updated } };
+    });
+    const pushTrace = (step) => set((s) => {
+      const list = s.messages[botId] ?? [];
+      const idx = findLastIdx(list, (m) => m.kind === "bot" && !!m.isStreaming);
+      if (idx < 0) return {};
+      const updated = list.map((m, i) => i === idx ? { ...m, traceSteps: [...m.traceSteps ?? [], step] } : m);
+      return { messages: { ...s.messages, [botId]: updated } };
+    });
+    const finish = (patch) => set((s) => {
+      const list = s.messages[botId] ?? [];
+      const idx = findLastIdx(list, (m) => m.kind === "bot" && !!m.isStreaming);
+      const updated = idx >= 0 ? list.map((m, i) => i === idx ? { ...m, ...patch, isStreaming: false } : m) : list;
+      return {
+        messages: { ...s.messages, [botId]: updated },
+        phase: { ...s.phase, [botId]: "idle" },
+        controllers: { ...s.controllers, [botId]: null }
+      };
+    });
+    await streamChat(
+      {
+        question,
+        session_id: `skybot-${botId}`,
+        bot_id: botId,
+        mode: "single",
+        model_id: get().selectedModel,
+        system_prompt: BOT_PERSONAS[botId] ?? null
+      },
+      {
+        onStatus: (e) => {
+          if (e.phase === "thinking")
+            set((s) => ({ phase: { ...s.phase, [botId]: "thinking" } }));
+          else if (e.phase === "tool_running")
+            set((s) => ({ phase: { ...s.phase, [botId]: "tool_running" }, toolDetail: { ...s.toolDetail, [botId]: e.detail ?? "" } }));
+          else if (e.phase === "responding")
+            set((s) => ({ phase: { ...s.phase, [botId]: "responding" } }));
+        },
+        onDelta: (e) => {
+          if (get().phase[botId] !== "responding")
+            set((s) => ({ phase: { ...s.phase, [botId]: "responding" } }));
+          appendDelta(e.text);
+        },
+        onTrace: (e) => {
+          const it = e.item;
+          const argStr = it.type === "tool_call" && it.args ? JSON.stringify(it.args).slice(0, 60) : it.type === "tool_result" && it.content ? String(it.content).slice(0, 60) : it.type === "error" && it.message ? String(it.message).slice(0, 60) : "";
+          pushTrace({ tool: it.name, args: argStr, durMs: it.duration_ms ?? null });
+        },
+        onDone: (e) => finish({ text: e.answer }),
+        onError: (e) => finish({ error: { message: e.message, retryable: !!e.retryable } })
+      },
+      ctrl.signal
+    );
+    if ((get().messages[botId] ?? []).some((m) => m.isStreaming)) finish({});
+  },
+  stopStream: (botId) => {
+    var _a;
+    const id = botId ?? get().selectedBotId;
+    (_a = get().controllers[id]) == null ? void 0 : _a.abort();
+    set((s) => ({
+      controllers: { ...s.controllers, [id]: null },
+      phase: { ...s.phase, [id]: "idle" },
+      messages: {
+        ...s.messages,
+        [id]: (s.messages[id] ?? []).map((m) => m.isStreaming ? { ...m, isStreaming: false } : m)
+      }
+    }));
+  },
+  retryLastError: async () => {
+    const botId = get().selectedBotId;
+    const list = get().messages[botId] ?? [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].kind === "user") {
+        const q = list[i].text;
+        set((s) => ({ messages: { ...s.messages, [botId]: s.messages[botId].slice(0, i) } }));
+        await get().sendMessage(q);
+        return;
+      }
+    }
+  }
+}));
 function ChatWorkspace({ onOpenRightDrawer }) {
-  const [running, setRunning] = reactExports.useState(true);
   const [showTrace, setShowTrace] = reactExports.useState(true);
   const [showHandoff, setShowHandoff] = reactExports.useState(true);
   const [ctxUsed, setCtxUsed] = reactExports.useState(0.68);
   const [leaderMap, setLeaderMap] = reactExports.useState(
     Object.fromEntries(TEAM_BOTS.map((b) => [b.id, b.isLeader]))
   );
+  const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
+  const setSelectedBotId = useChatStreamStore((s) => s.setSelectedBotId);
+  const phase = useChatStreamStore((s) => s.phase[selectedBotId] ?? "idle");
+  const toolDetail = useChatStreamStore((s) => s.toolDetail[selectedBotId] ?? "");
+  const models = useChatStreamStore((s) => s.models);
+  const selectedModel = useChatStreamStore((s) => s.selectedModel);
+  const setSelectedModel = useChatStreamStore((s) => s.setSelectedModel);
+  const loadModels = useChatStreamStore((s) => s.loadModels);
+  const messages = useChatStreamStore((s) => s.messages[selectedBotId] ?? []);
+  const sendMessage = useChatStreamStore((s) => s.sendMessage);
+  const stopStream = useChatStreamStore((s) => s.stopStream);
+  const retryLastError = useChatStreamStore((s) => s.retryLastError);
+  const running = phase !== "idle";
+  reactExports.useEffect(() => {
+    loadModels();
+  }, [loadModels]);
   function setLeader(botId) {
     setLeaderMap(Object.fromEntries(TEAM_BOTS.map((b) => [b.id, b.id === botId])));
+    setSelectedBotId(botId);
   }
   function handleCompress() {
     const start = ctxUsed;
@@ -16996,7 +17326,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
       TopBar,
       {
         running,
-        onToggleDemo: () => setRunning((r) => !r),
+        phase,
+        toolDetail,
+        onAbort: () => stopStream(),
         showTrace,
         showHandoff,
         onToggleTrace: () => setShowTrace((v) => !v),
@@ -17011,7 +17343,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
         showTrace,
         showHandoff,
         onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
-        onOpenFiles: () => onOpenRightDrawer("files")
+        onOpenFiles: () => onOpenRightDrawer("files"),
+        liveMessages: messages,
+        onRetry: retryLastError
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -17020,7 +17354,14 @@ function ChatWorkspace({ onOpenRightDrawer }) {
         running,
         ctxUsed,
         onCompress: handleCompress,
-        onClear: handleClear
+        onClear: handleClear,
+        liveModels: models,
+        selectedModel,
+        onModelChange: setSelectedModel,
+        onSend: (text) => {
+          void sendMessage(text);
+        },
+        onStop: () => stopStream()
       }
     )
   ] });

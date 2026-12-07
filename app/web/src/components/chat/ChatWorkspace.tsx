@@ -1,15 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { TopBar } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
 import { TEAM_BOTS } from './chatData'
+import { useChatStreamStore } from '../../stores/chatStreamStore'
 
 export interface ChatWorkspaceProps {
   onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
 }
 
 export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
-  const [running, setRunning] = useState(true)
   const [showTrace, setShowTrace] = useState(true)
   const [showHandoff, setShowHandoff] = useState(true)
   const [ctxUsed, setCtxUsed] = useState(0.68)
@@ -18,8 +18,26 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     Object.fromEntries(TEAM_BOTS.map(b => [b.id, b.isLeader]))
   )
 
+  const selectedBotId = useChatStreamStore(s => s.selectedBotId)
+  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const phase = useChatStreamStore(s => s.phase[selectedBotId] ?? 'idle')
+  const toolDetail = useChatStreamStore(s => s.toolDetail[selectedBotId] ?? '')
+  const models = useChatStreamStore(s => s.models)
+  const selectedModel = useChatStreamStore(s => s.selectedModel)
+  const setSelectedModel = useChatStreamStore(s => s.setSelectedModel)
+  const loadModels = useChatStreamStore(s => s.loadModels)
+  const messages = useChatStreamStore(s => s.messages[selectedBotId] ?? [])
+  const sendMessage = useChatStreamStore(s => s.sendMessage)
+  const stopStream = useChatStreamStore(s => s.stopStream)
+  const retryLastError = useChatStreamStore(s => s.retryLastError)
+
+  const running = phase !== 'idle'
+
+  useEffect(() => { loadModels() }, [loadModels])
+
   function setLeader(botId: string) {
     setLeaderMap(Object.fromEntries(TEAM_BOTS.map(b => [b.id, b.id === botId])))
+    setSelectedBotId(botId)
   }
 
   function handleCompress() {
@@ -52,7 +70,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       {/* 悬浮渐隐顶栏：absolute，不占流内高度 */}
       <TopBar
         running={running}
-        onToggleDemo={() => setRunning(r => !r)}
+        phase={phase}
+        toolDetail={toolDetail}
+        onAbort={() => stopStream()}
         showTrace={showTrace}
         showHandoff={showHandoff}
         onToggleTrace={() => setShowTrace(v => !v)}
@@ -65,12 +85,19 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         showHandoff={showHandoff}
         onOpenBot={botId => onOpenRightDrawer('bot', botId)}
         onOpenFiles={() => onOpenRightDrawer('files')}
+        liveMessages={messages}
+        onRetry={retryLastError}
       />
       <ChatComposer
         running={running}
         ctxUsed={ctxUsed}
         onCompress={handleCompress}
         onClear={handleClear}
+        liveModels={models}
+        selectedModel={selectedModel}
+        onModelChange={setSelectedModel}
+        onSend={text => { void sendMessage(text) }}
+        onStop={() => stopStream()}
       />
     </div>
   )

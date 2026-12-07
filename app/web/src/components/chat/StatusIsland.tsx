@@ -205,12 +205,14 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
-  stateIdx, onCycleState, onOpenBot, onSetLeader,
+  stateIdx, subOverride, onCycleState, onOpenBot, onSetLeader, onAbort,
 }: {
   stateIdx: number
+  subOverride?: string
   onCycleState: () => void
   onOpenBot: (id: string) => void
   onSetLeader: (id: string) => void
+  onAbort?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [pressing, setPressing] = useState(false)
@@ -333,7 +335,7 @@ function IslandPill({
               <DotAvatar color={working.color} size={22} />
               <div className="flex flex-col flex-1 min-w-0">
                 <span className="text-[12px] font-mono tracking-widest text-zinc-100">{st.label}</span>
-                <span className="text-[10px] text-zinc-400 truncate">{st.sub}</span>
+                <span className="text-[10px] text-zinc-400 truncate">{subOverride ?? st.sub}</span>
               </div>
               <StateIcon id={st.id} glow={glow} />
             </div>
@@ -379,7 +381,7 @@ function IslandPill({
                 <>
                   <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⏸ 暂停</button>
                   <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⇄ 换人</button>
-                  <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">✕ 终止</button>
+                  <button type="button" onClick={() => { onAbort?.(); setOpen(false) }} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">✕ 终止</button>
                 </>
               )}
             </div>
@@ -501,16 +503,32 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 }
 
 // ── TopBar ───────────────────────────────────────────────────────────────────
-export function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer, onSetLeader }: {
+export function TopBar({ running, phase, toolDetail, onAbort, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer, onSetLeader }: {
   running: boolean
-  onToggleDemo: () => void
+  phase?: string
+  toolDetail?: string
+  onAbort?: () => void
   showTrace: boolean; showHandoff: boolean
   onToggleTrace: () => void; onToggleHandoff: () => void
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
   onSetLeader: (botId: string) => void
 }) {
-  const [stateIdx, setStateIdx] = useState(running ? 1 : 0)
-  useEffect(() => { setStateIdx(running ? 1 : 0) }, [running])
+  // Map real phase to island state index
+  const phaseToIdx: Record<string, number> = {
+    thinking:    3, // THINKING
+    tool_running: 1, // CODING
+    responding:  2, // CHATTING
+    idle:        0, // READY
+  }
+  const liveIdx = running && phase ? (phaseToIdx[phase] ?? 1) : 0
+  const [demoIdx, setDemoIdx] = useState<number | null>(null)
+  const stateIdx = demoIdx !== null ? demoIdx : liveIdx
+
+  // sub-label override for tool_running shows the tool name
+  const subOverride = phase === 'tool_running' && toolDetail ? `正在调用 ${toolDetail}` : undefined
+
+  // reset demo override when real state changes
+  useEffect(() => { setDemoIdx(null) }, [phase, running])
 
   return (
     <>
@@ -539,9 +557,11 @@ export function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggle
 
         <IslandPill
           stateIdx={stateIdx}
-          onCycleState={() => setStateIdx(i => (i + 1) % ISLAND_STATES.length)}
+          subOverride={subOverride}
+          onCycleState={() => setDemoIdx(i => ((i ?? liveIdx) + 1) % ISLAND_STATES.length)}
           onOpenBot={id => onOpenRightDrawer('bot', id)}
           onSetLeader={onSetLeader}
+          onAbort={onAbort}
         />
 
         <div className="flex items-center gap-1 pointer-events-auto">
@@ -551,7 +571,7 @@ export function TopBar({ running, onToggleDemo, showTrace, showHandoff, onToggle
             <PanelRight size={16} strokeWidth={1.75} />
           </button>
           <button type="button" title="更多"
-            onClick={onToggleDemo}
+            onClick={() => setDemoIdx(i => ((i ?? liveIdx) + 1) % ISLAND_STATES.length)}
             className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
             <MoreHorizontal size={16} strokeWidth={1.75} />
           </button>
