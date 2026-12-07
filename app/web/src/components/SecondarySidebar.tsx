@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import {
   SquarePen, PanelLeftClose, Inbox, ChevronRight, ChevronDown,
-  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen,
+  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen, Users,
 } from 'lucide-react'
 import { useChatStreamStore } from '../stores/chatStreamStore'
 import { useBotStore, PROVIDER_OPTIONS, toTeamBot } from '../stores/botStore'
 import { useStore } from '../store'
-import type { BotProvider } from '../types/api'
+import { GroupModal } from './GroupModal'
+import type { BotProvider, GroupSummary } from '../types/api'
 
 type BotStatus = 'online' | 'running' | 'idle'
 
@@ -326,10 +327,8 @@ function GroupSpaceSection({ activeId, setActiveId }: {
   activeId: string; setActiveId: (id: string) => void
 }) {
   const [open, setOpen] = useState(true)
-  const [creating, setCreating] = useState(false)
-  const [groupName, setGroupName] = useState('')
-  const [selectedMembers, setSelectedMembers] = useState<string[]>([])
-  const [submitting, setSubmitting] = useState(false)
+  const [createModalOpen, setCreateModalOpen] = useState(false)
+  const [editingGroup, setEditingGroup] = useState<GroupSummary | null>(null)
 
   const groups = useChatStreamStore(s => s.groups)
   const activeGroupId = useChatStreamStore(s => s.activeGroupId)
@@ -337,9 +336,9 @@ function GroupSpaceSection({ activeId, setActiveId }: {
   const groupRunning = useChatStreamStore(s => !!s.groupController)
   const openGroupChat = useChatStreamStore(s => s.openGroupChat)
   const createGroup = useChatStreamStore(s => s.createGroup)
+  const updateGroup = useChatStreamStore(s => s.updateGroup)
   const deleteGroup = useChatStreamStore(s => s.deleteGroup)
   const createNewSession = useChatStreamStore(s => s.createNewSession)
-  const bots = useBotStore(s => s.bots)
   const setActiveView = useStore(s => s.setActiveView)
 
   function handleOpenGroup(groupId: string) {
@@ -352,28 +351,6 @@ function GroupSpaceSection({ activeId, setActiveId }: {
     const id = createNewSession()
     setActiveId(id)
     setActiveView('chat')
-  }
-
-  function toggleMember(botId: string) {
-    setSelectedMembers(prev =>
-      prev.includes(botId) ? prev.filter(id => id !== botId) : [...prev, botId]
-    )
-  }
-
-  async function handleCreateGroup(e: React.FormEvent) {
-    e.preventDefault()
-    if (!groupName.trim() || submitting) return
-    setSubmitting(true)
-    try {
-      const created = await createGroup(groupName.trim(), selectedMembers)
-      setGroupName('')
-      setSelectedMembers([])
-      setCreating(false)
-      setActiveId(`grp-${created.id}`)
-      setActiveView('chat')
-    } finally {
-      setSubmitting(false)
-    }
   }
 
   return (
@@ -400,7 +377,7 @@ function GroupSpaceSection({ activeId, setActiveId }: {
                 key={grp.id}
                 onClick={() => handleOpenGroup(grp.id)}
                 className={[
-                  'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                  'group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                   isSelected ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
                 ].join(' ')}
               >
@@ -409,6 +386,14 @@ function GroupSpaceSection({ activeId, setActiveId }: {
                 {isSelected && groupRunning && (
                   <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
                 )}
+                <button
+                  type="button"
+                  title="拉人 / 管理群成员"
+                  onClick={e => { e.stopPropagation(); setEditingGroup(grp) }}
+                  className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-zinc-200 transition-all shrink-0"
+                >
+                  <Users size={12} />
+                </button>
                 {grp.id !== 'team-main' && (
                   <button
                     type="button"
@@ -423,49 +408,13 @@ function GroupSpaceSection({ activeId, setActiveId }: {
             )
           })}
 
-          {creating ? (
-            <form onSubmit={handleCreateGroup} className="my-1 p-2 rounded-lg bg-[#161616] border border-[#262626] flex flex-col gap-1.5">
-              <input
-                value={groupName}
-                onChange={e => setGroupName(e.target.value)}
-                placeholder="群聊名称"
-                autoFocus
-                className="w-full text-[12px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-              />
-              {bots.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {bots.map(b => {
-                    const checked = selectedMembers.includes(b.id)
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => toggleMember(b.id)}
-                        className={`text-[11px] px-1.5 py-0.5 rounded border transition-colors ${checked ? 'border-[#10B981] text-[#10B981] bg-[#10B981]/10' : 'border-[#262626] text-zinc-400'}`}
-                      >
-                        {b.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              <div className="text-[10px] text-zinc-600">不选成员默认拉入全部启用 Bot</div>
-              <div className="flex justify-end gap-1">
-                <button type="button" onClick={() => setCreating(false)} className="text-[11px] px-2 py-0.5 text-zinc-500">取消</button>
-                <button type="submit" disabled={!groupName.trim() || submitting} className="text-[11px] px-2.5 py-0.5 rounded bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40">
-                  {submitting ? '创建中…' : '创建'}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div
-              onClick={() => setCreating(true)}
-              className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
-            >
-              <Plus size={12} className="shrink-0" />
-              <span className="text-[12px]">新建群聊</span>
-            </div>
-          )}
+          <div
+            onClick={() => setCreateModalOpen(true)}
+            className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
+          >
+            <Plus size={12} className="shrink-0" />
+            <span className="text-[12px]">新建群组</span>
+          </div>
 
           <div
             onClick={handleNewTmpChat}
@@ -476,6 +425,29 @@ function GroupSpaceSection({ activeId, setActiveId }: {
           </div>
         </div>
       )}
+
+      <GroupModal
+        open={createModalOpen}
+        mode="create"
+        onClose={() => setCreateModalOpen(false)}
+        onSubmit={async ({ name, memberIds }) => {
+          const created = await createGroup(name, memberIds)
+          setActiveId(`grp-${created.id}`)
+          setActiveView('chat')
+        }}
+      />
+
+      <GroupModal
+        open={!!editingGroup}
+        mode="edit"
+        initialName={editingGroup?.name ?? ''}
+        initialMemberIds={editingGroup?.member_ids ?? []}
+        onClose={() => setEditingGroup(null)}
+        onSubmit={async ({ name, memberIds }) => {
+          if (!editingGroup) return
+          await updateGroup(editingGroup.id, { name, member_ids: memberIds })
+        }}
+      />
     </div>
   )
 }

@@ -184,6 +184,18 @@ export async function fetchGroupDetail(groupId: string): Promise<GroupDetail> {
   return parseJsonOrThrow<GroupDetail>(res)
 }
 
+export async function updateGroupApi(
+  groupId: string,
+  patch: { name?: string; member_ids?: string[] },
+): Promise<GroupDetail> {
+  const res = await fetch(`/groups/${encodeURIComponent(groupId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
+  return parseJsonOrThrow<GroupDetail>(res)
+}
+
 export async function clearGroupMessagesApi(groupId: string): Promise<GroupDetail> {
   const res = await fetch(`/groups/${encodeURIComponent(groupId)}/messages`, { method: 'DELETE' })
   return parseJsonOrThrow<GroupDetail>(res)

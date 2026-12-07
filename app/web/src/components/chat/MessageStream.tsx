@@ -165,6 +165,7 @@ export function MessageStream({
   bot,
   groupName,
   groupMembers,
+  onManageGroupMembers,
   onRetry,
 }: {
   showTrace: boolean
@@ -176,6 +177,7 @@ export function MessageStream({
   bot: TeamBot
   groupName?: string
   groupMembers?: TeamBot[]
+  onManageGroupMembers?: () => void
   onRetry?: () => void
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -224,6 +226,15 @@ export function MessageStream({
             <span className="text-[12.5px] text-zinc-500 text-center max-w-[360px] leading-relaxed">
               输入 <span className="font-mono text-zinc-300">@Bot名</span> 可点名多位成员依次作答；未 @ 时由 Leader 或首位成员接球，支持自动交接接力。
             </span>
+            {onManageGroupMembers && (
+              <button
+                type="button"
+                onClick={onManageGroupMembers}
+                className="mt-1 px-3 py-1.5 rounded-lg bg-[#161616] border border-[#262626] hover:border-[#10B981]/60 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors"
+              >
+                + 拉 Bot 进群 / 管理成员（当前 {groupMembers?.length ?? 0} 位）
+              </button>
+            )}
           </div>
         ) : (
           /* 单聊空态 */

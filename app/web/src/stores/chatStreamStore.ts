@@ -20,6 +20,7 @@ import {
   fetchSessions,
   streamChat,
   streamGroupChat,
+  updateGroupApi,
 } from '../api/skybotApi'
 
 export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'handoff' | 'error'
@@ -157,6 +158,7 @@ interface ChatStreamState {
   openGroupChat: (groupId?: string) => void
   loadGroupMessages: (groupId: string, force?: boolean) => Promise<void>
   createGroup: (name: string, memberIds: string[]) => Promise<GroupSummary>
+  updateGroup: (groupId: string, patch: { name?: string; member_ids?: string[] }) => Promise<GroupSummary>
   deleteGroup: (groupId: string) => Promise<void>
   clearGroupMessages: (groupId?: string) => Promise<void>
   sendGroupMessage: (question: string) => Promise<void>
@@ -311,6 +313,12 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       groupMessages: { ...s.groupMessages, [created.id]: [] },
     }))
     return created
+  },
+
+  updateGroup: async (groupId, patch) => {
+    const updated = await updateGroupApi(groupId, patch)
+    await get().loadGroups()
+    return updated
   },
 
   deleteGroup: async (groupId) => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { TopBar } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
+import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
@@ -27,6 +28,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const [showTrace, setShowTrace] = useState(true)
   const [showHandoff, setShowHandoff] = useState(true)
   const [ctxUsed, setCtxUsed] = useState(0.68)
+  const [editMembersOpen, setEditMembersOpen] = useState(false)
 
   const bots = useBotStore(s => s.bots)
   const loadBots = useBotStore(s => s.loadBots)
@@ -63,6 +65,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const loadGroups = useChatStreamStore(s => s.loadGroups)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const createNewSession = useChatStreamStore(s => s.createNewSession)
+  const updateGroup = useChatStreamStore(s => s.updateGroup)
   const clearGroupMessages = useChatStreamStore(s => s.clearGroupMessages)
   const sendMessage = useChatStreamStore(s => s.sendMessage)
   const stopStream = useChatStreamStore(s => s.stopStream)
@@ -169,6 +172,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         bot={bot}
         groupName={activeGroup?.name}
         groupMembers={groupMembers}
+        onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
       />
       <ChatComposer
@@ -197,6 +201,17 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
           else void sendMessage(text)
         }}
         onStop={() => (isGroup ? stopGroupStream() : stopStream(selectedBotId))}
+      />
+      <GroupModal
+        open={editMembersOpen && !!activeGroup}
+        mode="edit"
+        initialName={activeGroup?.name ?? ''}
+        initialMemberIds={activeGroup?.member_ids ?? []}
+        onClose={() => setEditMembersOpen(false)}
+        onSubmit={async ({ name, memberIds }) => {
+          if (!activeGroup) return
+          await updateGroup(activeGroup.id, { name, member_ids: memberIds })
+        }}
       />
     </section>
   )
