@@ -3,6 +3,7 @@ import {
   Plus, Paperclip, FileCode, BookOpen, Wrench,
   Anchor, Compass, Sailboat, ChevronDown, Square,
 } from 'lucide-react'
+import type { ModelItem } from '../../types/api'
 
 // ── 权限航海图标 ─────────────────────────────────────────────────────────
 const PERM_TIERS = [
@@ -140,11 +141,13 @@ function ContextBattery({ used, onCompress, onClear }: {
 }
 
 // ── 模型选择器（顶置 Auto + 厂商分组 + 思考强度纯英文）────────────────────
-function ModelSelector() {
+function ModelSelector({ liveModels, selectedModel, onModelChange }: {
+  liveModels: ModelItem[]
+  selectedModel: string
+  onModelChange: (id: string) => void
+}) {
   const [open, setOpen] = useState(false)
-  const [model, setModel] = useState('auto')
   const [think, setThink] = useState(2)
-  const [expandedAll, setExpandedAll] = useState(true)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     function close(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
@@ -152,67 +155,30 @@ function ModelSelector() {
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
-  // 单 Bot 专精模式默认仅展开所属厂商分组（演示：Anthropic）
-  const [focusVendor, setFocusVendor] = useState<string | null>(null)
-  const visibleGroups = focusVendor && !expandedAll
-    ? MODEL_GROUPS.filter(g => g.vendor === focusVendor)
-    : MODEL_GROUPS
-
-  const cur = model === 'auto'
-    ? { label: 'Auto', tag: '' }
-    : ALL_MODELS.find(m => m.id === model) ?? { label: 'Auto', tag: '' }
+  // Use live models if available, otherwise fall back to static list
+  const displayModels = liveModels.length > 0 ? liveModels : ALL_MODELS.map(m => ({ id: m.id, label: m.label }))
+  const curLabel = displayModels.find(m => m.id === selectedModel)?.label
+    ?? (selectedModel === 'auto' ? 'Auto' : selectedModel)
   const curThink = THINK_LEVELS[think]
-
-  function selectModel(id: string, vendor?: string) {
-    setModel(id)
-    if (id !== 'auto' && vendor) setFocusVendor(vendor)
-    setOpen(false)
-  }
 
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(o => !o)}
         className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 transition-colors">
-        <span>{cur.label} · {curThink}</span>
+        <span>{curLabel} · {curThink}</span>
         <ChevronDown size={13} strokeWidth={1.75} className={`text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div className="absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50">
           <div className="p-2 flex flex-col gap-0.5">
-            {/* 顶置固定项：Auto */}
-            <button type="button"
-              onClick={() => selectModel('auto')}
-              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${model === 'auto' ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
-              <span>Auto</span>
-              <span className="text-zinc-500 text-[11px]">跟随各 Bot 配置</span>
-            </button>
+            {displayModels.map(m => (
+              <button key={m.id} type="button"
+                onClick={() => { onModelChange(m.id); setOpen(false) }}
+                className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
+                <span>{m.label}</span>
+              </button>
+            ))}
           </div>
-
-          {/* 厂商分组 */}
-          {visibleGroups.map(g => (
-            <div key={g.vendor} className="px-2 pb-1.5">
-              <div className="text-[10px] uppercase tracking-widest text-zinc-500 px-2.5 pt-2 pb-1">{g.vendor}</div>
-              <div className="flex flex-col gap-0.5">
-                {g.models.map(m => (
-                  <button key={m.id} type="button"
-                    onClick={() => selectModel(m.id, g.vendor)}
-                    className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === model ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
-                    <span>{m.label}</span>
-                    <span className="text-zinc-500">{m.tag}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-
-          {/* 单 Bot 专精模式：展开全部模型 */}
-          {focusVendor && !expandedAll && (
-            <button type="button"
-              onClick={() => setExpandedAll(true)}
-              className="w-full text-left px-4 py-2 text-[11px] text-zinc-500 hover:text-zinc-300 border-t border-[#262626] transition-colors">
-              展开全部模型 ▾
-            </button>
-          )}
 
           {/* 思考强度（纯英文） */}
           <div className="border-t border-[#262626] px-3 py-2.5">
@@ -394,11 +360,20 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 }
 
 // ── 输入框主体 ───────────────────────────────────────────────────────────
-export function ChatComposer({ running, ctxUsed, onCompress, onClear }: {
+export function ChatComposer({
+  running, ctxUsed, onCompress, onClear,
+  liveModels, selectedModel, onModelChange,
+  onSend, onStop,
+}: {
   running: boolean
   ctxUsed: number
   onCompress: () => void
   onClear: () => void
+  liveModels: ModelItem[]
+  selectedModel: string
+  onModelChange: (id: string) => void
+  onSend: (text: string) => void
+  onStop: () => void
 }) {
   const [input, setInput] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -411,7 +386,7 @@ export function ChatComposer({ running, ctxUsed, onCompress, onClear }: {
 
   function send() {
     if (!input.trim()) return
-    console.log('[placeholder] 发送消息:', input.trim())
+    onSend(input.trim())
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = ''
   }
@@ -439,9 +414,13 @@ export function ChatComposer({ running, ctxUsed, onCompress, onClear }: {
             <PermButton />
           </div>
           <div className="flex items-center gap-1.5">
-            <ModelSelector />
+            <ModelSelector
+              liveModels={liveModels}
+              selectedModel={selectedModel}
+              onModelChange={onModelChange}
+            />
             <ContextBattery used={ctxUsed} onCompress={onCompress} onClear={onClear} />
-            <SendKeycap hasInput={!!input.trim()} running={running} onSend={send} onStop={() => console.log('[placeholder] 停止运行')} />
+            <SendKeycap hasInput={!!input.trim()} running={running} onSend={send} onStop={onStop} />
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Check, ChevronDown, FileCode } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, FileCode, RefreshCw } from 'lucide-react'
 import { TEAM_BOTS, MOCK_STREAM, STATUS_COLOR, type StreamItem, type TraceBlock, type FileDiff } from './chatData'
+import type { LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
 
 // ── A2A 交接条 ───────────────────────────────────────────────────────────
@@ -72,7 +73,98 @@ function FileDiffCard({ diff, onOpen }: { diff: FileDiff; onOpen: () => void }) 
   )
 }
 
-// ── 用户气泡 ─────────────────────────────────────────────────────────────
+// ── Live Trace Card (real data from SSE) ─────────────────────────────────
+function LiveTraceCard({ steps }: { steps: LiveTraceStep[] }) {
+  const [open, setOpen] = useState(false)
+  if (!steps.length) return null
+  const totalMs = steps.reduce((s, t) => s + (t.durMs ?? 0), 0)
+  const totalStr = totalMs > 0 ? `${totalMs}ms` : '…'
+  return (
+    <div className="mb-2">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        className="w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#161616]/70 hover:bg-[#161616] text-xs text-zinc-400 transition-colors"
+      >
+        <span className="flex-1">已执行 {steps.length} 步 · {totalStr}</span>
+        <ChevronDown size={12} strokeWidth={1.75} className={`text-zinc-600 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="mt-1 ml-3 flex flex-col gap-1 border-l border-[#262626] pl-3 py-1">
+          {steps.map((s, i) => (
+            <div key={i} className="flex items-start gap-2 text-[11px] text-zinc-400">
+              <Check size={10} strokeWidth={2.5} className="mt-0.5 text-[#10B981] shrink-0" />
+              <span className="font-mono text-zinc-300">{s.tool}</span>
+              <span className="text-zinc-500 flex-1 min-w-0 truncate">{s.args}</span>
+              <span className="text-zinc-600 shrink-0">{s.durMs != null ? `${s.durMs}ms` : '…'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Live Bot Bubble ───────────────────────────────────────────────────────
+function LiveBotBubble({ msg, showTrace, onOpenBot, onRetry }: {
+  msg: LiveMessage
+  showTrace: boolean
+  onOpenBot: (id: string) => void
+  onRetry?: () => void
+}) {
+  const bot = TEAM_BOTS.find(b => b.id === msg.botId) ?? TEAM_BOTS[0]
+  const dotColor = STATUS_COLOR[bot.status]
+  return (
+    <div className="flex flex-col max-w-[640px] self-start w-full">
+      <div
+        className="flex items-center gap-2 mb-2 cursor-pointer group"
+        onClick={() => onOpenBot(bot.id)}
+        role="button" tabIndex={0}
+        onKeyDown={e => e.key === 'Enter' && onOpenBot(bot.id)}
+      >
+        <DotAvatar color={bot.color} size={26} />
+        <span className="text-[13px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors">{bot.name}</span>
+        <span className="text-[11px] text-zinc-500">{bot.baseRole}</span>
+        <span className="text-[11px] text-zinc-600">{msg.time}</span>
+        <span className="w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" style={{ backgroundColor: dotColor }} />
+      </div>
+
+      {showTrace && msg.traceSteps && msg.traceSteps.length > 0 && (
+        <LiveTraceCard steps={msg.traceSteps} />
+      )}
+
+      <div className="text-[14px] text-zinc-100 leading-relaxed whitespace-pre-wrap pl-0.5">
+        {msg.text}
+        {msg.isStreaming && (
+          <span className="inline-block w-[2px] h-[14px] ml-0.5 bg-zinc-400 align-middle" style={{ animation: 'keycapBreath4 1s ease-in-out infinite' }} />
+        )}
+      </div>
+
+      {msg.error && (
+        <div className="mt-2 flex items-center gap-2 text-[12px] text-[#EF4444]">
+          <span>{msg.error.message}</span>
+          {msg.error.retryable && onRetry && (
+            <button type="button" onClick={onRetry}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161616] border border-[#262626] text-zinc-300 hover:border-zinc-500 transition-colors">
+              <RefreshCw size={11} strokeWidth={1.75} />一键重试
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Live User Bubble ──────────────────────────────────────────────────────
+function LiveUserBubble({ msg }: { msg: LiveMessage }) {
+  return (
+    <div className="flex justify-end gap-3 max-w-[640px] self-end">
+      <div className="bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed">
+        {msg.text}
+      </div>
+    </div>
+  )
+}
 function UserBubble({ item }: { item: Extract<StreamItem, { kind: 'user' }> }) {
   return (
     <div className="flex justify-end gap-3 max-w-[640px] self-end">
@@ -125,31 +217,57 @@ function BotMessage({ item, showTrace, onOpenBot, onOpenFiles }: {
 }
 
 // ── 消息流 ───────────────────────────────────────────────────────────────
-export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles }: {
+export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, liveMessages, onRetry }: {
   showTrace: boolean
   showHandoff: boolean
   onOpenBot: (id: string) => void
   onOpenFiles: () => void
+  liveMessages?: LiveMessage[]
+  onRetry?: () => void
 }) {
+  const bottomRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [liveMessages?.length, liveMessages?.[liveMessages.length - 1]?.text])
+
+  const hasLive = liveMessages && liveMessages.length > 0
+
   return (
     <div className="flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden">
       <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
-        {MOCK_STREAM.map((item, i) => {
-          if (item.kind === 'user') return <UserBubble key={i} item={item} />
-          if (item.kind === 'handoff') {
-            if (!showHandoff) return null
-            return <HandoffStrip key={i} item={item} />
-          }
-          return (
-            <BotMessage
-              key={i}
-              item={item}
-              showTrace={showTrace}
-              onOpenBot={onOpenBot}
-              onOpenFiles={onOpenFiles}
-            />
-          )
-        })}
+        {hasLive ? (
+          liveMessages.map(msg => {
+            if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
+            return (
+              <LiveBotBubble
+                key={msg.id}
+                msg={msg}
+                showTrace={showTrace}
+                onOpenBot={onOpenBot}
+                onRetry={onRetry}
+              />
+            )
+          })
+        ) : (
+          MOCK_STREAM.map((item, i) => {
+            if (item.kind === 'user') return <UserBubble key={i} item={item} />
+            if (item.kind === 'handoff') {
+              if (!showHandoff) return null
+              return <HandoffStrip key={i} item={item} />
+            }
+            return (
+              <BotMessage
+                key={i}
+                item={item}
+                showTrace={showTrace}
+                onOpenBot={onOpenBot}
+                onOpenFiles={onOpenFiles}
+              />
+            )
+          })
+        )}
+        <div ref={bottomRef} />
       </div>
     </div>
   )

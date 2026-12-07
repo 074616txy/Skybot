@@ -397,6 +397,10 @@
     position: relative;
   }
 
+  .static {
+    position: static;
+  }
+
   .inset-0 {
     inset: 0;
   }
@@ -766,6 +770,10 @@
     height: 6px;
   }
 
+  .h-\[14px\] {
+    height: 14px;
+  }
+
   .h-\[16px\] {
     height: 16px;
   }
@@ -938,6 +946,10 @@
     width: calc(var(--spacing) * 64);
   }
 
+  .w-\[2px\] {
+    width: 2px;
+  }
+
   .w-\[4px\] {
     width: 4px;
   }
@@ -1049,11 +1061,6 @@
 
   .translate-x-0\.5 {
     --tw-translate-x: calc(var(--spacing) * .5);
-    translate: var(--tw-translate-x) var(--tw-translate-y);
-  }
-
-  .translate-x-3 {
-    --tw-translate-x: calc(var(--spacing) * 3);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
 
@@ -1722,8 +1729,8 @@
     }
   }
 
-  .bg-zinc-100 {
-    background-color: var(--color-zinc-100);
+  .bg-zinc-400 {
+    background-color: var(--color-zinc-400);
   }
 
   .bg-zinc-600 {
@@ -2013,6 +2020,10 @@
 
   .text-right {
     text-align: right;
+  }
+
+  .align-middle {
+    vertical-align: middle;
   }
 
   .font-mono {
