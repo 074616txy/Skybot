@@ -3,6 +3,8 @@ app/web/node_modules/
 .idea/
 __pycache__/
 *.pyc
+*.tsbuildinfo
+repomix-output.xml
 *.cl-backup*
 AGENT-ALIGNMENT.md
 data/

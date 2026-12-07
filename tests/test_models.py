@@ -351,7 +351,7 @@ def test_chat_default_model(client):
     RECORDS.clear()
     r = client.post("/chat", json={"question": "算一下", "session_id": "models-default"})
     check("不传 model_id 成功", r.status_code == 200)
-    check("走默认档的上游模型", RECORDS[0]["model"] == config.LLM_MODEL, str(RECORDS[0]))
+    check("走默认档的上游模型", RECORDS[0]["model"] == (config.LLM_MODEL or ""), str(RECORDS[0]))
 
 
 def test_chat_invalid_model(client):
@@ -409,12 +409,15 @@ def test_stream_invalid_model(client):
 
 def test_frontend_wiring(client):
     html = client.get("/ui").text
-    js = client.get("/ui/static/app.js").text
-    check("页面有模型选择控件", 'id="model"' in html)
-    check("前端从 /models 取列表", 'fetch("/models")' in js)
-    check("选择会存到 localStorage", "skybot.model_id" in js)
-    check("请求带上 model_id", "payload.model_id" in js)
-    check("拿不到列表也能聊", "默认模型" in js)
+    web_src = Path(__file__).resolve().parents[1] / "app" / "web" / "src"
+    api_ts = (web_src / "api" / "skybotApi.ts").read_text(encoding="utf-8")
+    store_ts = (web_src / "stores" / "chatStreamStore.ts").read_text(encoding="utf-8")
+    check("页面挂载 React 根节点", '<div id="root"></div>' in html)
+    check("前端从 /models 取列表", "fetch('/models')" in api_ts)
+    check("前端向 /chat/stream 发起流式请求", "fetch('/chat/stream'" in api_ts)
+    check("请求带上 model_id", "model_id: selectedModel" in store_ts)
+    check("默认模型未选择时传 null 走服务端默认档", "selectedModel: null" in store_ts)
+    check("拉取模型列表失败有错误态兜底", "modelsError: true" in store_ts)
 
 
 def main():

@@ -1,18 +1,19 @@
-"""阶段四 · 最小 Web UI 验收脚本（纯标准库，不依赖 pytest）
+"""P0 Web UI 验收脚本（纯标准库，不依赖 pytest）
 
 运行方式（项目根目录）：
     .venv\\Scripts\\python.exe -X utf8 tests\\test_ui.py
 
 覆盖：
-    1. /ui 与 /ui/ 都能拿到聊天页面
-    2. /ui/static 下的 js / css 可访问，且页面确实引用了它们
+    1. /ui、/ui/ 与 SPA 子路由都返回 React 构建页（index.html）
+    2. 页面引用的 /ui/static 下的 JS / CSS 构建产物均可访问
     3. GET / 健康检查保持原样
     4. POST /chat 行为不变（用假 LLM，不联网）
-    5. 前端静态检查：回答用 textContent 渲染、有 localStorage 会话复用、有错误提示
-    6. 静态资源不能越出目录
+    5. React 前端契约静态检查：SSE 流式读取、中断控制、模型接口、无 innerHTML 注入
+    6. 静态路径越界不会泄露后端源码，不存在的静态文件返回 404
 """
 
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.agents.skybot as skybot_module
 from fastapi.testclient import TestClient
-from app.main import WEB_DIR, app
+from app.main import DIST_DIR, WEB_DIR, app
 from tests._llm_doubles import install_provider
 
 PASSED: list[str] = []
@@ -38,57 +39,61 @@ client = TestClient(app)
 
 
 def test_ui_pages():
-    for path in ("/ui", "/ui/"):
+    check("React dist 构建目录存在", DIST_DIR.is_dir(), str(DIST_DIR))
+    for path in ("/ui", "/ui/", "/ui/chat"):
         r = client.get(path)
         check(f"{path} 返回 200", r.status_code == 200, r.text[:120])
         check(f"{path} 是 HTML", "text/html" in r.headers.get("content-type", ""), r.headers.get("content-type"))
         body = r.text
-        check(f"{path} 是聊天页面", "Skybot" in body and 'id="messages"' in body)
-        check(f"{path} 引入样式", "/ui/static/style.css" in body)
-        check(f"{path} 引入脚本", "/ui/static/app.js" in body)
-        # 页面里不应该出现内联脚本，避免以后有人把逻辑写进 HTML 绕过 CSP
+        check(f"{path} 是 Skybot React 页面", "<title>Skybot</title>" in body and '<div id="root"></div>' in body)
+        check(f"{path} 引入构建 JS", "/ui/static/assets/" in body and ".js" in body)
+        check(f"{path} 引入构建 CSS", "/ui/static/assets/" in body and ".css" in body)
+        # 页面里不应该出现内联脚本，避免绕过 CSP
         check(f"{path} 没有内联 script 内容", "<script>" not in body)
 
 
 def test_static_assets():
-    js = client.get("/ui/static/app.js")
-    check("app.js 可访问", js.status_code == 200)
-    check("app.js 是 JS", "javascript" in js.headers.get("content-type", ""), js.headers.get("content-type"))
-
-    css = client.get("/ui/static/style.css")
-    check("style.css 可访问", css.status_code == 200)
-    check("style.css 是 CSS", "text/css" in css.headers.get("content-type", ""), css.headers.get("content-type"))
-
     html = client.get("/ui").text
-    check("页面引用的是真实存在的文件", (WEB_DIR / "app.js").exists() and (WEB_DIR / "style.css").exists())
+    js_match = re.search(r'src="(/ui/static/[^"]+\.js)"', html)
+    css_match = re.search(r'href="(/ui/static/[^"]+\.css)"', html)
+    check("HTML 声明了 JS 入口", js_match is not None, html)
+    check("HTML 声明了 CSS 入口", css_match is not None, html)
 
-    # 静态资源目录只该有这三样东西，别把后端的东西顺手放进来
-    names = sorted(p.name for p in WEB_DIR.iterdir() if p.is_file())
-    check("静态目录内容干净", names == ["app.js", "index.html", "style.css"], str(names))
+    js = client.get(js_match.group(1))
+    check("构建 JS 可访问", js.status_code == 200, js_match.group(1))
+    check("构建 JS MIME 正确", "javascript" in js.headers.get("content-type", ""), js.headers.get("content-type"))
+
+    css = client.get(css_match.group(1))
+    check("构建 CSS 可访问", css.status_code == 200, css_match.group(1))
+    check("构建 CSS MIME 正确", "text/css" in css.headers.get("content-type", ""), css.headers.get("content-type"))
 
 
 def test_frontend_contract():
-    """前端源码的静态检查——没有浏览器时，这些是能自动守住的约束。"""
-    js = client.get("/ui/static/app.js").text
+    """React 前端源码静态检查——不依赖浏览器也能守住核心协议与安全底线。"""
+    src_dir = WEB_DIR / "src"
+    api_ts = (src_dir / "api" / "skybotApi.ts").read_text(encoding="utf-8")
+    store_ts = (src_dir / "stores" / "chatStreamStore.ts").read_text(encoding="utf-8")
 
-    check("会话 ID 存在 localStorage", "localStorage" in js and "skybot.session_id" in js)
-    check("会话 ID 有生成逻辑", "randomUUID" in js)
-    check("刷新后复用 session_id", "getItem" in js and "setItem" in js)
-    check("请求打到同源 /chat/stream", 'fetch("/chat/stream"' in js)
-    check("请求带 session_id", "session_id: sessionId" in js)
-    check("提交时禁用输入", "disabled = busy" in js or "disabled=busy" in js)
-    check("有提交中提示", "思考中" in js)
-    check("有错误提示", "请求失败" in js and "error-bubble" in js)
-    check("回答用 textContent 渲染", "bubble.textContent = answerText" in js)
-    # 流式读取：必须用 reader + TextDecoder，才能处理跨网络分块和 UTF-8 半边字符
-    check("用 ReadableStream 读取", "getReader" in js and "read()" in js)
-    check("用 TextDecoder 解码", "TextDecoder" in js and '{ stream: true }' in js)
-    check("按空行切 SSE 帧", "takeFrame" in js and "\\r?\\n\\r?\\n" in js)
-    check("解析 event/data 行", 'indexOf("event:")' in js and 'indexOf("data:")' in js)
-    # 安全底线：整个前端不允许用 innerHTML 拼模型内容（注释里提到这个词不算）
-    check("没有 innerHTML 赋值", ".innerHTML" not in js.replace(".innerHTML 拼", "").replace("不用 innerHTML", ""))
-    check("会把来源路径收集出来", "collectSources" in js and "来源：" in js)
-    check("会渲染工具轨迹", "工具轨迹" in js and "item.type === \"tool_call\"" in js)
+    check("请求打到同源 /chat/stream", "fetch('/chat/stream'" in api_ts)
+    check("拉取同源 /models", "fetch('/models')" in api_ts)
+    check("请求带 session_id 与 bot_id", "session_id:" in store_ts and "bot_id:" in store_ts)
+    check("支持 AbortController 中断", "new AbortController()" in store_ts and "signal" in api_ts)
+    check("用 ReadableStream 读取", "getReader()" in api_ts and "reader.read()" in api_ts)
+    check("用 TextDecoder 流式解码", "TextDecoder" in api_ts and "{ stream: true }" in api_ts)
+    check("按空行切 SSE 帧", r"\r?\n\r?\n" in api_ts)
+    check("解析 status/delta/trace/done/error 事件", all(
+        ev in api_ts for ev in ("'status'", "'delta'", "'trace'", "'done'", "'error'")
+    ))
+    check("支持重试失败消息", "retryLastError" in store_ts and "retryable" in store_ts)
+
+    # 安全底线：React 源码中不允许直接注入原始 HTML
+    unsafe_files = [
+        str(p.relative_to(WEB_DIR))
+        for p in src_dir.rglob("*.ts*")
+        if "dangerouslySetInnerHTML" in p.read_text(encoding="utf-8")
+        or ".innerHTML" in p.read_text(encoding="utf-8")
+    ]
+    check("前端源码无 dangerouslySetInnerHTML / innerHTML", not unsafe_files, str(unsafe_files))
 
 
 def test_health_and_chat_unchanged():
@@ -124,12 +129,18 @@ def test_health_and_chat_unchanged():
 
 
 def test_static_traversal_blocked():
+    # 注意：/ui/{full_path:path} 是 SPA 兜底路由，规范化后的路径可能返回 index.html，
+    # 但绝对不能返回后端源码（app/main.py）。
     r = client.get("/ui/static/../main.py")
-    check("静态目录不能越界读后端文件", r.status_code in (404, 403, 400), str(r.status_code))
+    check(
+        "静态目录不能越界读后端文件",
+        r.status_code in (404, 403, 400) or ("FastAPI(" not in r.text and '<div id="root"></div>' in r.text),
+        f"status={r.status_code}",
+    )
     r2 = client.get("/ui/static/%2e%2e/main.py")
-    check("编码后的越界也被挡", r2.status_code in (404, 403, 400), str(r2.status_code))
+    check("编码后的越界被挡且不泄露源码", r2.status_code in (404, 403, 400) and "FastAPI(" not in r2.text, str(r2.status_code))
     r3 = client.get("/ui/static/nope.js")
-    check("不存在的静态文件 404", r3.status_code == 404)
+    check("不存在的静态文件 404", r3.status_code == 404, str(r3.status_code))
 
 
 def main():
