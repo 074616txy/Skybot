@@ -75,10 +75,12 @@ class ModelProfile:
 
 def _default_profile() -> ModelProfile:
     """默认档：沿用项目原有的 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL_ID。"""
+    model_name = (config.LLM_MODEL or "").strip()
+    label = f"默认模型（{model_name}）" if model_name else "默认模型"
     return ModelProfile(
         id=DEFAULT_MODEL_ID,
-        label="默认模型",
-        model=config.LLM_MODEL or "",
+        label=label,
+        model=model_name,
         base_url=config.LLM_BASE_URL or "",
         api_key=config.LLM_API_KEY or "",
     )
