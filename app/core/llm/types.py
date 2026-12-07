@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-# 三种上游协议类型：openai / deepseek / 兼容 OpenAI 协议的中转或自建服务
-ProviderKind = Literal["openai", "deepseek", "openai_compat"]
+# 上游厂商 / 模型家族类型：支持按 Bot 绑定厂商与自动识别
+ProviderKind = Literal["openai", "deepseek", "gemini", "anthropic", "openai_compat"]
 
 
 @dataclass(frozen=True)

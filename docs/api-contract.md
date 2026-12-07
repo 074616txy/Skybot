@@ -1,8 +1,8 @@
-# Skybot Agent 接口契约（P0 现行版）
+# Skybot Agent 接口契约（P0 + P1 现行版）
 
 > 前后端共用的唯一接口约定。前端只按本文档对接，后端改动必须同步更新它。
-> P0 原则：**只做增量**。事件名（`delta` / `trace` / `done` / `error`）与所有旧字段一个不改，
-> 新增字段全部可选，旧请求体（只传 `question`）行为与 P0 之前完全一致。
+> 兼容原则：**只做增量**。P0 事件名（`status` / `delta` / `trace` / `done` / `error`）与所有旧字段一个不改，
+> 旧请求体（只传 `question`）行为与 P0 完全一致。
 
 服务地址默认 `http://127.0.0.1:8000`，无鉴权（本地开发）。所有响应 `Content-Type: application/json`，
 流式接口为 `text/event-stream`。
@@ -178,22 +178,82 @@ controller.abort();
 
 ---
 
-## 4. P1 / P2 预留协议（**仅声明结构，当前未实现**）
+## 4. P1 现行接口：Bot 目录、按 Bot 绑定模型与历史会话
 
-### 4.1 Bot 数据目录
+### 4.1 Bot 数据目录（对齐 Orca `bot-home.ts`）
 
 ```
 data/bots/{bot_id}/
-├── SOUL.md       # 人设与说话风格（P1 取代请求里的 system_prompt 兜底）
-├── MEMORY.md     # 该 bot 的长期记忆（人工可读的一行一条）
-└── bot.json      # 元信息：显示名、模式、默认模型、权限档位等
+├── bot.json      # 托管元信息：显示名、角色、头像色、provider、默认模型、权限档位、写边界（原子写）
+├── SOUL.md       # 人设与工作方式（种子存在时不覆盖，编辑支持乐观锁）
+├── MEMORY.md     # 长期记忆：一行一条事实（种子存在时不覆盖，编辑支持乐观锁）
+└── memory/       # 长笔记目录（按主题分文件）
 ```
 
-- `bot_id` 为路径可见字符（字母、数字、`-`、`_`），服务端必须做路径校验，拒绝 `..` 之类的逃逸。
-- P0 阶段：`bot_id` 只回显在事件元信息里；请求里的 `system_prompt` 是唯一的人设入口，留空回退内置 `SYSTEM_PROMPT`。
-- P1 阶段：`SOUL.md` 提供人设，请求里的 `system_prompt` 作为覆盖项（仍遵守"留空即回退"）。
+安全与一致性约定：
+1. `bot_id` 白名单：`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`，拒绝 `..`、斜杠、空串等非法路径。
+2. 目录归属校验（`assert_bot_owns_home`）：写入任何文件前先读 `bot.json`，若已记录其他 `id` 则拒绝写入（`409 Conflict`）。
+3. 种子永不覆盖：首次启动若 `data/bots/` 为空，仅创建 1 个开放测试种子 Bot（`id: "bot"`, `name: "bot"`, `provider: "any"`），不预置写死角色；`SOUL.md` / `MEMORY.md` 仅在缺失时用独占创建写入，绝不覆盖用户修改。
+4. 乐观锁：`GET .../soul` 与 `GET .../memory` 返回 `version`（内容 SHA-256 前 16 位）；`PUT` 可传 `expected_version`，磁盘内容已变化时返回 `409 Conflict`。
+5. 人设注入优先级：`POST /chat` 与 `/chat/stream` 按 **请求显式非空 `system_prompt` > `data/bots/{bot_id}/SOUL.md + MEMORY.md` > 内置 `SYSTEM_PROMPT`** 生效。
 
-### 4.2 SSE 预留事件（P0 不下发，前端可先按未知事件忽略）
+### 4.2 Bot 管理接口
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /bots` | 返回 `{ "bots": [BotRecord, ...] }`；目录为空时自动初始化默认测试 `bot` |
+| `POST /bots` | 创建新 Bot（`name` 必填，`id`/`role`/`theme_color`/`provider`/`default_model`/`permission_mode`/`write_scope`/`tagline`/`soul` 可选）；重名 ID 返回 `409` |
+| `GET /bots/{bot_id}` | 读取单个 Bot 配置，不存在返回 `404` |
+| `PATCH /bots/{bot_id}` | 局部更新 `bot.json` 字段（支持可选 `expected_version`）；不覆盖 `SOUL.md` / `MEMORY.md` |
+| `DELETE /bots/{bot_id}` | 删除 Bot 目录（校验归属后移除）；不存在返回 `404` |
+| `GET /bots/{bot_id}/soul` | 返回 `{ "bot_id", "content", "version" }` |
+| `PUT /bots/{bot_id}/soul` | 请求 `{ "content", "expected_version"? }`，版本冲突返回 `409` |
+| `GET /bots/{bot_id}/memory` | 返回 `{ "bot_id", "content", "version" }` |
+| `PUT /bots/{bot_id}/memory` | 请求 `{ "content", "expected_version"? }`，版本冲突返回 `409` |
+
+`BotRecord` 字段示例：
+
+```jsonc
+{
+  "id": "bot",
+  "name": "bot",
+  "role": "个人助手",
+  "theme_color": "#10B981",
+  "is_leader": false,
+  "provider": "any",             // "any" | "deepseek" | "openai" | "gemini" | "anthropic" | "openai_compat"
+  "default_model": null,         // null = 跟随服务端/该厂商默认档
+  "permission_mode": "ask",      // "same_as_chat" | "ask" | "accept_edits" | "auto_approve" | "full_access"
+  "write_scope": null,
+  "enabled": true,
+  "tagline": "通用测试助手，可自由编辑人设与记忆。",
+  "created_at": "2026-12-07T13:50:00Z",
+  "updated_at": "2026-12-07T13:50:00Z",
+  "version": "a1b2c3d4e5f60718"
+}
+```
+
+### 4.3 `GET /models`（P1 增量扩展：按 Bot 绑定模型家族）
+
+- 每条模型增量暴露 `provider` 字段（仍严禁返回 `base_url` / `api_key`）：
+  `{ "id": "deepseek-chat", "label": "DeepSeek Chat", "provider": "deepseek" }`
+- 支持可选查询参数 `GET /models?bot_id={bot_id}`：
+  - 若该 Bot 绑定了具体 `provider`（非 `"any"`），只返回该厂商的模型列表；
+  - 额外返回 `"bot_provider"`（当前 Bot 绑定厂商）和 `"provider_unconfigured"`（绑定厂商在服务端暂无已配置模型时为 `true`）。
+- `/chat` 与 `/chat/stream` 同步校验：若请求传了 `bot_id` 且该 Bot 锁定了具体 `provider`，显式传入其他厂商的 `model_id` 时在建流前返回 `400`。
+
+### 4.4 历史会话接口
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /sessions` | 可选 `?bot_id={bot_id}`；返回 `{ "sessions": [{ "session_id", "bot_id", "title", "message_count", "updated_at" }] }`，按 `updated_at` 倒序 |
+| `GET /sessions/{session_id}/messages` | 返回 `{ "session_id", "bot_id", "title", "updated_at", "messages": [{ "role", "content" }] }`；非法 `session_id` 返回 `400` |
+| `DELETE /sessions/{session_id}` | 从内存与磁盘删除会话，返回 `{ "deleted": true, "session_id": "..." }` |
+
+---
+
+## 5. P2 预留协议（**仅声明结构，当前未实现**）
+
+### 5.1 SSE 预留事件（P0/P1 不下发，前端可先按未知事件忽略）
 
 ```jsonc
 // handoff：任务移交给另一个 bot

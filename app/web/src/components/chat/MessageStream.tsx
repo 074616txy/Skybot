@@ -106,14 +106,51 @@ function LiveTraceCard({ steps }: { steps: LiveTraceStep[] }) {
   )
 }
 
+// ── 轻量安全 Markdown 渲染（纯 React JSX，绝不使用 HTML 注入）─────────────
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx} className="font-semibold text-zinc-50">{part.slice(2, -2)}</strong>
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code key={idx} className="px-1.5 py-0.5 rounded bg-[#1A1A1E] border border-[#262626] font-mono text-[12.5px] text-[#34D399]">
+          {part.slice(1, -1)}
+        </code>
+      )
+    }
+    return <span key={idx}>{part}</span>
+  })
+}
+
+function SafeMarkdown({ text }: { text: string }) {
+  const blocks = text.split(/(```[\s\S]*?```)/g)
+  return (
+    <>
+      {blocks.map((block, bIdx) => {
+        if (block.startsWith('```') && block.endsWith('```') && block.length >= 6) {
+          const inner = block.slice(3, -3).replace(/^[A-Za-z0-9_-]*\r?\n/, '')
+          return (
+            <pre key={bIdx} className="my-2 px-3.5 py-2.5 rounded-xl bg-[#111113] border border-[#262626] overflow-x-auto font-mono text-[12.5px] text-zinc-200 leading-relaxed">
+              <code>{inner}</code>
+            </pre>
+          )
+        }
+        return <span key={bIdx}>{renderInlineMarkdown(block)}</span>
+      })}
+    </>
+  )
+}
+
 // ── Live Bot Bubble ───────────────────────────────────────────────────────
-function LiveBotBubble({ msg, showTrace, onOpenBot, onRetry }: {
+function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }: {
   msg: LiveMessage
+  bot: TeamBot
   showTrace: boolean
   onOpenBot: (id: string) => void
   onRetry?: () => void
 }) {
-  const bot = TEAM_BOTS.find(b => b.id === msg.botId) ?? TEAM_BOTS[0]
   const dotColor = STATUS_COLOR[bot.status]
   return (
     <div className="flex flex-col max-w-[640px] self-start w-full">
@@ -126,7 +163,7 @@ function LiveBotBubble({ msg, showTrace, onOpenBot, onRetry }: {
         <DotAvatar color={bot.color} size={26} />
         <span className="text-[13px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors">{bot.name}</span>
         <span className="text-[11px] text-zinc-500">{bot.baseRole}</span>
-        <span className="text-[11px] text-zinc-600">{msg.time}</span>
+        {msg.time && <span className="text-[11px] text-zinc-600">{msg.time}</span>}
         <span className="w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" style={{ backgroundColor: dotColor }} />
       </div>
 
@@ -135,7 +172,7 @@ function LiveBotBubble({ msg, showTrace, onOpenBot, onRetry }: {
       )}
 
       <div className="text-[14px] text-zinc-100 leading-relaxed whitespace-pre-wrap pl-0.5">
-        {msg.text}
+        <SafeMarkdown text={msg.text} />
         {msg.isStreaming && (
           <span className="inline-block w-[2px] h-[14px] ml-0.5 bg-zinc-400 align-middle" style={{ animation: 'keycapBreath4 1s ease-in-out infinite' }} />
         )}
@@ -246,6 +283,7 @@ export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, 
               <LiveBotBubble
                 key={msg.id}
                 msg={msg}
+                bot={bot}
                 showTrace={showTrace}
                 onOpenBot={onOpenBot}
                 onRetry={msg === lastMessage ? onRetry : undefined}

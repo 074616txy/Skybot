@@ -24,15 +24,25 @@ from app.core.llm.types import ProviderKind
 _PROVIDER_CLASSES: dict[str, type[BaseLLMProvider]] = {
     "openai": OpenAIProvider,
     "deepseek": DeepSeekProvider,
+    "gemini": OpenAICompatibleProvider,
+    "anthropic": OpenAICompatibleProvider,
     "openai_compat": OpenAICompatibleProvider,
 }
 
-PROVIDER_KINDS: tuple[ProviderKind, ...] = ("openai", "deepseek", "openai_compat")
+PROVIDER_KINDS: tuple[ProviderKind, ...] = (
+    "openai",
+    "deepseek",
+    "gemini",
+    "anthropic",
+    "openai_compat",
+)
 
 # 主机名后缀 -> 厂商；顺序即优先级
 _HOST_SUFFIXES: tuple[tuple[str, ProviderKind], ...] = (
     ("openai.com", "openai"),
     ("deepseek.com", "deepseek"),
+    ("googleapis.com", "gemini"),
+    ("anthropic.com", "anthropic"),
 )
 
 

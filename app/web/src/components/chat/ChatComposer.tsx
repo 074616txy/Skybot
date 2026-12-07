@@ -115,9 +115,20 @@ function ContextBattery({ used, onCompress, onClear }: {
   )
 }
 
-// ── 模型选择器（顶置 Auto + 后端真实模型 + 思考强度纯英文）──────────────────
-function ModelSelector({ liveModels, selectedModel, onModelChange, loading, error, onRetry }: {
+// ── 模型选择器（顶置 Auto + 后端真实模型 + 按 Bot 厂商过滤 + 思考强度纯英文）────
+function ModelSelector({
+  liveModels,
+  botProvider,
+  providerUnconfigured,
+  selectedModel,
+  onModelChange,
+  loading,
+  error,
+  onRetry,
+}: {
   liveModels: ModelItem[]
+  botProvider?: string
+  providerUnconfigured?: boolean
   selectedModel: string | null
   onModelChange: (id: string | null) => void
   loading?: boolean
@@ -139,9 +150,9 @@ function ModelSelector({ liveModels, selectedModel, onModelChange, loading, erro
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
-        className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 transition-colors">
-        <span>{curLabel} · {curThink}</span>
-        <ChevronDown size={13} strokeWidth={1.75} className={`text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors">
+        <span className="truncate max-w-[180px]">{curLabel} · {curThink}</span>
+        <ChevronDown size={13} strokeWidth={1.75} className={`text-zinc-500 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div className="absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50">
@@ -156,7 +167,7 @@ function ModelSelector({ liveModels, selectedModel, onModelChange, loading, erro
             {/* 分隔线 */}
             <div className="border-t border-[#262626] my-0.5" />
 
-            {/* 加载/错误/真实列表 */}
+            {/* 加载/错误/未配置/真实列表 */}
             {loading && (
               <div role="status" className="px-2.5 py-2 text-[12px] text-zinc-500">加载模型中…</div>
             )}
@@ -166,11 +177,16 @@ function ModelSelector({ liveModels, selectedModel, onModelChange, loading, erro
                 模型加载失败（点击重试）
               </button>
             )}
+            {!loading && !error && providerUnconfigured && (
+              <div className="px-2.5 py-2 text-[11.5px] text-[#F59E0B] leading-relaxed">
+                当前 Bot 绑定了 {botProvider}，服务端尚未在 .env 配置该厂商模型（可在右侧设置切换绑定厂商）。
+              </div>
+            )}
             {!loading && !error && liveModels.map(m => (
               <button key={m.id} type="button"
                 onClick={() => { onModelChange(m.id); setOpen(false) }}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
-                <span>{m.label}</span>
+                <span className="truncate">{m.label}</span>
               </button>
             ))}
           </div>
@@ -357,7 +373,7 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 // ── 输入框主体 ───────────────────────────────────────────────────────────
 export function ChatComposer({
   running, disabled, ctxUsed, onCompress, onClear,
-  liveModels, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
+  liveModels, botProvider, providerUnconfigured, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
   onSend, onStop,
 }: {
   running: boolean
@@ -366,6 +382,8 @@ export function ChatComposer({
   onCompress: () => void
   onClear: () => void
   liveModels: ModelItem[]
+  botProvider?: string
+  providerUnconfigured?: boolean
   selectedModel: string | null
   onModelChange: (id: string | null) => void
   modelsLoading?: boolean
@@ -416,6 +434,8 @@ export function ChatComposer({
           <div className="flex items-center gap-1.5">
             <ModelSelector
               liveModels={liveModels}
+              botProvider={botProvider}
+              providerUnconfigured={providerUnconfigured}
               selectedModel={selectedModel}
               onModelChange={onModelChange}
               loading={modelsLoading}

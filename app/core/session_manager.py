@@ -39,9 +39,14 @@ class SessionManager:
         self.store = store if store is not None else SessionStore()
         # key=session_id, value=Skybot 实例
         self._sessions: "OrderedDict[str, Skybot]" = OrderedDict()
+        # 记录每个会话归属的 bot_id，供保存回调写入磁盘元信息
+        self._session_bots: dict[str, str | None] = {}
 
-    def get_session(self, session_id: str) -> Skybot:
+    def get_session(self, session_id: str, bot_id: str | None = None) -> Skybot:
         """取某个会话的 Skybot；若不存在则惰性创建，并做 LRU 淘汰。"""
+        if bot_id:
+            self._session_bots[session_id] = bot_id
+
         # 已存在：从队尾"挪到队尾"表示"最近用过"（LRU 关键操作）
         if session_id in self._sessions:
             skybot = self._sessions.pop(session_id)   # 先取出
@@ -55,6 +60,7 @@ class SessionManager:
         # 超过上限：淘汰最久没用过的（队首）
         if len(self._sessions) > self.max_sessions:
             evicted_id, _ = self._sessions.popitem(last=False)   # popitem(last=False) 弹队首
+            self._session_bots.pop(evicted_id, None)
             # 只淘汰内存实例，磁盘文件保留：下次再来还能恢复（见文件头说明）
             logger.info(f"[会话] LRU 淘汰内存会话 {evicted_id}（磁盘历史保留）")
 
@@ -68,7 +74,7 @@ class SessionManager:
 
         # 用默认参数把 session_id 绑进闭包，避免循环里变量被后面改写
         def save(messages: list[dict], sid: str = session_id) -> None:
-            self.store.save(sid, messages)
+            self.store.save(sid, messages, bot_id=self._session_bots.get(sid))
 
         return SessionMemory(
             max_rounds=self.max_rounds,
@@ -76,9 +82,29 @@ class SessionManager:
             on_change=save,
         )
 
+    def list_sessions(self, bot_id: str | None = None) -> list[dict]:
+        """列出磁盘中持久化的历史会话摘要（按更新时间倒序）。"""
+        return self.store.list_sessions(bot_id=bot_id)
+
+    def get_session_detail(self, session_id: str) -> dict:
+        """获取单个会话的历史消息（供前端刷新回放）；不存在时返回空消息结构。"""
+        self.store.validate_session_id(session_id)
+        detail = self.store.load_detail(session_id)
+        if detail is not None:
+            return detail
+        return {
+            "session_id": session_id,
+            "bot_id": self._session_bots.get(session_id),
+            "title": "新对话",
+            "message_count": 0,
+            "updated_at": None,
+            "messages": [],
+        }
+
     # 可选：测试 / 运维时主动清理某个会话的内存实例（磁盘历史保留）
     def remove_session(self, session_id: str):
         self._sessions.pop(session_id, None)
+        self._session_bots.pop(session_id, None)
 
     # 可选：彻底删除某个会话——内存实例和磁盘文件一起清掉
     def delete_session(self, session_id: str) -> bool:

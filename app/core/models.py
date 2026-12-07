@@ -30,6 +30,14 @@ class UnknownModelError(ValueError):
     """请求里的 model_id 不在可选列表里。"""
 
 
+class ModelProviderMismatchError(ValueError):
+    """所选模型所属厂商与 Bot 绑定的厂商不一致。"""
+
+
+class ProviderNotConfiguredError(ValueError):
+    """Bot 绑定了某个厂商，但服务端尚未配置该厂商的任何模型。"""
+
+
 @dataclass(frozen=True)
 class ModelCapabilities:
     """模型能力元数据（内部使用，P1 界面稿确认后再决定是否对外暴露）。
@@ -180,6 +188,54 @@ def resolve(model_id: str | None) -> ModelProfile:
     return profile
 
 
-def public_models() -> list[dict]:
-    """对外暴露的列表：只有 id 和显示名，绝不带地址和密钥。"""
-    return [{"id": p.id, "label": p.label} for p in registry().values()]
+def resolve_for_bot(
+    model_id: str | None,
+    *,
+    bot_provider: str | None = None,
+    bot_default_model: str | None = None,
+) -> ModelProfile:
+    """按 Bot 的厂商绑定与默认模型解析实际 ModelProfile。
+
+    - 未绑定厂商（None / "any"）：优先请求 model_id，其次 bot_default_model，最后服务端默认档；
+    - 已锁定厂商（如 "gemini" / "openai" / "deepseek"）：
+        · 显式传了其他厂商的 model_id 时拒绝（ModelProviderMismatchError）；
+        · 未传 model_id 时优先用 bot_default_model（须匹配该厂商），否则取该厂商首个已配置模型；
+        · 服务端无该厂商模型时报错（ProviderNotConfiguredError）。
+    """
+    locked_provider = bot_provider if bot_provider and bot_provider != "any" else None
+    all_profiles = registry()
+
+    if model_id is not None and str(model_id).strip():
+        profile = resolve(model_id)
+        if locked_provider and profile.provider != locked_provider:
+            raise ModelProviderMismatchError(
+                f"模型 {profile.label}（{profile.provider}）与当前 Bot 绑定的厂商 {locked_provider} 不匹配。"
+            )
+        return profile
+
+    if locked_provider:
+        if bot_default_model and bot_default_model in all_profiles:
+            candidate = all_profiles[bot_default_model]
+            if candidate.provider == locked_provider:
+                return candidate
+        for candidate in all_profiles.values():
+            if candidate.provider == locked_provider:
+                return candidate
+        raise ProviderNotConfiguredError(
+            f"当前 Bot 绑定了 {locked_provider} 厂商，但服务端尚未在 .env 配置该厂商模型。"
+        )
+
+    if bot_default_model and bot_default_model in all_profiles:
+        return all_profiles[bot_default_model]
+    return resolve(None)
+
+
+def public_models(provider: str | None = None) -> list[dict]:
+    """对外暴露的模型列表：只含 id、label、provider，绝不带地址和密钥。"""
+    locked_provider = provider if provider and provider != "any" else None
+    items = []
+    for p in registry().values():
+        if locked_provider and p.provider != locked_provider:
+            continue
+        items.append({"id": p.id, "label": p.label, "provider": p.provider})
+    return items

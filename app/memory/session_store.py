@@ -23,6 +23,7 @@ import re
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,98 @@ class SessionStore:
                 logger.warning(f"[记忆持久化] 会话 {session_id} 中有非法消息，已丢弃：{item!r}")
         return cleaned
 
+    def validate_session_id(self, session_id: str) -> str:
+        """校验 session_id 合法性，非法时抛 ValueError。"""
+        self._path_for(session_id)
+        return session_id
+
+    @staticmethod
+    def _utc_now() -> str:
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    @staticmethod
+    def _derive_title(messages: list[dict], fallback: str = "新对话") -> str:
+        for msg in messages:
+            if msg.get("role") == "user":
+                text = " ".join(str(msg.get("content") or "").split()).strip()
+                if text:
+                    return text[:30] + ("…" if len(text) > 30 else "")
+        return fallback
+
+    @staticmethod
+    def _infer_bot_id(session_id: str, recorded_bot_id: object) -> str | None:
+        if isinstance(recorded_bot_id, str) and recorded_bot_id.strip():
+            return recorded_bot_id.strip()
+        if session_id.startswith("skybot-") and len(session_id) > len("skybot-"):
+            return session_id[len("skybot-") :]
+        return None
+
+    def load_detail(self, session_id: str) -> dict | None:
+        """读取会话详情（元信息 + 清洗后的历史消息）；不存在返回 None，非法 ID 抛 ValueError。"""
+        path = self._path_for(session_id)
+        if not path.exists():
+            return None
+
+        with self._lock_for(session_id):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                )
+            except (OSError, json.JSONDecodeError) as e:
+                logger.warning(f"[记忆持久化] 读取会话 {session_id} 失败：{e}")
+                return None
+
+        raw_messages = data.get("messages") if isinstance(data, dict) else data
+        if not isinstance(raw_messages, list):
+            return None
+        messages = self._sanitize(raw_messages, session_id)
+        bot_id = self._infer_bot_id(session_id, data.get("bot_id") if isinstance(data, dict) else None)
+        title = (
+            str(data.get("title")).strip()
+            if isinstance(data, dict) and isinstance(data.get("title"), str) and data.get("title").strip()
+            else self._derive_title(messages, fallback=session_id)
+        )
+        updated_at = (
+            str(data.get("updated_at")).strip()
+            if isinstance(data, dict) and isinstance(data.get("updated_at"), str) and data.get("updated_at").strip()
+            else mtime
+        )
+        return {
+            "session_id": session_id,
+            "bot_id": bot_id,
+            "title": title,
+            "message_count": len(messages),
+            "updated_at": updated_at,
+            "messages": messages,
+        }
+
+    def list_sessions(self, bot_id: str | None = None) -> list[dict]:
+        """列出磁盘上的历史会话摘要，按 updated_at 倒序；可选按 bot_id 过滤。"""
+        if not self.base_dir.is_dir():
+            return []
+        items: list[dict] = []
+        for path in self.base_dir.glob("*.json"):
+            sid = path.stem
+            if not _SESSION_ID_PATTERN.match(sid):
+                continue
+            detail = self.load_detail(sid)
+            if detail is None or detail["message_count"] == 0:
+                continue
+            if bot_id and detail["bot_id"] != bot_id:
+                continue
+            items.append(
+                {
+                    "session_id": detail["session_id"],
+                    "bot_id": detail["bot_id"],
+                    "title": detail["title"],
+                    "message_count": detail["message_count"],
+                    "updated_at": detail["updated_at"],
+                }
+            )
+        items.sort(key=lambda item: item["updated_at"], reverse=True)
+        return items
+
     # ---------- 对外三个方法：load / save / delete ----------
 
     def load(self, session_id: str) -> list[dict]:
@@ -138,18 +231,52 @@ class SessionStore:
 
         return self._sanitize(messages, session_id)
 
-    def save(self, session_id: str, messages: list[dict]) -> bool:
-        """保存会话历史；成功返回 True，失败返回 False（只记 warning，不抛）。"""
+    def save(
+        self,
+        session_id: str,
+        messages: list[dict],
+        *,
+        bot_id: str | None = None,
+        title: str | None = None,
+    ) -> bool:
+        """保存会话历史与元信息；成功返回 True，失败返回 False（只记 warning，不抛）。"""
         try:
             path = self._path_for(session_id)
         except ValueError as e:
             logger.warning(f"[记忆持久化] {e}，本次不落盘")
             return False
 
-        payload = {"session_id": session_id, "messages": messages}
         tmp_name = None  # 记录临时文件，失败时清理
 
         with self._lock_for(session_id):
+            existing_meta: dict = {}
+            if path.exists():
+                try:
+                    raw = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        existing_meta = raw
+                except (OSError, json.JSONDecodeError):
+                    existing_meta = {}
+
+            resolved_bot_id = bot_id or self._infer_bot_id(session_id, existing_meta.get("bot_id"))
+            resolved_title = (
+                (title or "").strip()
+                or (
+                    existing_meta.get("title").strip()
+                    if isinstance(existing_meta.get("title"), str) and existing_meta.get("title").strip()
+                    else ""
+                )
+                or self._derive_title(messages, fallback="新对话")
+            )
+            now = self._utc_now()
+            payload = {
+                "session_id": session_id,
+                "bot_id": resolved_bot_id,
+                "title": resolved_title,
+                "created_at": existing_meta.get("created_at") or now,
+                "updated_at": now,
+                "messages": messages,
+            }
             try:
                 # 目录按需创建：没有会话时不产生空目录
                 self.base_dir.mkdir(parents=True, exist_ok=True)

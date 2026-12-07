@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import {
   Home, Plug, FolderOpen, X,
   Settings, MoreHorizontal, ChevronDown, ChevronLeft,
@@ -10,7 +10,14 @@ import {
 import { BotAvatar } from './drawer/BotAvatar'
 import { BotSettingsView, Toggle, type SettingsPage } from './drawer/BotSettingsView'
 import type { DrawerBot, ConnectorItem } from './drawer/types'
-import { useChatStreamStore } from '../stores/chatStreamStore'
+import { useChatStreamStore, DEFAULT_BOT_ID } from '../stores/chatStreamStore'
+import {
+  PERMISSION_ORDER,
+  serializeMemoryMarkdown,
+  toDrawerBot,
+  useBotStore,
+} from '../stores/botStore'
+import type { BotUpdatePayload } from '../types/api'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -24,51 +31,27 @@ interface BotTask {
 
 const PRESET_PALETTE = ['#F5E6C8','#FDBA74','#93C5FD','#FDA4AF','#C4B5FD','#34D399','#22D3EE','#F472B6']
 
-const DRAWER_BOTS: DrawerBot[] = [
-  {
-    id:'bailong', name:'白珑', role:'Leader', themeColor:'#F5E6C8', isLeader:true, status:'online',
-    model:'', effort:'Med', scope:'全部可写', deliveries:26, enabled:true, permissionLevel:1,
-    tagline:'全局拆解与总控，专治需求模糊与多 Agent 扯皮。',
-    tags:['任务拆解','架构调度','A2A 总控'], summary:'已派发右栏静态骨架任务 · 5m',
-    connectors:[], soulContent:'# 白珑\n你是白珑，全局拆解与总控。',
-    memories:[{ id:'m1', text:'负责 Skybot 整体架构拆解与 A2A 任务调度', date:'12月5日', source:'初始化' }],
-  },
-  {
-    id:'juzhi', name:'橘栀', role:'前端/实现', themeColor:'#FDBA74', isLeader:false, status:'running',
-    model:'', effort:'High', scope:'仅 app/web', deliveries:14, enabled:true, permissionLevel:2,
-    tagline:'死磕像素与动效的傲娇前端，能用纯 CSS 绝不上 Canvas。',
-    tags:['React 19','Tailwind 4','微交互'], summary:'正在实现 RightDrawer 精修 · 2m',
-    connectors:[], soulContent:'# 橘栀\n你是橘栀，UI 设计师兼前端工程师。',
-    memories:[
-      { id:'m1', text:'只负责前端和界面，不动后端代码', date:'12月5日', source:'Took over main chat' },
-      { id:'m2', text:'参照仓库：D:\\Develop\\refs\\（OpenMausBot、orca）', date:'12月5日', source:'Took over main chat' },
-    ],
-  },
-  {
-    id:'lanxi', name:'蓝汐', role:'调研/检索', themeColor:'#93C5FD', isLeader:false, status:'online',
-    model:'', effort:'Med', scope:'仅 app/core', deliveries:19, enabled:true, permissionLevel:1,
-    tagline:'冷静克制的源码与资料猎手，给结论前必先核对一手出处。',
-    tags:['FastAPI','源码检索','API 联调'], summary:'Provider 双厂商接口待联调 · 18m',
-    connectors:[], soulContent:'# 蓝汐\n你是蓝汐，调研与检索专家。',
-    memories:[{ id:'m1', text:'负责 FastAPI 后端与 LLM 接口联调', date:'12月5日', source:'初始化' }],
-  },
-  {
-    id:'nuantao', name:'暖桃', role:'文档/策划', themeColor:'#FDA4AF', isLeader:false, status:'online',
-    model:'', effort:'Med', scope:'仅 docs', deliveries:11, enabled:true, permissionLevel:1,
-    tagline:'把复杂架构讲成顺耳人话，顺手把文档与汇报收拾利落。',
-    tags:['技术文档','需求拆解','科普策划'], summary:'等待 SSE 架构笔记整理 · 1h',
-    connectors:[], soulContent:'# 暖桃\n你是暖桃，文档与策划专家。',
-    memories:[{ id:'m1', text:'负责技术文档与 SSE 架构说明', date:'12月5日', source:'初始化' }],
-  },
-  {
-    id:'zili', name:'紫璃', role:'架构/评审', themeColor:'#C4B5FD', isLeader:false, status:'idle',
-    model:'', effort:'High', scope:'只读评审', deliveries:9, enabled:true, permissionLevel:0,
-    tagline:'毒舌但靠谱的代码审阅官，专抓边界漏洞与过度设计。',
-    tags:['Code Review','系统边界','性能压测'], summary:'已完成中栏 v2.2 视觉评审 · 3h',
-    connectors:[], soulContent:'# 紫璃\n你是紫璃，架构与代码评审专家。',
-    memories:[{ id:'m1', text:'负责 Code Review 与系统边界审查', date:'12月5日', source:'初始化' }],
-  },
-]
+const FALLBACK_DRAWER_BOT: DrawerBot = {
+  id: DEFAULT_BOT_ID,
+  name: DEFAULT_BOT_ID,
+  role: '个人助手',
+  themeColor: '#10B981',
+  isLeader: false,
+  status: 'online',
+  provider: 'any',
+  model: '',
+  effort: 'Med',
+  scope: '全部可写',
+  deliveries: 0,
+  enabled: true,
+  permissionLevel: 1,
+  tagline: '通用测试助手，可自由编辑人设与记忆。',
+  tags: ['全部厂商', '个人助手'],
+  summary: `目录：data/bots/${DEFAULT_BOT_ID}`,
+  connectors: [],
+  soulContent: '',
+  memories: [],
+}
 
 const PRESET_CONNECTORS = [
   { id:'fs',    name:'本地文件系统', icon: <Folder    size={16} strokeWidth={1.75}/> },
@@ -593,35 +576,109 @@ export interface RightDrawerProps {
 }
 
 export function RightDrawer({
-  open, initialTab = 'home', initialBotId = 'juzhi',
+  open, initialTab = 'home', initialBotId = DEFAULT_BOT_ID,
   chatMode = 'single', width, onClose, onResizeStart, resizing,
   onJumpToBotChat,
 }: RightDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>(initialTab)
   const [activeBotId, setActiveBotId] = useState(initialBotId)
-  const [bots, setBots] = useState<DrawerBot[]>(DRAWER_BOTS)
+  const [localExtras, setLocalExtras] = useState<Record<string, { connectors?: ConnectorItem[]; avatarUrl?: string }>>({})
   const [inSettings, setInSettings] = useState(false)
   const [settingsSubpage, setSettingsSubpage] = useState<SettingsPage>('main')
   const [modalOpen, setModalOpen] = useState(false)
   const [resizeHover, setResizeHover] = useState(false)
+
+  const botRecords = useBotStore(s => s.bots)
+  const soulByBot = useBotStore(s => s.soulByBot)
+  const memoryByBot = useBotStore(s => s.memoryByBot)
+  const loadBotDocs = useBotStore(s => s.loadBotDocs)
+  const updateBotRecord = useBotStore(s => s.updateBot)
+  const saveSoul = useBotStore(s => s.saveSoul)
+  const saveMemory = useBotStore(s => s.saveMemory)
+  const deleteBotRecord = useBotStore(s => s.deleteBot)
+  const controllers = useChatStreamStore(s => s.controllers)
+  const loadModels = useChatStreamStore(s => s.loadModels)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
 
   // sync props
   const prevTab = useRef(initialTab); const prevBotId = useRef(initialBotId)
   if (initialTab !== prevTab.current) { prevTab.current = initialTab; setTab(initialTab); setInSettings(false) }
   if (initialBotId !== prevBotId.current) { prevBotId.current = initialBotId; setActiveBotId(initialBotId) }
 
+  const bots: DrawerBot[] = botRecords.length > 0
+    ? botRecords.map(rec => {
+        const base = toDrawerBot(
+          rec,
+          soulByBot[rec.id]?.content ?? '',
+          memoryByBot[rec.id]?.content ?? '',
+          !!controllers[rec.id],
+        )
+        const extra = localExtras[rec.id]
+        return extra ? { ...base, ...extra } : base
+      })
+    : [FALLBACK_DRAWER_BOT]
+
   const bot = bots.find(b => b.id === activeBotId) ?? bots[0]
+
+  useEffect(() => {
+    if (!open || !bot.id || botRecords.length === 0) return
+    void loadBotDocs(bot.id)
+    void loadModels(bot.id)
+  }, [open, bot.id, botRecords.length, loadBotDocs, loadModels])
 
   function switchBot(id: string) { setActiveBotId(id); setInSettings(false) }
 
   function updateBot(id: string, patch: Partial<DrawerBot>) {
-    setBots(bs => bs.map(b => {
-      if (b.id !== id) {
-        if (patch.isLeader) return { ...b, isLeader: false }
-        return b
-      }
-      return { ...b, ...patch }
-    }))
+    if ('connectors' in patch || 'avatarUrl' in patch) {
+      setLocalExtras(prev => ({
+        ...prev,
+        [id]: {
+          ...prev[id],
+          ...('connectors' in patch ? { connectors: patch.connectors } : {}),
+          ...('avatarUrl' in patch ? { avatarUrl: patch.avatarUrl } : {}),
+        },
+      }))
+    }
+
+    if (typeof patch.soulContent === 'string') {
+      void saveSoul(id, patch.soulContent).catch(() => { void loadBotDocs(id, true) })
+    }
+    if (patch.memories) {
+      const md = serializeMemoryMarkdown(patch.memories)
+      void saveMemory(id, md).catch(() => { void loadBotDocs(id, true) })
+    }
+
+    const metaPatch: BotUpdatePayload = {}
+    if (typeof patch.name === 'string') metaPatch.name = patch.name
+    if (typeof patch.role === 'string') metaPatch.role = patch.role
+    if (typeof patch.themeColor === 'string') metaPatch.theme_color = patch.themeColor
+    if (typeof patch.isLeader === 'boolean') metaPatch.is_leader = patch.isLeader
+    if (typeof patch.enabled === 'boolean') metaPatch.enabled = patch.enabled
+    if (typeof patch.tagline === 'string') metaPatch.tagline = patch.tagline
+    if (patch.provider !== undefined) metaPatch.provider = patch.provider
+    if (patch.model !== undefined) metaPatch.default_model = patch.model || null
+    if (patch.scope !== undefined) metaPatch.write_scope = patch.scope || null
+    if (typeof patch.permissionLevel === 'number') {
+      metaPatch.permission_mode = PERMISSION_ORDER[patch.permissionLevel] ?? 'ask'
+    }
+
+    if (Object.keys(metaPatch).length > 0) {
+      void updateBotRecord(id, metaPatch).then(() => {
+        if (metaPatch.provider !== undefined || metaPatch.default_model !== undefined) {
+          void loadModels(id)
+        }
+      })
+    }
+  }
+
+  function handleDeleteBot(id: string) {
+    void deleteBotRecord(id).then(() => {
+      const remaining = useBotStore.getState().bots
+      const fallbackId = remaining[0]?.id ?? DEFAULT_BOT_ID
+      setActiveBotId(fallbackId)
+      setInSettings(false)
+      openSingleChat(fallbackId)
+    })
   }
 
   function openSettings() { setInSettings(true); setSettingsSubpage('main') }
@@ -705,6 +762,7 @@ export function RightDrawer({
         <BotSettingsView
           bot={bot} bots={bots} subpage={settingsSubpage}
           onUpdateBot={updateBot}
+          onDeleteBot={handleDeleteBot}
           onNavigate={setSettingsSubpage}
           onSwitchToConnectors={() => { setInSettings(false); setTab('connectors') }}
         />

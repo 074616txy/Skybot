@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   ChevronRight, Trash2, Copy, Check,
   ShieldCheck, Brain, ChevronDown,
@@ -6,6 +6,8 @@ import {
 import type { DrawerBot } from './types'
 import { BotAvatar } from './BotAvatar'
 import { useChatStreamStore } from '../../stores/chatStreamStore'
+import { PROVIDER_OPTIONS } from '../../stores/botStore'
+import type { BotProvider } from '../../types/api'
 
 // ── Shared primitives ─────────────────────────────────────────────────────
 
@@ -45,18 +47,45 @@ export type SettingsPage = 'main' | 'model' | 'permission' | 'soul' | 'memory' |
 
 function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial<DrawerBot>) => void }) {
   const [open, setOpen] = useState(false)
-  const models = useChatStreamStore(s => s.models)
+  const models = useChatStreamStore(s => s.modelsByBot[bot.id] ?? s.models)
+  const providerUnconfigured = useChatStreamStore(s => s.providerUnconfiguredByBot[bot.id] ?? false)
   const loading = useChatStreamStore(s => s.modelsLoading)
   const error = useChatStreamStore(s => s.modelsError)
   const loadModels = useChatStreamStore(s => s.loadModels)
   const currentOpt = models.find(model => model.id === bot.model)
   const options = loading || error ? [] : models
+
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden">
+    <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden flex flex-col gap-3">
+      {/* 按 Bot 绑定模型厂商（P1：与 Orca 一致，不同 Bot 只展示对应家族模型） */}
+      <div className="bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-2.5 shrink-0">
+        <div>
+          <div className="text-[13px] font-medium text-zinc-100 mb-1">绑定模型厂商</div>
+          <div className="text-[12px] text-zinc-400 leading-relaxed">为该 Bot 锁定专属模型家族；单聊下拉将只展示此厂商的模型</div>
+        </div>
+        <div className="divide-y divide-[#1e1e1e] bg-[#161618] border border-[#262626] rounded-xl overflow-hidden">
+          {PROVIDER_OPTIONS.map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onUpdate({ provider: opt.id as BotProvider, model: '' })}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-white/[0.03] transition-colors focus:outline-none"
+            >
+              <div className="min-w-0 pr-2">
+                <div className={`text-[12.5px] ${bot.provider === opt.id ? 'text-zinc-100 font-medium' : 'text-zinc-300'}`}>{opt.label}</div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">{opt.desc}</div>
+              </div>
+              {bot.provider === opt.id && <Check size={14} strokeWidth={2} className="text-[#10B981] shrink-0" />}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 默认模型选择 */}
       <div className="bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-3 shrink-0">
         <div>
-          <div className="text-[13px] font-medium text-zinc-100 mb-1">智能体</div>
-          <div className="text-[12px] text-zinc-400 leading-relaxed">用于 bot 的对话和自动化。新模型适用于新对话；主聊天会保留当前使用的模型</div>
+          <div className="text-[13px] font-medium text-zinc-100 mb-1">默认模型</div>
+          <div className="text-[12px] text-zinc-400 leading-relaxed">单聊选择 Auto 时自动使用此默认模型（持久化到 bot.json）</div>
         </div>
         <div className="relative">
           <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
@@ -80,7 +109,7 @@ function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial
                   </button>
                 ))}
                 {loading && <span className="block px-3.5 py-2 text-[12px] text-zinc-500">加载模型中…</span>}
-                {error && <button type="button" onClick={() => { void loadModels() }}
+                {error && <button type="button" onClick={() => { void loadModels(bot.id) }}
                   className="w-full px-3.5 py-2 text-left text-[12px] text-[#F59E0B] hover:bg-white/[0.04]">
                   模型加载失败（点击重试）
                 </button>}
@@ -88,7 +117,11 @@ function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial
             </>
           )}
         </div>
-        <div className="text-[11.5px] text-zinc-500 leading-relaxed">正在使用你的聊天默认设置。后台运行使用你的"智能体"设置</div>
+        {providerUnconfigured && (
+          <div className="text-[11.5px] text-[#F59E0B] leading-relaxed">
+            服务端 .env 尚未配置 {bot.provider} 厂商模型，请添加密钥或先切回「全部可用」。
+          </div>
+        )}
       </div>
     </div>
   )
@@ -131,6 +164,10 @@ function SubpageSoul({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial<
   const [mode, setMode] = useState<'read' | 'edit'>('read')
   const [draft, setDraft] = useState(bot.soulContent)
   const [saved, setSaved] = useState(true)
+  useEffect(() => {
+    setDraft(bot.soulContent)
+    setSaved(true)
+  }, [bot.id, bot.soulContent])
   function handleChange(v: string) { setDraft(v); setSaved(false) }
   function handleSave() { onUpdate({ soulContent: draft }); setSaved(true) }
   return (
@@ -268,6 +305,7 @@ export function BotSettingsView({
   bots,
   subpage,
   onUpdateBot,
+  onDeleteBot,
   onNavigate,
   onSwitchToConnectors,
 }: {
@@ -275,6 +313,7 @@ export function BotSettingsView({
   bots: DrawerBot[]
   subpage: SettingsPage
   onUpdateBot: (id: string, patch: Partial<DrawerBot>) => void
+  onDeleteBot?: (id: string) => void
   onNavigate: (p: SettingsPage) => void
   onSwitchToConnectors: () => void
 }) {
@@ -313,7 +352,7 @@ export function BotSettingsView({
   }
 
   function handleCopyPath() {
-    navigator.clipboard.writeText(`app/bots/${bot.id}`).catch(() => {})
+    navigator.clipboard.writeText(`data/bots/${bot.id}`).catch(() => {})
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
@@ -321,7 +360,8 @@ export function BotSettingsView({
   const connectedCount = bot.connectors.filter(c => c.connected).length
   const enabledToolsCount = 2
   const enabledSkillsCount = (SKILLS_BY_BOT[bot.id] ?? SKILLS_BY_BOT.default).length
-  const modelLabel = useChatStreamStore(s => s.models.find(model => model.id === bot.model)?.label ?? 'Auto')
+  const providerLabel = PROVIDER_OPTIONS.find(p => p.id === bot.provider)?.label ?? bot.provider
+  const modelLabel = useChatStreamStore(s => (s.modelsByBot[bot.id] ?? s.models).find(model => model.id === bot.model)?.label ?? providerLabel)
 
   if (subpage === 'model')      return <SubpageModel bot={bot} onUpdate={update} />
   if (subpage === 'permission') return <SubpagePermission bot={bot} onUpdate={update} />
@@ -412,7 +452,7 @@ export function BotSettingsView({
           right={
             <button type="button" onClick={handleCopyPath}
               className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors duration-150 focus:outline-none">
-              <span>app/bots/{bot.id}</span>
+              <span>data/bots/{bot.id}</span>
               {copied
                 ? <Check size={11} strokeWidth={2} className="text-[#10B981]" />
                 : <Copy size={11} strokeWidth={1.75} />}
@@ -433,10 +473,16 @@ export function BotSettingsView({
           right={<ToggleSwitch checked={sw.cannotDone} onChange={v => setSw({ cannotDone: v })} />} />
       </div>
 
-      <button type="button" className="flex items-center gap-2 text-[13px] text-red-400 hover:text-red-300 transition-colors duration-150 ml-1 shrink-0 focus:outline-none">
-        <Trash2 size={14} strokeWidth={1.75} />
-        删除 Bot...
-      </button>
+      {onDeleteBot && bots.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onDeleteBot(bot.id)}
+          className="flex items-center gap-2 text-[13px] text-red-400 hover:text-red-300 transition-colors duration-150 ml-1 shrink-0 focus:outline-none"
+        >
+          <Trash2 size={14} strokeWidth={1.75} />
+          删除 Bot...
+        </button>
+      )}
     </div>
   )
 }
@@ -446,7 +492,8 @@ function SubpageMemory({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partia
 
   function addMemory() {
     if (!newText.trim()) return
-    const item = { id: Date.now().toString(), text: newText.trim(), date: '今天', source: '手动添加' }
+    const today = new Date().toISOString().slice(0, 10)
+    const item = { id: Date.now().toString(), text: newText.trim(), date: today, source: 'MEMORY.md' }
     onUpdate({ memories: [item, ...bot.memories] })
     setNewText('')
   }

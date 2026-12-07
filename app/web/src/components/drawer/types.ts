@@ -1,4 +1,5 @@
 // Shared types for RightDrawer and sub-components
+import type { BotProvider } from '../../types/api'
 
 export type BotStatus = 'online' | 'running' | 'idle'
 
@@ -23,6 +24,7 @@ export interface DrawerBot {
   themeColor: string
   isLeader: boolean
   status: BotStatus
+  provider: BotProvider
   model: string
   effort: string
   scope: string

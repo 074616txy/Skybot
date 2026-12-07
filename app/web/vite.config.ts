@@ -13,8 +13,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/models': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-      '/chat':   { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/models':   { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/chat':     { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/bots':     { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/sessions': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },
   build: {

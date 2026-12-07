@@ -164,7 +164,7 @@ def test_models_endpoint(client):
     check("默认档在最前", ids[0] == "default", str(ids))
     check("包含两个 mock 配置", {"mock-a", "mock-b"} <= set(ids), str(ids))
     check("default 字段正确", data["default"] == "default")
-    check("只暴露 id 和 label", set(data["models"][0]) == {"id", "label"}, str(data["models"][0]))
+    check("只暴露 id、label 和 provider（不暴露密钥与地址）", set(data["models"][0]) == {"id", "label", "provider"}, str(data["models"][0]))
     expected_default_label = f"默认模型（{config.LLM_MODEL.strip()}）" if (config.LLM_MODEL or "").strip() else "默认模型"
     check("默认档显示实际模型名", data["models"][0]["label"] == expected_default_label, str(data["models"][0]))
 

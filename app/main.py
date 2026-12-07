@@ -6,9 +6,28 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from app.bots import (
+    BotAlreadyExistsError,
+    BotNotFoundError,
+    BotOwnershipError,
+    BotStore,
+    InvalidBotIdError,
+    VersionConflictError,
+)
 from app.core import models
 from app.core.llm.errors import LLMError
 from app.core.session_manager import SessionManager
+from app.schemas.bots import (
+    BotCreateRequest,
+    BotListResponse,
+    BotRecord,
+    BotTextFileResponse,
+    BotTextFileUpdateRequest,
+    BotUpdateRequest,
+    SessionDeleteResponse,
+    SessionListResponse,
+    SessionMessagesResponse,
+)
 from app.schemas.chat import ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
@@ -22,6 +41,9 @@ app = FastAPI(title="Skybot Agent")
 # 现在每个 session_id 拥有自己的 Skybot，互不干扰。
 sessions = SessionManager(max_sessions=100)
 
+# Bot 目录管理器：data/bots/{bot_id}/（bot.json + SOUL.md + MEMORY.md）
+bot_store = BotStore()
+
 # 前端静态文件目录（原生 HTML/CSS/JS，无构建步骤）
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -33,35 +55,77 @@ def root():
 
 
 @app.get("/models")
-def list_models():
-    """可选模型列表：只给 id 和显示名，默认档单独标出来。
+def list_models(bot_id: str | None = None):
+    """可选模型列表：只给 id、label 和 provider，绝不返回 base_url / api_key。
 
-    关键：不返回 base_url / api_key —— 密钥只留在服务端。
+    P1 扩展：传 bot_id 时按该 Bot 绑定的 provider 过滤模型列表。
     """
-    return {"default": models.DEFAULT_MODEL_ID, "models": models.public_models()}
+    if not bot_id:
+        return {"default": models.DEFAULT_MODEL_ID, "models": models.public_models()}
 
-
-def _resolve_profile(model_id: str | None):
-    """把请求里的 model_id 换成服务端配置；非法 ID 在生成开始前就报 400。
-
-    为什么在接口层拦？流式一旦开始（已是 200 + event-stream）就没法再优雅地
-    用 4xx 表达"模型不存在"了，所以必须在建流之前校验。
-    """
     try:
-        return models.resolve(model_id)
+        bot = bot_store.get_bot(bot_id)
+    except InvalidBotIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if bot is None:
+        raise HTTPException(status_code=404, detail=f"Bot {bot_id!r} 不存在")
+
+    bot_provider = bot.get("provider") or "any"
+    items = models.public_models(provider=bot_provider)
+    locked = bot_provider != "any"
+    effective_default = bot.get("default_model") or (
+        items[0]["id"] if locked and items else models.DEFAULT_MODEL_ID
+    )
+    return {
+        "default": effective_default,
+        "bot_provider": bot_provider,
+        "provider_unconfigured": locked and len(items) == 0,
+        "models": items,
+    }
+
+
+def _resolve_profile(model_id: str | None, bot_id: str | None = None):
+    """把请求里的 model_id（结合 Bot 绑定的 provider/default_model）换成服务端配置。
+
+    非法 ID 或厂商不匹配在建流之前直接报 400，避免 200 SSE 开流后无法给 4xx。
+    """
+    bot = None
+    if bot_id:
+        try:
+            bot = bot_store.get_bot(bot_id)
+        except InvalidBotIdError:
+            bot = None
+    try:
+        return models.resolve_for_bot(
+            model_id,
+            bot_provider=bot.get("provider") if bot else None,
+            bot_default_model=bot.get("default_model") if bot else None,
+        )
     except models.UnknownModelError:
         raise HTTPException(
             status_code=400,
             detail=f"未知的模型 ID：{model_id}。可选值见 GET /models。",
         )
+    except (models.ModelProviderMismatchError, models.ProviderNotConfiguredError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _resolve_system_prompt(request: ChatRequest) -> str | None:
+    """P1 人设优先级：显式非空 system_prompt > Bot 目录 SOUL.md + MEMORY.md > 内置默认。"""
+    if request.system_prompt is not None and request.system_prompt.strip():
+        return request.system_prompt
+    if request.bot_id:
+        return bot_store.build_bot_system_prompt(request.bot_id)
+    return None
 
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
-    # 按客户端传来的 session_id 取对应会话（不存在则自动创建）
-    skybot = sessions.get_session(request.session_id)
-    # 模型在这一步确定：非法 ID 直接 400，不会调用模型
-    profile = _resolve_profile(request.model_id)
+    # 按客户端传来的 session_id 取对应会话（不存在则自动创建），并记录所属 bot_id
+    skybot = sessions.get_session(request.session_id, bot_id=request.bot_id)
+    # 模型在这一步确定：非法 ID / 厂商不匹配直接 400，不会调用模型
+    profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
+    effective_prompt = _resolve_system_prompt(request)
     # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
     # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
     try:
@@ -69,8 +133,7 @@ def chat(request: ChatRequest):
             question=request.question,
             user_context=request.user_context,
             profile=profile,
-            # P0：人设兜底 + bot 归属透传（P1 起 bot_id 用于定位 data/bots/{bot_id}/）
-            system_prompt=request.system_prompt,
+            system_prompt=effective_prompt,
             bot_id=request.bot_id,
         )
     except LLMError as e:
@@ -79,6 +142,124 @@ def chat(request: ChatRequest):
         raise HTTPException(status_code=e.http_status, detail=e.user_message)
 
     return ChatResponse(answer=answer, trace=trace)
+
+
+# ---------- P1：Bot 目录与文档管理接口 ----------
+
+
+def _handle_bot_error(exc: Exception) -> None:
+    if isinstance(exc, (InvalidBotIdError, ValueError)):
+        raise HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, BotNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, VersionConflictError):
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "current_version": exc.current_version},
+        )
+    if isinstance(exc, (BotAlreadyExistsError, BotOwnershipError)):
+        raise HTTPException(status_code=409, detail=str(exc))
+    raise exc
+
+
+@app.get("/bots", response_model=BotListResponse)
+def list_bots():
+    return {"bots": bot_store.list_bots()}
+
+
+@app.post("/bots", response_model=BotRecord, status_code=201)
+def create_bot(request: BotCreateRequest):
+    try:
+        return bot_store.create_bot(request.model_dump())
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/bots/{bot_id}", response_model=BotRecord)
+def get_bot(bot_id: str):
+    try:
+        bot = bot_store.get_bot(bot_id)
+    except Exception as e:
+        _handle_bot_error(e)
+    if bot is None:
+        raise HTTPException(status_code=404, detail=f"Bot {bot_id!r} 不存在")
+    return bot
+
+
+@app.patch("/bots/{bot_id}", response_model=BotRecord)
+def update_bot(bot_id: str, request: BotUpdateRequest):
+    try:
+        patch = request.model_dump(exclude_unset=True)
+        return bot_store.update_bot(bot_id, patch)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.delete("/bots/{bot_id}")
+def delete_bot(bot_id: str):
+    try:
+        bot_store.delete_bot(bot_id)
+        return {"deleted": True, "bot_id": bot_id}
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/bots/{bot_id}/soul", response_model=BotTextFileResponse)
+def get_bot_soul(bot_id: str):
+    try:
+        return bot_store.read_soul(bot_id)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.put("/bots/{bot_id}/soul", response_model=BotTextFileResponse)
+def put_bot_soul(bot_id: str, request: BotTextFileUpdateRequest):
+    try:
+        return bot_store.write_soul(bot_id, request.content, expected_version=request.expected_version)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/bots/{bot_id}/memory", response_model=BotTextFileResponse)
+def get_bot_memory(bot_id: str):
+    try:
+        return bot_store.read_memory(bot_id)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.put("/bots/{bot_id}/memory", response_model=BotTextFileResponse)
+def put_bot_memory(bot_id: str, request: BotTextFileUpdateRequest):
+    try:
+        return bot_store.write_memory(bot_id, request.content, expected_version=request.expected_version)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+# ---------- P1：历史会话列表与回放接口 ----------
+
+
+@app.get("/sessions", response_model=SessionListResponse)
+def list_sessions(bot_id: str | None = None):
+    return {"sessions": sessions.list_sessions(bot_id=bot_id)}
+
+
+@app.get("/sessions/{session_id}/messages", response_model=SessionMessagesResponse)
+def get_session_messages(session_id: str):
+    try:
+        return sessions.get_session_detail(session_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/sessions/{session_id}", response_model=SessionDeleteResponse)
+def delete_session(session_id: str):
+    try:
+        sessions.store.validate_session_id(session_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    deleted = sessions.delete_session(session_id)
+    return {"deleted": deleted, "session_id": session_id}
 
 
 # ---------- 流式对话（SSE） ----------
@@ -120,9 +301,10 @@ def chat_stream(request: ChatRequest):
         供前端灵动岛显示当前阶段；
       · 只有完整成功才写会话记忆（见 skybot.stream_chat），失败残片不进历史。
     """
-    skybot = sessions.get_session(request.session_id)
-    # 同样在建流之前校验模型：非法 ID 直接 400 JSON，而不是流里发一个 error 事件
-    profile = _resolve_profile(request.model_id)
+    skybot = sessions.get_session(request.session_id, bot_id=request.bot_id)
+    # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
+    profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
+    effective_prompt = _resolve_system_prompt(request)
 
     async def events():
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
@@ -132,8 +314,8 @@ def chat_stream(request: ChatRequest):
             question=request.question,
             user_context=request.user_context,
             profile=profile,
-            # P0：/chat/stream 与 /chat 透传同一组新字段，两条路径行为一致
-            system_prompt=request.system_prompt,
+            # P1：优先使用显式 system_prompt，否则自动注入 data/bots/{bot_id}/SOUL.md + MEMORY.md
+            system_prompt=effective_prompt,
             bot_id=request.bot_id,
         )
         try:

@@ -1,36 +1,158 @@
 import type {
-  ModelsResponse,
+  BotCreatePayload,
+  BotRecord,
+  BotTextFile,
+  BotUpdatePayload,
   ChatStreamRequest,
-  SSEStatusEvent,
-  SSEDeltaEvent,
-  SSETraceEvent,
+  ModelsResponse,
   SSEDoneEvent,
   SSEErrorEvent,
+  SSEDeltaEvent,
+  SSEStatusEvent,
+  SSETraceEvent,
+  SessionMessagesResponse,
+  SessionSummary,
 } from '../types/api'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
-export async function fetchModels(): Promise<ModelsResponse> {
+export class ApiError extends Error {
+  status: number
+  detail: unknown
+  constructor(status: number, message: string, detail?: unknown) {
+    super(message)
+    this.status = status
+    this.detail = detail
+  }
+}
+
+async function parseJsonOrThrow<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let message = `请求失败（${res.status}）`
+    let detail: unknown = undefined
+    try {
+      const j = await res.json() as { detail?: unknown }
+      detail = j?.detail
+      if (typeof j?.detail === 'string' && j.detail) {
+        message = j.detail
+      } else if (j?.detail && typeof j.detail === 'object' && 'message' in j.detail) {
+        message = String((j.detail as { message: unknown }).message)
+      }
+    } catch {}
+    throw new ApiError(res.status, message, detail)
+  }
+  return await res.json() as T
+}
+
+export async function fetchModels(botId?: string): Promise<ModelsResponse> {
   if (USE_MOCK) {
     return {
       default: 'gpt5',
       models: [
-        { id: 'gpt5', label: 'GPT-5' },
-        { id: 'gpt5-mini', label: 'GPT-5 mini' },
-        { id: 'claude-sonnet', label: 'Claude Sonnet' },
-        { id: 'deepseek-v3', label: 'DeepSeek-V3' },
+        { id: 'gpt5', label: 'GPT-5', provider: 'openai' },
+        { id: 'claude-sonnet', label: 'Claude Sonnet', provider: 'anthropic' },
+        { id: 'deepseek-v3', label: 'DeepSeek-V3', provider: 'deepseek' },
       ],
     }
   }
-  const res = await fetch('/models')
-  if (!res.ok) throw new Error(`GET /models failed: ${res.status}`)
-  const data = await res.json() as ModelsResponse
+  const res = botId
+    ? await fetch(`/models?bot_id=${encodeURIComponent(botId)}`)
+    : await fetch('/models')
+  const data = await parseJsonOrThrow<ModelsResponse>(res)
   if (typeof data?.default !== 'string' || !Array.isArray(data.models)
       || !data.models.every(model => typeof model?.id === 'string' && typeof model.label === 'string')) {
     throw new Error('GET /models returned an invalid model list')
   }
   return data
 }
+
+// ── P1: Bot Directory APIs ───────────────────────────────────────────────
+
+export async function fetchBots(): Promise<BotRecord[]> {
+  const res = await fetch('/bots')
+  const data = await parseJsonOrThrow<{ bots: BotRecord[] }>(res)
+  return data.bots ?? []
+}
+
+export async function createBotApi(payload: BotCreatePayload): Promise<BotRecord> {
+  const res = await fetch('/bots', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<BotRecord>(res)
+}
+
+export async function updateBotApi(botId: string, patch: BotUpdatePayload): Promise<BotRecord> {
+  const res = await fetch(`/bots/${encodeURIComponent(botId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
+  return parseJsonOrThrow<BotRecord>(res)
+}
+
+export async function deleteBotApi(botId: string): Promise<{ deleted: boolean; bot_id: string }> {
+  const res = await fetch(`/bots/${encodeURIComponent(botId)}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; bot_id: string }>(res)
+}
+
+export async function fetchBotSoul(botId: string): Promise<BotTextFile> {
+  const res = await fetch(`/bots/${encodeURIComponent(botId)}/soul`)
+  return parseJsonOrThrow<BotTextFile>(res)
+}
+
+export async function saveBotSoul(
+  botId: string,
+  content: string,
+  expectedVersion?: string,
+): Promise<BotTextFile> {
+  const res = await fetch(`/bots/${encodeURIComponent(botId)}/soul`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, expected_version: expectedVersion ?? null }),
+  })
+  return parseJsonOrThrow<BotTextFile>(res)
+}
+
+export async function fetchBotMemory(botId: string): Promise<BotTextFile> {
+  const res = await fetch(`/bots/${encodeURIComponent(botId)}/memory`)
+  return parseJsonOrThrow<BotTextFile>(res)
+}
+
+export async function saveBotMemory(
+  botId: string,
+  content: string,
+  expectedVersion?: string,
+): Promise<BotTextFile> {
+  const res = await fetch(`/bots/${encodeURIComponent(botId)}/memory`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, expected_version: expectedVersion ?? null }),
+  })
+  return parseJsonOrThrow<BotTextFile>(res)
+}
+
+// ── P1: Session History APIs ─────────────────────────────────────────────
+
+export async function fetchSessions(botId?: string): Promise<SessionSummary[]> {
+  const url = botId ? `/sessions?bot_id=${encodeURIComponent(botId)}` : '/sessions'
+  const res = await fetch(url)
+  const data = await parseJsonOrThrow<{ sessions: SessionSummary[] }>(res)
+  return data.sessions ?? []
+}
+
+export async function fetchSessionMessages(sessionId: string): Promise<SessionMessagesResponse> {
+  const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}/messages`)
+  return parseJsonOrThrow<SessionMessagesResponse>(res)
+}
+
+export async function deleteSessionApi(sessionId: string): Promise<{ deleted: boolean; session_id: string }> {
+  const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; session_id: string }>(res)
+}
+
+// ── SSE Streaming Chat ───────────────────────────────────────────────────
 
 export interface StreamHandlers {
   onStatus?: (e: SSEStatusEvent) => void
