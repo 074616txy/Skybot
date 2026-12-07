@@ -422,6 +422,10 @@
     top: calc(var(--spacing) * 1.5);
   }
 
+  .top-6 {
+    top: calc(var(--spacing) * 6);
+  }
+
   .top-10 {
     top: calc(var(--spacing) * 10);
   }
@@ -1019,6 +1023,10 @@
     width: 220px;
   }
 
+  .w-\[228px\] {
+    width: 228px;
+  }
+
   .w-full {
     width: 100%;
   }
@@ -1037,6 +1045,10 @@
 
   .max-w-\[80\%\] {
     max-width: 80%;
+  }
+
+  .max-w-\[90\%\] {
+    max-width: 90%;
   }
 
   .max-w-\[180px\] {
@@ -1061,6 +1073,10 @@
 
   .max-w-\[360px\] {
     max-width: 360px;
+  }
+
+  .max-w-\[460px\] {
+    max-width: 460px;
   }
 
   .max-w-\[480px\] {
@@ -1490,6 +1506,10 @@
     border-color: #2a2a2e;
   }
 
+  .border-\[\#2A2E35\] {
+    border-color: #2a2e35;
+  }
+
   .border-\[\#2E2E34\] {
     border-color: #2e2e34;
   }
@@ -1536,6 +1556,14 @@
 
   .border-\[\#22222c\] {
     border-color: #22222c;
+  }
+
+  .border-\[\#22252A\] {
+    border-color: #22252a;
+  }
+
+  .border-\[\#26292E\] {
+    border-color: #26292e;
   }
 
   .border-\[\#222226\] {
@@ -1616,6 +1644,14 @@
     background-color: #0a0a0a;
   }
 
+  .bg-\[\#0B0C0E\] {
+    background-color: #0b0c0e;
+  }
+
+  .bg-\[\#0E1013\] {
+    background-color: #0e1013;
+  }
+
   .bg-\[\#0F0F0F\] {
     background-color: #0f0f0f;
   }
@@ -1630,6 +1666,14 @@
 
   .bg-\[\#1C1C20\] {
     background-color: #1c1c20;
+  }
+
+  .bg-\[\#1C2026\] {
+    background-color: #1c2026;
+  }
+
+  .bg-\[\#1F5E3B\] {
+    background-color: #1f5e3b;
   }
 
   .bg-\[\#1a1a22\] {
@@ -1700,6 +1744,10 @@
     background-color: #22222c;
   }
 
+  .bg-\[\#22262C\]\/70 {
+    background-color: oklab(26.7125% -.00254267 -.0123567 / .7);
+  }
+
   .bg-\[\#070709\] {
     background-color: #070709;
   }
@@ -1716,8 +1764,16 @@
     background-color: oklab(17.9001% .00165976 -.00587851 / .9);
   }
 
+  .bg-\[\#111316\] {
+    background-color: #111316;
+  }
+
   .bg-\[\#141414\] {
     background-color: #141414;
+  }
+
+  .bg-\[\#141619\] {
+    background-color: #141619;
   }
 
   .bg-\[\#161616\] {
@@ -2131,6 +2187,10 @@
 
   .pb-3 {
     padding-bottom: calc(var(--spacing) * 3);
+  }
+
+  .pb-3\.5 {
+    padding-bottom: calc(var(--spacing) * 3.5);
   }
 
   .pb-4 {
@@ -2776,6 +2836,10 @@
       background-color: #1f1f1f;
     }
 
+    .hover\:bg-\[\#2A2F37\]:hover {
+      background-color: #2a2f37;
+    }
+
     .hover\:bg-\[\#2e2e3a\]:hover {
       background-color: #2e2e3a;
     }
@@ -2788,12 +2852,28 @@
       background-color: #34d399;
     }
 
+    .hover\:bg-\[\#181B20\]:hover {
+      background-color: #181b20;
+    }
+
+    .hover\:bg-\[\#236B43\]:hover {
+      background-color: #236b43;
+    }
+
     .hover\:bg-\[\#14141a\]:hover {
       background-color: #14141a;
     }
 
     .hover\:bg-\[\#22222c\]:hover {
       background-color: #22222c;
+    }
+
+    .hover\:bg-\[\#22252A\]:hover {
+      background-color: #22252a;
+    }
+
+    .hover\:bg-\[\#22262C\]:hover {
+      background-color: #22262c;
     }
 
     .hover\:bg-\[\#059669\]:hover {
@@ -2945,6 +3025,10 @@
     border-color: oklab(69.5873% -.142158 .0448781 / .6);
   }
 
+  .focus\:border-\[\#10B981\]\/70:focus {
+    border-color: oklab(69.5873% -.142158 .0448781 / .7);
+  }
+
   .focus\:outline-none:focus, .focus-visible\:outline-none:focus-visible {
     --tw-outline-style: none;
     outline-style: none;
@@ -2975,6 +3059,10 @@
 
   .disabled\:opacity-40:disabled {
     opacity: .4;
+  }
+
+  .disabled\:opacity-45:disabled {
+    opacity: .45;
   }
 
   .\[\&\:\:-webkit-scrollbar\]\:hidden::-webkit-scrollbar {

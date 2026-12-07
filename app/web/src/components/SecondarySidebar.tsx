@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   SquarePen, PanelLeftClose, Inbox, ChevronRight, ChevronDown,
-  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen, Users, Home,
+  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen, Users, Home, Globe, CornerDownLeft,
 } from 'lucide-react'
 import { useChatStreamStore, DEFAULT_PROJECT_ID } from '../stores/chatStreamStore'
 import { useBotStore, PROVIDER_OPTIONS, toTeamBot } from '../stores/botStore'
 import { useStore } from '../store'
+import { fetchProjectDefaults, pickLocalFolderApi } from '../api/skybotApi'
 import { GroupModal } from './GroupModal'
+import { CloneProjectModal, CreateProjectModal } from './ProjectModals'
 import type { BotProvider, GroupSummary, ProjectRecord } from '../types/api'
 
 type BotStatus = 'online' | 'running' | 'idle'
@@ -618,11 +620,13 @@ function ProjectFolder({
 
 export function SecondarySidebar() {
   const [activeId, setActiveId] = useState('')
-  const [creatingProject, setCreatingProject] = useState(false)
-  const [projName, setProjName] = useState('')
-  const [projPath, setProjPath] = useState('')
+  const [addMenuOpen, setAddMenuOpen] = useState(false)
+  const [platformLabel, setPlatformLabel] = useState('本地 Windows')
+  const [pickingFolder, setPickingFolder] = useState(false)
+  const [createProjectOpen, setCreateProjectOpen] = useState(false)
+  const [cloneProjectOpen, setCloneProjectOpen] = useState(false)
   const [projErr, setProjErr] = useState<string | null>(null)
-  const [projSaving, setProjSaving] = useState(false)
+  const addMenuRef = useRef<HTMLDivElement>(null)
 
   const projects = useChatStreamStore(s => s.projects)
   const activeProjectId = useChatStreamStore(s => s.activeProjectId)
@@ -640,7 +644,28 @@ export function SecondarySidebar() {
     void loadProjects()
     void loadSessions()
     void loadGroups()
+    void fetchProjectDefaults()
+      .then(d => setPlatformLabel(d.platform_label))
+      .catch(() => {})
   }, [loaded, loadBots, loadGroups, loadProjects, loadSessions])
+
+  useEffect(() => {
+    if (!addMenuOpen) return
+    function onDown(e: MouseEvent) {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false)
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setAddMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [addMenuOpen])
 
   function openNewChat() {
     const newId = createNewSession(undefined, activeProjectId)
@@ -648,23 +673,25 @@ export function SecondarySidebar() {
     setActiveView('chat')
   }
 
-  async function handleCreateProject(e: React.FormEvent) {
-    e.preventDefault()
-    if (!projName.trim() || projSaving) return
-    setProjSaving(true)
+  /** 对齐 Orca「浏览文件夹...」：直接调系统原生文件夹选择器，选中即加入项目空间 */
+  async function handleBrowseFolder() {
+    if (pickingFolder) return
+    setAddMenuOpen(false)
+    setPickingFolder(true)
     setProjErr(null)
     try {
-      await createProject({
-        name: projName.trim(),
-        workspace_path: projPath.trim() || null,
-      })
-      setProjName('')
-      setProjPath('')
-      setCreatingProject(false)
+      const res = await pickLocalFolderApi(undefined, '选择项目文件夹')
+      if (res.path) {
+        const folderName = res.name || res.path.split(/[\\/]/).filter(Boolean).pop() || '新项目'
+        await createProject({
+          name: folderName,
+          workspace_path: res.path,
+        })
+      }
     } catch (err) {
       setProjErr((err as Error).message)
     } finally {
-      setProjSaving(false)
+      setPickingFolder(false)
     }
   }
 
@@ -709,48 +736,67 @@ export function SecondarySidebar() {
       {/* 4. 下半区独占：项目空间（由项目管理 Bot，内部独立滚动） */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-2 py-2.5 flex flex-col gap-2">
         <div>
-          <SectionHeader
-            label="项目空间"
-            addTitle="新建项目"
-            onAdd={() => { setCreatingProject(v => !v); setProjErr(null) }}
-          />
+          <div ref={addMenuRef} className="relative">
+            <SectionHeader
+              label="项目空间"
+              addTitle="添加项目"
+              onAdd={() => { setAddMenuOpen(v => !v); setProjErr(null) }}
+            />
 
-          {creatingProject && (
-            <form
-              onSubmit={handleCreateProject}
-              className="mb-2 p-2 rounded-lg bg-[#161616] border border-[#262626] flex flex-col gap-1.5"
-            >
-              <input
-                value={projName}
-                onChange={e => setProjName(e.target.value)}
-                placeholder="项目名称（如 个人知识库）"
-                autoFocus
-                className="w-full text-[12px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-              />
-              <input
-                value={projPath}
-                onChange={e => setProjPath(e.target.value)}
-                placeholder="工作目录路径（可选，如 D:\Develop\demo）"
-                className="w-full text-[11.5px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-              />
-              <div className="flex items-center justify-end gap-1 pt-0.5">
+            {/* 对齐 Orca「添加项目」下拉菜单（图 1） */}
+            {addMenuOpen && (
+              <div
+                role="menu"
+                aria-label="添加项目"
+                className="absolute right-0 top-6 z-40 w-[228px] rounded-xl bg-[#141619] border border-[#26292E] shadow-2xl p-1.5 flex flex-col gap-0.5"
+              >
+                <div className="px-2.5 py-1.5 flex items-center justify-between text-[11px] text-zinc-500">
+                  <span>添加项目</span>
+                  <span className="inline-flex items-center gap-0.5 text-zinc-400">
+                    {platformLabel}
+                    <ChevronRight size={11} />
+                  </span>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setCreatingProject(false)}
-                  className="text-[11px] px-2 py-0.5 rounded text-zinc-500 hover:text-zinc-300"
+                  role="menuitem"
+                  onClick={() => { void handleBrowseFolder() }}
+                  className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-100 bg-[#22262C]/70 hover:bg-[#2A2F37] transition-colors cursor-pointer text-left"
                 >
-                  取消
+                  <Folder size={14} className="text-zinc-400 shrink-0" />
+                  <span className="flex-1">浏览文件夹...</span>
+                  <CornerDownLeft size={12} className="text-zinc-500 shrink-0" />
                 </button>
+
                 <button
-                  type="submit"
-                  disabled={!projName.trim() || projSaving}
-                  className="text-[11px] px-2.5 py-0.5 rounded bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setAddMenuOpen(false); setCloneProjectOpen(true) }}
+                  className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-200 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
                 >
-                  {projSaving ? '创建中…' : '创建'}
+                  <Globe size={14} className="text-zinc-400 shrink-0" />
+                  <span className="flex-1">从 URL 克隆...</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setAddMenuOpen(false); setCreateProjectOpen(true) }}
+                  className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-200 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
+                >
+                  <Plus size={14} className="text-zinc-400 shrink-0" />
+                  <span className="flex-1">创建新项目...</span>
                 </button>
               </div>
-              {projErr && <div className="text-[11px] text-[#EF4444]">{projErr}</div>}
-            </form>
+            )}
+          </div>
+
+          {pickingFolder && (
+            <div className="px-2 py-1 text-[11px] text-[#10B981]">正在打开系统文件夹选择器…</div>
+          )}
+          {projErr && (
+            <div className="px-2 py-1 text-[11px] text-[#EF4444]">{projErr}</div>
           )}
 
           <div className="flex flex-col gap-1">
@@ -766,6 +812,18 @@ export function SecondarySidebar() {
           </div>
         </div>
       </div>
+
+      <CreateProjectModal
+        open={createProjectOpen}
+        onClose={() => setCreateProjectOpen(false)}
+        onCreated={() => { void loadProjects() }}
+      />
+
+      <CloneProjectModal
+        open={cloneProjectOpen}
+        onClose={() => setCloneProjectOpen(false)}
+        onCreated={() => { void loadProjects() }}
+      />
     </aside>
   )
 }

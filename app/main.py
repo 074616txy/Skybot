@@ -33,6 +33,13 @@ from app.projects import (
     ProjectNotFoundError,
     ProjectStore,
 )
+from app.projects.native import (
+    clone_git_project,
+    create_new_project_folder,
+    current_platform_label,
+    default_projects_parent_dir,
+    pick_local_folder,
+)
 from app.schemas.bots import (
     BotCreateRequest,
     BotListResponse,
@@ -53,7 +60,12 @@ from app.schemas.groups import (
     GroupUpdateRequest,
 )
 from app.schemas.projects import (
+    PickFolderRequest,
+    PickFolderResponse,
+    ProjectCloneRequest,
+    ProjectCreateNewRequest,
     ProjectCreateRequest,
+    ProjectDefaultsResponse,
     ProjectListResponse,
     ProjectRecord,
     ProjectUpdateRequest,
@@ -385,6 +397,75 @@ def list_projects():
 def create_project(request: ProjectCreateRequest):
     try:
         return project_store.create_project(request.model_dump())
+    except Exception as e:
+        _handle_project_error(e)
+
+
+@app.get("/projects/defaults", response_model=ProjectDefaultsResponse)
+def get_project_defaults():
+    return {
+        "default_parent_dir": default_projects_parent_dir(),
+        "platform_label": current_platform_label(),
+    }
+
+
+@app.post("/projects/pick-folder", response_model=PickFolderResponse)
+async def pick_project_folder(request: PickFolderRequest = PickFolderRequest()):
+    """弹出系统原生文件夹选择框（Windows / macOS / Linux）。"""
+    try:
+        picked = await run_in_threadpool(
+            pick_local_folder,
+            request.initial_dir,
+            request.title,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    if not picked:
+        return {"path": None, "name": None}
+    folder_name = Path(picked).name or picked
+    return {"path": picked, "name": folder_name}
+
+
+@app.post("/projects/create-new", response_model=ProjectRecord, status_code=201)
+async def create_new_local_project(request: ProjectCreateNewRequest):
+    """对齐 Orca「创建新项目」：真正在本地创建目录 + git init 并登记到项目空间。"""
+    try:
+        target = await run_in_threadpool(
+            create_new_project_folder,
+            request.name,
+            request.parent_dir,
+            request.init_git,
+        )
+        return project_store.create_project(
+            {
+                "name": target.name,
+                "workspace_path": str(target),
+                "description": "",
+            }
+        )
+    except Exception as e:
+        _handle_project_error(e)
+
+
+@app.post("/projects/clone", response_model=ProjectRecord, status_code=201)
+async def clone_remote_project(request: ProjectCloneRequest):
+    """对齐 Orca「从 URL 克隆」：执行 git clone 到本地目录并登记到项目空间。"""
+    try:
+        target = await run_in_threadpool(
+            clone_git_project,
+            request.url,
+            request.parent_dir,
+            request.name,
+        )
+        return project_store.create_project(
+            {
+                "name": target.name,
+                "workspace_path": str(target),
+                "description": f"Cloned from {request.url}",
+            }
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         _handle_project_error(e)
 

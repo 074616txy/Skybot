@@ -183,6 +183,49 @@ export async function createProjectApi(payload: ProjectCreatePayload): Promise<P
   return parseJsonOrThrow<ProjectRecord>(res)
 }
 
+export async function fetchProjectDefaults(): Promise<{ default_parent_dir: string; platform_label: string }> {
+  const res = await fetch('/projects/defaults')
+  return parseJsonOrThrow<{ default_parent_dir: string; platform_label: string }>(res)
+}
+
+export async function pickLocalFolderApi(
+  initialDir?: string,
+  title = '选择文件夹',
+): Promise<{ path: string | null; name: string | null }> {
+  const res = await fetch('/projects/pick-folder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initial_dir: initialDir ?? null, title }),
+  })
+  return parseJsonOrThrow<{ path: string | null; name: string | null }>(res)
+}
+
+export async function createNewLocalProjectApi(payload: {
+  name: string
+  parent_dir?: string | null
+  init_git?: boolean
+}): Promise<ProjectRecord> {
+  const res = await fetch('/projects/create-new', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ProjectRecord>(res)
+}
+
+export async function cloneRemoteProjectApi(payload: {
+  url: string
+  parent_dir?: string | null
+  name?: string | null
+}): Promise<ProjectRecord> {
+  const res = await fetch('/projects/clone', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ProjectRecord>(res)
+}
+
 export async function deleteProjectApi(projectId: string): Promise<{ deleted: boolean; project_id: string }> {
   const res = await fetch(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
   return parseJsonOrThrow<{ deleted: boolean; project_id: string }>(res)

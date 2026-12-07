@@ -169,14 +169,20 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
       />
-      {/* 项目专属单聊上下文提示条：明确区分于 Bot 个人主聊天 */}
+      {/* 项目专属单聊上下文提示条：明确区分于 Bot 个人主聊天并展示绑定目录 */}
       {!isGroup && activeProject && (
         <div className="px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-            <span>项目空间：{activeProject.name}</span>
-            <span className="text-zinc-600">·</span>
-            <span className="text-zinc-500">项目专属单聊（已与 {bot.name} 主聊天隔离）</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
+            <span className="shrink-0">项目：{activeProject.name}</span>
+            <span className="text-zinc-600 shrink-0">·</span>
+            {activeProject.workspace_path ? (
+              <span className="text-zinc-400 font-mono truncate" title={activeProject.workspace_path}>
+                {activeProject.workspace_path}
+              </span>
+            ) : (
+              <span className="text-[#F59E0B] truncate">未绑定本地文件夹（仅聊天模式）</span>
+            )}
           </div>
         </div>
       )}

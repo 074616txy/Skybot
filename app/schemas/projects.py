@@ -29,3 +29,31 @@ class ProjectUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=64)
     workspace_path: Optional[str] = Field(default=None, max_length=512)
     description: Optional[str] = Field(default=None, max_length=512)
+
+
+class ProjectDefaultsResponse(BaseModel):
+    default_parent_dir: str
+    platform_label: str
+
+
+class PickFolderRequest(BaseModel):
+    initial_dir: Optional[str] = None
+    title: str = "选择文件夹"
+
+
+class PickFolderResponse(BaseModel):
+    path: Optional[str] = None
+    name: Optional[str] = None
+
+
+class ProjectCreateNewRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    parent_dir: Optional[str] = Field(default=None, max_length=512)
+    init_git: bool = True
+
+
+class ProjectCloneRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=512)
+    parent_dir: Optional[str] = Field(default=None, max_length=512)
+    name: Optional[str] = Field(default=None, max_length=64)
+
