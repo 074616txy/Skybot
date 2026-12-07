@@ -667,6 +667,10 @@
     margin-left: calc(var(--spacing) * 3);
   }
 
+  .ml-4 {
+    margin-left: calc(var(--spacing) * 4);
+  }
+
   .ml-auto {
     margin-left: auto;
   }
@@ -828,6 +832,10 @@
 
   .h-screen {
     height: 100vh;
+  }
+
+  .max-h-\[38vh\] {
+    max-height: 38vh;
   }
 
   .max-h-\[80\%\] {
@@ -1020,6 +1028,10 @@
 
   .w-px {
     width: 1px;
+  }
+
+  .max-w-\[70px\] {
+    max-width: 70px;
   }
 
   .max-w-\[75\%\] {
@@ -1279,6 +1291,10 @@
     gap: calc(var(--spacing) * 5);
   }
 
+  .gap-\[2px\] {
+    gap: 2px;
+  }
+
   .gap-\[3px\] {
     gap: 3px;
   }
@@ -1343,6 +1359,10 @@
 
   .overscroll-contain {
     overscroll-behavior: contain;
+  }
+
+  .overscroll-y-contain {
+    overscroll-behavior-y: contain;
   }
 
   .rounded {
@@ -1685,6 +1705,10 @@
 
   .bg-\[\#111114\]\/90 {
     background-color: oklab(17.9001% .00165976 -.00587851 / .9);
+  }
+
+  .bg-\[\#141414\] {
+    background-color: #141414;
   }
 
   .bg-\[\#161616\] {
@@ -2044,6 +2068,10 @@
     padding-top: calc(var(--spacing) * 5);
   }
 
+  .pt-12 {
+    padding-top: calc(var(--spacing) * 12);
+  }
+
   .pt-20 {
     padding-top: calc(var(--spacing) * 20);
   }
@@ -2058,6 +2086,10 @@
 
   .pt-\[76px\] {
     padding-top: 76px;
+  }
+
+  .pr-0\.5 {
+    padding-right: calc(var(--spacing) * .5);
   }
 
   .pr-2 {
@@ -2094,6 +2126,10 @@
 
   .pl-0\.5 {
     padding-left: calc(var(--spacing) * .5);
+  }
+
+  .pl-2 {
+    padding-left: calc(var(--spacing) * 2);
   }
 
   .pl-2\.5 {
@@ -2298,6 +2334,10 @@
 
   .text-\[\#10B981\] {
     color: #10b981;
+  }
+
+  .text-\[\#10B981\]\/80 {
+    color: oklab(69.5873% -.142158 .0448781 / .8);
   }
 
   .text-\[\#34D399\] {
@@ -2588,7 +2628,7 @@
       color: var(--color-zinc-50);
     }
 
-    :is(:where(.group):hover .group-hover\:opacity-100) {
+    :is(:where(.group):hover .group-hover\:opacity-100), :is(:where(.group\/branch):hover .group-hover\/branch\:opacity-100) {
       opacity: 1;
     }
   }
@@ -2693,6 +2733,10 @@
 
     .hover\:bg-\[\#1C1C20\]:hover {
       background-color: #1c1c20;
+    }
+
+    .hover\:bg-\[\#1E1E1E\]:hover {
+      background-color: #1e1e1e;
     }
 
     .hover\:bg-\[\#1a1a1f\]:hover {

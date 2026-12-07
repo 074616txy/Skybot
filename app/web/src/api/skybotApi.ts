@@ -9,6 +9,8 @@ import type {
   GroupDetail,
   GroupSummary,
   ModelsResponse,
+  ProjectCreatePayload,
+  ProjectRecord,
   SSEDoneEvent,
   SSEErrorEvent,
   SSEDeltaEvent,
@@ -160,6 +162,28 @@ export async function fetchSessionMessages(sessionId: string): Promise<SessionMe
 export async function deleteSessionApi(sessionId: string): Promise<{ deleted: boolean; session_id: string }> {
   const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
   return parseJsonOrThrow<{ deleted: boolean; session_id: string }>(res)
+}
+
+// ── Project Space APIs（由项目管理 Bot） ─────────────────────────────────
+
+export async function fetchProjects(): Promise<ProjectRecord[]> {
+  const res = await fetch('/projects')
+  const data = await parseJsonOrThrow<{ projects: ProjectRecord[] }>(res)
+  return data.projects ?? []
+}
+
+export async function createProjectApi(payload: ProjectCreatePayload): Promise<ProjectRecord> {
+  const res = await fetch('/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ProjectRecord>(res)
+}
+
+export async function deleteProjectApi(projectId: string): Promise<{ deleted: boolean; project_id: string }> {
+  const res = await fetch(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; project_id: string }>(res)
 }
 
 // ── P2: Group Chat & Multi-Bot Orchestration APIs ────────────────────────

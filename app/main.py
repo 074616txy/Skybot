@@ -24,6 +24,12 @@ from app.groups import (
     InvalidGroupIdError,
 )
 from app.orchestration import stream_group_chat
+from app.projects import (
+    InvalidProjectIdError,
+    ProjectAlreadyExistsError,
+    ProjectNotFoundError,
+    ProjectStore,
+)
 from app.schemas.bots import (
     BotCreateRequest,
     BotListResponse,
@@ -43,6 +49,12 @@ from app.schemas.groups import (
     GroupListResponse,
     GroupUpdateRequest,
 )
+from app.schemas.projects import (
+    ProjectCreateRequest,
+    ProjectListResponse,
+    ProjectRecord,
+    ProjectUpdateRequest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +72,9 @@ bot_store = BotStore()
 
 # P2 群聊管理器：data/groups/{group_id}.json
 group_store = GroupStore()
+
+# 项目空间管理器：data/projects/{project_id}.json（由项目管理 Bot）
+project_store = ProjectStore()
 
 # 前端静态文件目录（原生 HTML/CSS/JS，无构建步骤）
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -136,19 +151,43 @@ def _resolve_system_prompt(request: ChatRequest) -> str | None:
     return None
 
 
+def _merge_project_context(project_id: str | None, user_context: dict | None) -> dict | None:
+    """当对话归属于某个项目空间时，把项目名与工作目录路径合并进本轮 user_context（只当轮有效）。"""
+    if not project_id:
+        return user_context
+    try:
+        project = project_store.get_project(project_id)
+    except Exception:
+        return user_context
+    if project is None:
+        return user_context
+    merged = dict(user_context) if isinstance(user_context, dict) else {}
+    merged.setdefault("project_id", project["id"])
+    merged.setdefault("project_name", project["name"])
+    if project.get("workspace_path"):
+        merged.setdefault("workspace_path", project["workspace_path"])
+    merged.setdefault("chat_scope", "项目专属对话（与 Bot 个人主聊天隔离）")
+    return merged
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
-    # 按客户端传来的 session_id 取对应会话（不存在则自动创建），并记录所属 bot_id
-    skybot = sessions.get_session(request.session_id, bot_id=request.bot_id)
+    # 按客户端传来的 session_id 取对应会话（不存在则自动创建），并记录所属 bot_id 与 project_id
+    skybot = sessions.get_session(
+        request.session_id,
+        bot_id=request.bot_id,
+        project_id=request.project_id,
+    )
     # 模型在这一步确定：非法 ID / 厂商不匹配直接 400，不会调用模型
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     effective_prompt = _resolve_system_prompt(request)
+    effective_context = _merge_project_context(request.project_id, request.user_context)
     # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
     # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
     try:
         answer, trace = skybot.chat(
             question=request.question,
-            user_context=request.user_context,
+            user_context=effective_context,
             profile=profile,
             system_prompt=effective_prompt,
             bot_id=request.bot_id,
@@ -257,8 +296,18 @@ def put_bot_memory(bot_id: str, request: BotTextFileUpdateRequest):
 
 
 @app.get("/sessions", response_model=SessionListResponse)
-def list_sessions(bot_id: str | None = None):
-    return {"sessions": sessions.list_sessions(bot_id=bot_id)}
+def list_sessions(
+    bot_id: str | None = None,
+    project_id: str | None = None,
+    scope: str | None = None,
+):
+    return {
+        "sessions": sessions.list_sessions(
+            bot_id=bot_id,
+            project_id=project_id,
+            scope=scope,
+        )
+    }
 
 
 @app.get("/sessions/{session_id}/messages", response_model=SessionMessagesResponse)
@@ -279,6 +328,60 @@ def delete_session(session_id: str):
     return {"deleted": deleted, "session_id": session_id}
 
 
+# ---------- 项目空间管理接口（由项目管理 Bot） ----------
+
+
+def _handle_project_error(exc: Exception) -> None:
+    if isinstance(exc, (InvalidProjectIdError, ValueError)):
+        raise HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, ProjectNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, ProjectAlreadyExistsError):
+        raise HTTPException(status_code=409, detail=str(exc))
+    raise exc
+
+
+@app.get("/projects", response_model=ProjectListResponse)
+def list_projects():
+    return {"projects": project_store.list_projects()}
+
+
+@app.post("/projects", response_model=ProjectRecord, status_code=201)
+def create_project(request: ProjectCreateRequest):
+    try:
+        return project_store.create_project(request.model_dump())
+    except Exception as e:
+        _handle_project_error(e)
+
+
+@app.get("/projects/{project_id}", response_model=ProjectRecord)
+def get_project(project_id: str):
+    try:
+        rec = project_store.get_project(project_id)
+    except Exception as e:
+        _handle_project_error(e)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"项目 {project_id!r} 不存在")
+    return rec
+
+
+@app.patch("/projects/{project_id}", response_model=ProjectRecord)
+def update_project(project_id: str, request: ProjectUpdateRequest):
+    try:
+        return project_store.update_project(project_id, request.model_dump(exclude_unset=True))
+    except Exception as e:
+        _handle_project_error(e)
+
+
+@app.delete("/projects/{project_id}")
+def delete_project(project_id: str):
+    try:
+        project_store.delete_project(project_id)
+        return {"deleted": True, "project_id": project_id}
+    except Exception as e:
+        _handle_project_error(e)
+
+
 # ---------- P2：多 Bot 群聊管理与流式编排接口 ----------
 
 
@@ -293,8 +396,8 @@ def _handle_group_error(exc: Exception) -> None:
 
 
 @app.get("/groups", response_model=GroupListResponse)
-def list_groups():
-    return {"groups": group_store.list_groups()}
+def list_groups(project_id: str | None = None):
+    return {"groups": group_store.list_groups(project_id=project_id)}
 
 
 @app.post("/groups", response_model=GroupDetail, status_code=201)
@@ -361,6 +464,8 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
                 detail=f"未知的模型 ID：{request.model_id}。可选值见 GET /models。",
             )
 
+    group_context = _merge_project_context(group.get("project_id"), request.user_context)
+
     async def events():
         stream = stream_group_chat(
             group_id=group_id,
@@ -368,7 +473,7 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
             bot_store=bot_store,
             group_store=group_store,
             model_id=request.model_id,
-            user_context=request.user_context,
+            user_context=group_context,
         )
         try:
             while True:
@@ -430,10 +535,15 @@ def chat_stream(request: ChatRequest):
         供前端灵动岛显示当前阶段；
       · 只有完整成功才写会话记忆（见 skybot.stream_chat），失败残片不进历史。
     """
-    skybot = sessions.get_session(request.session_id, bot_id=request.bot_id)
+    skybot = sessions.get_session(
+        request.session_id,
+        bot_id=request.bot_id,
+        project_id=request.project_id,
+    )
     # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     effective_prompt = _resolve_system_prompt(request)
+    effective_context = _merge_project_context(request.project_id, request.user_context)
 
     async def events():
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
@@ -441,7 +551,7 @@ def chat_stream(request: ChatRequest):
         # 一路传给 Provider，再关闭上游模型流，不让请求在后台白跑。
         stream = skybot.stream_chat(
             question=request.question,
-            user_context=request.user_context,
+            user_context=effective_context,
             profile=profile,
             # P1：优先使用显式 system_prompt，否则自动注入 data/bots/{bot_id}/SOUL.md + MEMORY.md
             system_prompt=effective_prompt,

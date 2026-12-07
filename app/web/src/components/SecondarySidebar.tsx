@@ -1,26 +1,31 @@
 import { useEffect, useState } from 'react'
 import {
   SquarePen, PanelLeftClose, Inbox, ChevronRight, ChevronDown,
-  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen, Users,
+  Plus, MessageCircle, Hash, X, Crown, Folder, FolderOpen, Users, Home,
 } from 'lucide-react'
-import { useChatStreamStore } from '../stores/chatStreamStore'
+import { useChatStreamStore, DEFAULT_PROJECT_ID } from '../stores/chatStreamStore'
 import { useBotStore, PROVIDER_OPTIONS, toTeamBot } from '../stores/botStore'
 import { useStore } from '../store'
 import { GroupModal } from './GroupModal'
-import type { BotProvider, GroupSummary } from '../types/api'
+import type { BotProvider, GroupSummary, ProjectRecord } from '../types/api'
 
 type BotStatus = 'online' | 'running' | 'idle'
 
 const NEW_BOT_COLORS = ['#10B981', '#C4B5FD', '#93C5FD', '#FDBA74', '#FDA4AF', '#F5E6C8']
+// 照搬 Orca BotSidebarOlderChats：每个 Bot 个人分支对话最多直出 3 条，其余折叠进「显示 N 条更早对话」
+const RECENT_PERSONAL_CHATS_LIMIT = 3
 
 function BotAvatar({ color, size = 22 }: { color: string; size?: number }) {
+  const eyeW = size <= 16 ? 2 : 3
+  const eyeH = size <= 16 ? 3 : 4
+  const gap = size <= 16 ? 'gap-[2px]' : 'gap-[3px]'
   return (
     <div
       style={{ width: size, height: size, backgroundColor: color, borderRadius: '50%', flexShrink: 0 }}
-      className="flex items-center justify-center gap-[3px]"
+      className={`flex items-center justify-center ${gap}`}
     >
-      <div style={{ width: 3, height: 4, backgroundColor: '#1a1008', borderRadius: 1 }} />
-      <div style={{ width: 3, height: 4, backgroundColor: '#1a1008', borderRadius: 1 }} />
+      <div style={{ width: eyeW, height: eyeH, backgroundColor: '#1a1008', borderRadius: 1 }} />
+      <div style={{ width: eyeW, height: eyeH, backgroundColor: '#1a1008', borderRadius: 1 }} />
     </div>
   )
 }
@@ -29,6 +34,190 @@ function StatusDot({ status }: { status: BotStatus }) {
   if (status === 'running') return <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
   if (status === 'online')  return <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
   return <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" />
+}
+
+function homeSessionId(botId: string): string {
+  return `skybot-${botId}`
+}
+
+function TeamBotRow({
+  bot,
+  onSelect,
+}: {
+  bot: ReturnType<typeof toTeamBot>
+  onSelect: () => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [showOlder, setShowOlder] = useState(false)
+
+  const sessions = useChatStreamStore(s => s.sessions)
+  const selectedBotId = useChatStreamStore(s => s.selectedBotId)
+  const activeSessionId = useChatStreamStore(s => s.activeSessionId)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
+  const chatMode = useChatStreamStore(s => s.chatMode)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
+  const createNewSession = useChatStreamStore(s => s.createNewSession)
+  const deleteSession = useChatStreamStore(s => s.deleteSession)
+  const setActiveView = useStore(s => s.setActiveView)
+
+  const homeId = homeSessionId(bot.id)
+  // 严格过滤：只显示属于该 Bot 个人域（project_id 为空）且非主聊天的分支对话
+  const personalBranches = sessions.filter(
+    s => s.bot_id === bot.id && !s.project_id && s.session_id !== homeId,
+  )
+  const recentBranches = personalBranches.slice(0, RECENT_PERSONAL_CHATS_LIMIT)
+  const olderBranches = personalBranches.slice(RECENT_PERSONAL_CHATS_LIMIT)
+
+  const isPersonalSelected = chatMode === 'single' && !activeProjectId && selectedBotId === bot.id
+  const isHomeSelected = isPersonalSelected && activeSessionId === homeId
+
+  function openHome() {
+    openSingleChat(bot.id, homeId, null)
+    onSelect()
+    setActiveView('chat')
+  }
+
+  function openBranch(sessionId: string) {
+    openSingleChat(bot.id, sessionId, null)
+    onSelect()
+    setActiveView('chat')
+  }
+
+  function handleNewPersonalChat() {
+    createNewSession(bot.id, null)
+    setExpanded(true)
+    onSelect()
+    setActiveView('chat')
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div
+        className={`group flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors ${
+          isPersonalSelected ? 'bg-[#161616]' : 'hover:bg-[#161616]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={openHome}
+          aria-pressed={isPersonalSelected}
+          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+        >
+          <BotAvatar color={bot.color} size={22} />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1">
+              <span className="text-[12px] text-zinc-200 truncate">{bot.name}</span>
+              {bot.isLeader && <Crown size={12} className="text-[#F59E0B] shrink-0" />}
+            </div>
+            <span className="text-[11px] text-zinc-500 truncate block">{bot.role}</span>
+          </div>
+        </button>
+        <StatusDot status={bot.status} />
+        <button
+          type="button"
+          title={expanded ? '收起个人对话' : '展开个人对话'}
+          aria-expanded={expanded}
+          onClick={e => { e.stopPropagation(); setExpanded(v => !v) }}
+          className="p-0.5 rounded text-zinc-600 hover:text-zinc-200 hover:bg-[#222222] transition-colors shrink-0"
+        >
+          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </button>
+      </div>
+
+      {expanded && (
+        <div className="ml-4 pl-2 border-l border-[#262626] mt-0.5 mb-1 flex flex-col gap-0.5">
+          {/* 1. 固定置顶：主聊天（永不折叠，对齐 Orca Home Chat） */}
+          <button
+            type="button"
+            onClick={openHome}
+            className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-left cursor-pointer transition-colors ${
+              isHomeSelected
+                ? 'bg-[#161616] text-zinc-100 font-medium'
+                : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100'
+            }`}
+          >
+            <Home size={12} className={isHomeSelected ? 'text-[#10B981] shrink-0' : 'text-zinc-500 shrink-0'} />
+            <span className="text-[11.5px] truncate">主聊天</span>
+          </button>
+
+          {/* 2. 最近个人分支会话（最多 3 条） */}
+          {recentBranches.map(item => {
+            const selected = isPersonalSelected && activeSessionId === item.session_id
+            return (
+              <div
+                key={item.session_id}
+                onClick={() => openBranch(item.session_id)}
+                className={`group/branch flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                  selected
+                    ? 'bg-[#161616] text-zinc-100'
+                    : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100'
+                }`}
+              >
+                <MessageCircle size={11} className="shrink-0 text-zinc-600" />
+                <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
+                <button
+                  type="button"
+                  title="删除会话"
+                  onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                  className="p-0.5 rounded opacity-0 group-hover/branch:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            )
+          })}
+
+          {/* 3. Orca 同款：超出 3 条自动折叠进「显示 N 条更早对话」 */}
+          {olderBranches.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowOlder(v => !v)}
+                className="text-left px-2 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+              >
+                {showOlder ? '收起更早对话' : `显示 ${olderBranches.length} 条更早对话`}
+              </button>
+              {showOlder && olderBranches.map(item => {
+                const selected = isPersonalSelected && activeSessionId === item.session_id
+                return (
+                  <div
+                    key={item.session_id}
+                    onClick={() => openBranch(item.session_id)}
+                    className={`group/branch flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-[#161616] text-zinc-100'
+                        : 'text-zinc-500 hover:bg-[#161616] hover:text-zinc-200'
+                    }`}
+                  >
+                    <MessageCircle size={11} className="shrink-0 text-zinc-600" />
+                    <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
+                    <button
+                      type="button"
+                      title="删除会话"
+                      onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                      className="p-0.5 rounded opacity-0 group-hover/branch:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                )
+              })}
+            </>
+          )}
+
+          {/* 4. 新建该 Bot 个人分支对话 */}
+          <button
+            type="button"
+            onClick={handleNewPersonalChat}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors text-left"
+          >
+            <Plus size={11} className="shrink-0" />
+            <span className="text-[11px]">新建个人对话</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function TeamSection({ onSelect }: { onSelect: () => void }) {
@@ -44,8 +233,6 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
   const botRecords = useBotStore(s => s.bots)
   const createBot = useBotStore(s => s.createBot)
   const controllers = useChatStreamStore(s => s.controllers)
-  const selectedBotId = useChatStreamStore(s => s.selectedBotId)
-  const chatMode = useChatStreamStore(s => s.chatMode)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const setActiveView = useStore(s => s.setActiveView)
 
@@ -54,12 +241,6 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
   const workers = teamBots.filter(b => !b.isLeader)
   const preview = teamBots.slice(0, 3)
   const hasRunning = teamBots.some(b => b.status === 'running')
-
-  function selectBot(botId: string) {
-    openSingleChat(botId)
-    onSelect()
-    setActiveView('chat')
-  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
@@ -77,7 +258,9 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
       setNewRole('')
       setNewProvider('any')
       setCreating(false)
-      selectBot(created.id)
+      openSingleChat(created.id, homeSessionId(created.id), null)
+      onSelect()
+      setActiveView('chat')
     } catch (err) {
       setCreateErr((err as Error).message)
     } finally {
@@ -179,45 +362,20 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
         </form>
       )}
 
+      {/* 对齐 Orca SidebarBotsSplit：限高 38vh，超出滚轮滑动，绝不挤压下方项目空间 */}
       {open && (
-        <div className="mt-1 max-h-[188px] overflow-y-auto [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5">
+        <div
+          data-team-scroll=""
+          className="mt-1 max-h-[38vh] overflow-y-auto overscroll-y-contain pr-0.5 flex flex-col gap-0.5"
+        >
           {leaders.map(b => (
-            <button
-              type="button"
-              key={b.id}
-              onClick={() => selectBot(b.id)}
-              aria-pressed={chatMode === 'single' && selectedBotId === b.id}
-              className={`flex items-center gap-2 px-2 py-1 rounded-md cursor-pointer text-left transition-colors ${chatMode === 'single' && selectedBotId === b.id ? 'bg-[#161616]' : 'hover:bg-[#161616]'}`}
-            >
-              <BotAvatar color={b.color} size={22} />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1">
-                  <span className="text-[12px] text-zinc-200 truncate">{b.name}</span>
-                  <Crown size={12} className="text-[#F59E0B] shrink-0" />
-                </div>
-                <span className="text-[11px] text-zinc-500 truncate block">{b.role}</span>
-              </div>
-              <StatusDot status={b.status} />
-            </button>
+            <TeamBotRow key={b.id} bot={b} onSelect={onSelect} />
           ))}
           {leaders.length > 0 && workers.length > 0 && (
             <div className="border-b border-[#262626]/60 my-1" />
           )}
           {workers.map(b => (
-            <button
-              type="button"
-              key={b.id}
-              onClick={() => selectBot(b.id)}
-              aria-pressed={chatMode === 'single' && selectedBotId === b.id}
-              className={`flex items-center gap-2 px-2 py-1 rounded-md cursor-pointer text-left transition-colors ${chatMode === 'single' && selectedBotId === b.id ? 'bg-[#161616]' : 'hover:bg-[#161616]'}`}
-            >
-              <BotAvatar color={b.color} size={22} />
-              <div className="flex-1 min-w-0">
-                <span className="text-[12px] text-zinc-200 truncate block">{b.name}</span>
-                <span className="text-[11px] text-zinc-500 truncate block">{b.role}</span>
-              </div>
-              <StatusDot status={b.status} />
-            </button>
+            <TeamBotRow key={b.id} bot={b} onSelect={onSelect} />
           ))}
         </div>
       )}
@@ -241,105 +399,43 @@ function SectionHeader({
   )
 }
 
-function HistorySessionSection({ activeId, setActiveId }: { activeId: string; setActiveId: (id: string) => void }) {
-  const [open, setOpen] = useState(true)
-  const sessions = useChatStreamStore(s => s.sessions)
-  const activeSessionId = useChatStreamStore(s => s.activeSessionId)
-  const selectedBotId = useChatStreamStore(s => s.selectedBotId)
-  const chatMode = useChatStreamStore(s => s.chatMode)
-  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
-  const createNewSession = useChatStreamStore(s => s.createNewSession)
-  const deleteSession = useChatStreamStore(s => s.deleteSession)
-  const bots = useBotStore(s => s.bots)
-  const setActiveView = useStore(s => s.setActiveView)
-
-  function handleOpenSession(sessionId: string, botId: string | null) {
-    const resolvedBot = (botId && bots.some(b => b.id === botId)) ? botId : selectedBotId
-    setActiveId(sessionId)
-    openSingleChat(resolvedBot, sessionId)
-    setActiveView('chat')
-  }
-
-  function handleNewSession() {
-    const newId = createNewSession(selectedBotId)
-    setActiveId(newId)
-    setActiveView('chat')
-  }
-
-  return (
-    <div>
-      <div className="flex items-center gap-1 px-1 mb-1 cursor-pointer" onClick={() => setOpen(v => !v)}>
-        {open
-          ? <ChevronDown size={13} className="text-zinc-600 shrink-0" />
-          : <ChevronRight size={13} className="text-zinc-600 shrink-0" />}
-        <span className="text-[11px] text-zinc-500 flex-1">历史会话</span>
-        <button type="button" title="新建对话" onClick={e => { e.stopPropagation(); handleNewSession() }}
-          className="p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-[#161616] transition-colors">
-          <Plus size={13} />
-        </button>
-      </div>
-      {open && (
-        <div className="flex flex-col gap-0.5">
-          {sessions.length === 0 ? (
-            <div className="px-2 py-1.5 text-[11.5px] text-zinc-600">暂无历史会话</div>
-          ) : sessions.map(item => {
-            const isSelected = chatMode === 'single' && (activeSessionId === item.session_id || activeId === item.session_id)
-            const botName = bots.find(b => b.id === item.bot_id)?.name ?? item.bot_id
-            return (
-              <div
-                key={item.session_id}
-                onClick={() => handleOpenSession(item.session_id, item.bot_id)}
-                className={[
-                  'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                  isSelected ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
-                ].join(' ')}
-              >
-                <MessageCircle size={13} className="shrink-0 text-zinc-600" />
-                <div className="flex-1 min-w-0">
-                  <span className="text-[12px] block truncate">{item.title}</span>
-                  {botName && <span className="text-[10px] text-zinc-600 block truncate">{botName}</span>}
-                </div>
-                <button
-                  type="button"
-                  title="删除会话"
-                  onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
-                  className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            )
-          })}
-          <div
-            onClick={handleNewSession}
-            className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
-          >
-            <Plus size={12} className="shrink-0" />
-            <span className="text-[12px]">新建对话</span>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function GroupSpaceSection({ activeId, setActiveId }: {
-  activeId: string; setActiveId: (id: string) => void
+function ProjectFolder({
+  project,
+  defaultOpen,
+  activeId,
+  setActiveId,
+}: {
+  project: ProjectRecord
+  defaultOpen: boolean
+  activeId: string
+  setActiveId: (id: string) => void
 }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(defaultOpen)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [editingGroup, setEditingGroup] = useState<GroupSummary | null>(null)
+  const [pickingSingleBot, setPickingSingleBot] = useState(false)
 
+  const bots = useBotStore(s => s.bots)
   const groups = useChatStreamStore(s => s.groups)
+  const sessions = useChatStreamStore(s => s.sessions)
   const activeGroupId = useChatStreamStore(s => s.activeGroupId)
+  const activeSessionId = useChatStreamStore(s => s.activeSessionId)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const groupRunning = useChatStreamStore(s => !!s.groupController)
   const openGroupChat = useChatStreamStore(s => s.openGroupChat)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const createGroup = useChatStreamStore(s => s.createGroup)
   const updateGroup = useChatStreamStore(s => s.updateGroup)
   const deleteGroup = useChatStreamStore(s => s.deleteGroup)
   const createNewSession = useChatStreamStore(s => s.createNewSession)
+  const deleteSession = useChatStreamStore(s => s.deleteSession)
+  const deleteProject = useChatStreamStore(s => s.deleteProject)
   const setActiveView = useStore(s => s.setActiveView)
+
+  // 只展示归属于当前项目的群聊和项目专属单聊
+  const projectGroups = groups.filter(g => (g.project_id || DEFAULT_PROJECT_ID) === project.id)
+  const projectSessions = sessions.filter(s => s.project_id === project.id)
 
   function handleOpenGroup(groupId: string) {
     setActiveId(`grp-${groupId}`)
@@ -347,22 +443,41 @@ function GroupSpaceSection({ activeId, setActiveId }: {
     setActiveView('chat')
   }
 
-  function handleNewTmpChat() {
-    const id = createNewSession()
-    setActiveId(id)
+  function handleOpenProjectSession(sessionId: string, botId: string | null) {
+    const resolvedBot = (botId && bots.some(b => b.id === botId)) ? botId : (bots[0]?.id ?? 'bot')
+    setActiveId(sessionId)
+    openSingleChat(resolvedBot, sessionId, project.id)
+    setActiveView('chat')
+  }
+
+  function handleStartProjectSingle(botId: string) {
+    const newId = createNewSession(botId, project.id)
+    setPickingSingleBot(false)
+    setActiveId(newId)
     setActiveView('chat')
   }
 
   return (
     <div>
       <div
-        className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-[#161616] cursor-pointer transition-colors"
+        className="group flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-[#161616] cursor-pointer transition-colors"
         onClick={() => setOpen(v => !v)}
+        title={project.workspace_path ? `${project.name} (${project.workspace_path})` : project.name}
       >
         {open
-          ? <FolderOpen size={13} className="text-zinc-500 shrink-0" />
+          ? <FolderOpen size={13} className="text-[#10B981]/80 shrink-0" />
           : <Folder     size={13} className="text-zinc-500 shrink-0" />}
-        <span className="text-[13px] text-zinc-300 flex-1 truncate">Skybot 工作站</span>
+        <span className="text-[13px] text-zinc-200 flex-1 truncate">{project.name}</span>
+        {project.id !== DEFAULT_PROJECT_ID && (
+          <button
+            type="button"
+            title="删除项目"
+            onClick={e => { e.stopPropagation(); void deleteProject(project.id) }}
+            className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0"
+          >
+            <X size={12} />
+          </button>
+        )}
         {open
           ? <ChevronDown  size={13} className="text-zinc-600 shrink-0" />
           : <ChevronRight size={13} className="text-zinc-600 shrink-0" />}
@@ -370,7 +485,8 @@ function GroupSpaceSection({ activeId, setActiveId }: {
 
       {open && (
         <div className="ml-3 pl-2.5 border-l border-[#262626] mt-1 flex flex-col gap-0.5">
-          {groups.map(grp => {
+          {/* 1. 项目下的团队群聊（可拉 Bot 进群、随时管理成员） */}
+          {projectGroups.map(grp => {
             const isSelected = chatMode === 'group' && (activeGroupId === grp.id || activeId === `grp-${grp.id}`)
             return (
               <div
@@ -382,7 +498,7 @@ function GroupSpaceSection({ activeId, setActiveId }: {
                 ].join(' ')}
               >
                 <Hash size={13} className={isSelected ? 'text-[#10B981] shrink-0' : 'text-zinc-600 shrink-0'} />
-                <span className="text-[13px] flex-1 truncate">{grp.name}</span>
+                <span className="text-[12.5px] flex-1 truncate">{grp.name}</span>
                 {isSelected && groupRunning && (
                   <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
                 )}
@@ -408,21 +524,69 @@ function GroupSpaceSection({ activeId, setActiveId }: {
             )
           })}
 
+          {/* 2. 项目专属单聊（与每个 Bot 自己的主聊天物理隔离） */}
+          {projectSessions.map(item => {
+            const botRecord = bots.find(b => b.id === item.bot_id)
+            const isSelected =
+              chatMode === 'single' && activeProjectId === project.id && activeSessionId === item.session_id
+            return (
+              <div
+                key={item.session_id}
+                onClick={() => handleOpenProjectSession(item.session_id, item.bot_id)}
+                className={[
+                  'group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                  isSelected ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+                ].join(' ')}
+              >
+                <BotAvatar color={botRecord?.theme_color ?? '#10B981'} size={14} />
+                <span className="text-[12px] flex-1 truncate">{item.title}</span>
+                <button
+                  type="button"
+                  title="删除项目单聊"
+                  onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                  className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )
+          })}
+
+          {/* 3. 在当前项目下新建群组 */}
           <div
             onClick={() => setCreateModalOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
           >
             <Plus size={12} className="shrink-0" />
             <span className="text-[12px]">新建群组</span>
           </div>
 
+          {/* 4. 在当前项目下新建隔离单聊（选择已有 Bot） */}
           <div
-            onClick={handleNewTmpChat}
-            className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
+            onClick={() => setPickingSingleBot(v => !v)}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors"
           >
             <Plus size={12} className="shrink-0" />
-            <span className="text-[12px]">新建临时单聊</span>
+            <span className="text-[12px]">新建项目单聊</span>
           </div>
+
+          {pickingSingleBot && (
+            <div className="my-1 p-1.5 rounded-lg bg-[#141414] border border-[#262626] flex flex-col gap-1">
+              <div className="px-1 text-[10.5px] text-zinc-500">选择要在此项目单聊的 Bot（与主聊天隔离）</div>
+              {bots.filter(b => b.enabled).map(b => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => handleStartProjectSingle(b.id)}
+                  className="flex items-center gap-2 px-2 py-1 rounded hover:bg-[#1E1E1E] text-left transition-colors cursor-pointer"
+                >
+                  <BotAvatar color={b.theme_color} size={16} />
+                  <span className="text-[11.5px] text-zinc-200 truncate flex-1">{b.name}</span>
+                  <span className="text-[10px] text-zinc-500 truncate max-w-[70px]">{b.role}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -431,7 +595,7 @@ function GroupSpaceSection({ activeId, setActiveId }: {
         mode="create"
         onClose={() => setCreateModalOpen(false)}
         onSubmit={async ({ name, memberIds }) => {
-          const created = await createGroup(name, memberIds)
+          const created = await createGroup(name, memberIds, project.id)
           setActiveId(`grp-${created.id}`)
           setActiveView('chat')
         }}
@@ -454,7 +618,17 @@ function GroupSpaceSection({ activeId, setActiveId }: {
 
 export function SecondarySidebar() {
   const [activeId, setActiveId] = useState('')
+  const [creatingProject, setCreatingProject] = useState(false)
+  const [projName, setProjName] = useState('')
+  const [projPath, setProjPath] = useState('')
+  const [projErr, setProjErr] = useState<string | null>(null)
+  const [projSaving, setProjSaving] = useState(false)
+
+  const projects = useChatStreamStore(s => s.projects)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
   const createNewSession = useChatStreamStore(s => s.createNewSession)
+  const createProject = useChatStreamStore(s => s.createProject)
+  const loadProjects = useChatStreamStore(s => s.loadProjects)
   const loadSessions = useChatStreamStore(s => s.loadSessions)
   const loadGroups = useChatStreamStore(s => s.loadGroups)
   const loadBots = useBotStore(s => s.loadBots)
@@ -463,14 +637,35 @@ export function SecondarySidebar() {
 
   useEffect(() => {
     if (!loaded) void loadBots()
+    void loadProjects()
     void loadSessions()
     void loadGroups()
-  }, [loaded, loadBots, loadGroups, loadSessions])
+  }, [loaded, loadBots, loadGroups, loadProjects, loadSessions])
 
   function openNewChat() {
-    const newId = createNewSession()
+    const newId = createNewSession(undefined, activeProjectId)
     setActiveId(newId)
     setActiveView('chat')
+  }
+
+  async function handleCreateProject(e: React.FormEvent) {
+    e.preventDefault()
+    if (!projName.trim() || projSaving) return
+    setProjSaving(true)
+    setProjErr(null)
+    try {
+      await createProject({
+        name: projName.trim(),
+        workspace_path: projPath.trim() || null,
+      })
+      setProjName('')
+      setProjPath('')
+      setCreatingProject(false)
+    } catch (err) {
+      setProjErr((err as Error).message)
+    } finally {
+      setProjSaving(false)
+    }
   }
 
   return (
@@ -508,17 +703,66 @@ export function SecondarySidebar() {
         </div>
       </div>
 
-      {/* 3. 团队成员折叠区（真实 Bot 列表 + 创建新 Bot） */}
+      {/* 3. 团队成员折叠区（限高滚轮滑动 + 每个 Bot 个人主聊天/更早对话折叠，对齐 Orca） */}
       <TeamSection onSelect={() => setActiveId('')} />
 
-      {/* 4. 可滚动正文（真实历史会话 + 项目空间） */}
-      <div className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden px-2 py-2.5 flex flex-col gap-4">
-        <HistorySessionSection activeId={activeId} setActiveId={setActiveId} />
-
+      {/* 4. 下半区独占：项目空间（由项目管理 Bot，内部独立滚动） */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-2 py-2.5 flex flex-col gap-2">
         <div>
-          <SectionHeader label="项目空间" addTitle="新建项目" />
+          <SectionHeader
+            label="项目空间"
+            addTitle="新建项目"
+            onAdd={() => { setCreatingProject(v => !v); setProjErr(null) }}
+          />
+
+          {creatingProject && (
+            <form
+              onSubmit={handleCreateProject}
+              className="mb-2 p-2 rounded-lg bg-[#161616] border border-[#262626] flex flex-col gap-1.5"
+            >
+              <input
+                value={projName}
+                onChange={e => setProjName(e.target.value)}
+                placeholder="项目名称（如 个人知识库）"
+                autoFocus
+                className="w-full text-[12px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+              />
+              <input
+                value={projPath}
+                onChange={e => setProjPath(e.target.value)}
+                placeholder="工作目录路径（可选，如 D:\Develop\demo）"
+                className="w-full text-[11.5px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+              />
+              <div className="flex items-center justify-end gap-1 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCreatingProject(false)}
+                  className="text-[11px] px-2 py-0.5 rounded text-zinc-500 hover:text-zinc-300"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={!projName.trim() || projSaving}
+                  className="text-[11px] px-2.5 py-0.5 rounded bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40"
+                >
+                  {projSaving ? '创建中…' : '创建'}
+                </button>
+              </div>
+              {projErr && <div className="text-[11px] text-[#EF4444]">{projErr}</div>}
+            </form>
+          )}
+
           <div className="flex flex-col gap-1">
-            <GroupSpaceSection activeId={activeId} setActiveId={setActiveId} />
+            {projects.map((proj, idx) => (
+              <ProjectFolder
+                key={proj.id}
+                project={proj}
+                defaultOpen={idx === 0}
+                activeId={activeId}
+                setActiveId={setActiveId}
+              />
+            ))}
           </div>
         </div>
       </div>

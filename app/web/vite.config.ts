@@ -17,6 +17,7 @@ export default defineConfig({
       '/chat':     { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/bots':     { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/sessions': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/projects': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/groups':   { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },

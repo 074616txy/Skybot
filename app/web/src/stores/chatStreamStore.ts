@@ -5,17 +5,22 @@ import type {
   LiveMessage,
   LiveTraceStep,
   ModelItem,
+  ProjectCreatePayload,
+  ProjectRecord,
   SessionSummary,
   TraceItem,
 } from '../types/api'
 import {
   clearGroupMessagesApi,
   createGroupApi,
+  createProjectApi,
   deleteGroupApi,
+  deleteProjectApi,
   deleteSessionApi,
   fetchGroupDetail,
   fetchGroups,
   fetchModels,
+  fetchProjects,
   fetchSessionMessages,
   fetchSessions,
   streamChat,
@@ -27,6 +32,7 @@ export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 
 export type ChatMode = 'single' | 'group'
 export const DEFAULT_BOT_ID = 'bot'
 export const DEFAULT_GROUP_ID = 'team-main'
+export const DEFAULT_PROJECT_ID = 'skybot-workspace'
 
 const STORAGE_ACTIVE_BOT = 'skybot.active_bot'
 const STORAGE_ACTIVE_SESSIONS = 'skybot.active_sessions'
@@ -129,21 +135,28 @@ interface ChatStreamState {
   setSelectedModel: (id: string | null) => void
   loadModels: (botId?: string) => Promise<void>
 
-  // 当前单聊 Bot 与多会话状态
+  // 当前单聊 Bot、项目域与多会话状态
   selectedBotId: string
   activeSessionByBot: Record<string, string>
   activeSessionId: string
+  activeProjectId: string | null
   sessions: SessionSummary[]
   sessionsLoading: boolean
   loadedSessions: Record<string, boolean>
 
   chatMode: ChatMode
-  openSingleChat: (botId?: string, sessionId?: string) => void
+  openSingleChat: (botId?: string, sessionId?: string, projectId?: string | null) => void
   openGroupDemo: () => void
   loadSessions: () => Promise<void>
   loadSessionMessages: (sessionId: string, botId?: string, force?: boolean) => Promise<void>
-  createNewSession: (botId?: string) => string
+  createNewSession: (botId?: string, projectId?: string | null) => string
   deleteSession: (sessionId: string) => Promise<void>
+
+  // 项目空间（由项目管理 Bot）
+  projects: ProjectRecord[]
+  loadProjects: () => Promise<ProjectRecord[]>
+  createProject: (payload: ProjectCreatePayload) => Promise<ProjectRecord>
+  deleteProject: (projectId: string) => Promise<void>
 
   // P2：真实多 Bot 群聊状态与动作
   groups: GroupSummary[]
@@ -157,7 +170,7 @@ interface ChatStreamState {
   loadGroups: () => Promise<GroupSummary[]>
   openGroupChat: (groupId?: string) => void
   loadGroupMessages: (groupId: string, force?: boolean) => Promise<void>
-  createGroup: (name: string, memberIds: string[]) => Promise<GroupSummary>
+  createGroup: (name: string, memberIds: string[], projectId?: string) => Promise<GroupSummary>
   updateGroup: (groupId: string, patch: { name?: string; member_ids?: string[] }) => Promise<GroupSummary>
   deleteGroup: (groupId: string) => Promise<void>
   clearGroupMessages: (groupId?: string) => Promise<void>
@@ -229,24 +242,33 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   selectedBotId: initialBotId,
   activeSessionByBot: initialSessionsByBot,
   activeSessionId: initialSessionId,
+  activeProjectId: null,
   sessions: [],
   sessionsLoading: false,
   loadedSessions: {},
 
   chatMode: 'single',
 
-  openSingleChat: (botId, sessionId) => {
+  openSingleChat: (botId, sessionId, projectId = null) => {
     const state = get()
     const targetBot = botId ?? state.selectedBotId ?? DEFAULT_BOT_ID
-    const targetSession = sessionId ?? state.activeSessionByBot[targetBot] ?? defaultSessionForBot(targetBot)
-    const nextSessionsByBot = { ...state.activeSessionByBot, [targetBot]: targetSession }
-    persistActiveState(targetBot, nextSessionsByBot)
+    const resolvedProjectId = projectId ?? null
+    const targetSession = sessionId
+      ?? (resolvedProjectId ? `p-${resolvedProjectId.slice(0, 12)}-${targetBot.slice(0, 12)}-${Date.now().toString(36)}` : state.activeSessionByBot[targetBot] ?? defaultSessionForBot(targetBot))
+    // 只有个人域会话写入 activeSessionByBot，避免项目内单聊污染 Bot 的主聊天指针
+    const nextSessionsByBot = resolvedProjectId
+      ? state.activeSessionByBot
+      : { ...state.activeSessionByBot, [targetBot]: targetSession }
+    if (!resolvedProjectId) {
+      persistActiveState(targetBot, nextSessionsByBot)
+    }
 
     const cachedModels = state.modelsByBot[targetBot] ?? []
     const cachedSelected = state.selectedModelByBot[targetBot] ?? null
     set({
       selectedBotId: targetBot,
       activeSessionId: targetSession,
+      activeProjectId: resolvedProjectId,
       activeSessionByBot: nextSessionsByBot,
       chatMode: 'single',
       models: cachedModels,
@@ -258,6 +280,29 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
   openGroupDemo: () => {
     get().openGroupChat(DEFAULT_GROUP_ID)
+  },
+
+  projects: [],
+
+  loadProjects: async () => {
+    try {
+      const list = await fetchProjects()
+      set({ projects: list })
+      return list
+    } catch {
+      return get().projects
+    }
+  },
+
+  createProject: async (payload) => {
+    const created = await createProjectApi(payload)
+    await get().loadProjects()
+    return created
+  },
+
+  deleteProject: async (projectId) => {
+    await deleteProjectApi(projectId)
+    await get().loadProjects()
   },
 
   groups: [],
@@ -303,8 +348,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     } catch {}
   },
 
-  createGroup: async (name, memberIds) => {
-    const created = await createGroupApi({ name, member_ids: memberIds })
+  createGroup: async (name, memberIds, projectId = DEFAULT_PROJECT_ID) => {
+    const created = await createGroupApi({ name, member_ids: memberIds, project_id: projectId })
     await get().loadGroups()
     set(s => ({
       activeGroupId: created.id,
@@ -547,14 +592,22 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     }
   },
 
-  createNewSession: (botId) => {
+  createNewSession: (botId, projectId = null) => {
     const targetBot = botId ?? get().selectedBotId ?? DEFAULT_BOT_ID
-    const newId = `s-${targetBot}-${Date.now().toString(36)}`
-    const nextSessionsByBot = { ...get().activeSessionByBot, [targetBot]: newId }
-    persistActiveState(targetBot, nextSessionsByBot)
+    const resolvedProjectId = projectId ?? null
+    const newId = resolvedProjectId
+      ? `p-${resolvedProjectId.slice(0, 12)}-${targetBot.slice(0, 12)}-${Date.now().toString(36)}`
+      : `s-${targetBot.slice(0, 20)}-${Date.now().toString(36)}`
+    const nextSessionsByBot = resolvedProjectId
+      ? get().activeSessionByBot
+      : { ...get().activeSessionByBot, [targetBot]: newId }
+    if (!resolvedProjectId) {
+      persistActiveState(targetBot, nextSessionsByBot)
+    }
     set(s => ({
       selectedBotId: targetBot,
       activeSessionId: newId,
+      activeProjectId: resolvedProjectId,
       activeSessionByBot: nextSessionsByBot,
       chatMode: 'single',
       loadedSessions: { ...s.loadedSessions, [newId]: true },
@@ -605,6 +658,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     const {
       selectedBotId: botId,
       activeSessionId: sessionId,
+      activeProjectId,
       selectedModel,
       chatMode,
       controllers,
@@ -645,6 +699,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         question,
         session_id: sessionId,
         bot_id: botId,
+        project_id: activeProjectId ?? undefined,
         mode: 'single',
         model_id: selectedModel,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md

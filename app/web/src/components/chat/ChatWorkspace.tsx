@@ -35,6 +35,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
   const activeSessionId = useChatStreamStore(s => s.activeSessionId)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
+  const projects = useChatStreamStore(s => s.projects)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const isGroup = chatMode === 'group'
 
@@ -61,6 +63,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const modelsLoading = useChatStreamStore(s => s.modelsLoading)
   const modelsError = useChatStreamStore(s => s.modelsError)
   const loadModels = useChatStreamStore(s => s.loadModels)
+  const loadProjects = useChatStreamStore(s => s.loadProjects)
   const loadSessions = useChatStreamStore(s => s.loadSessions)
   const loadGroups = useChatStreamStore(s => s.loadGroups)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
@@ -74,6 +77,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const stopGroupStream = useChatStreamStore(s => s.stopGroupStream)
 
   const activeGroup = groups.find(g => g.id === activeGroupId)
+  const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : undefined
   const enabledBotRecords = bots.filter(b => b.enabled)
   const groupMemberRecords = activeGroup?.member_ids?.length
     ? activeGroup.member_ids
@@ -109,11 +113,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         ? curBot
         : (list[0]?.id ?? DEFAULT_BOT_ID)
       openSingleChat(resolvedBotId)
+      void loadProjects()
       void loadSessions()
       void loadGroups()
     })()
     return () => { active = false }
-  }, [loadBots, loadGroups, loadSessions, openSingleChat])
+  }, [loadBots, loadGroups, loadProjects, loadSessions, openSingleChat])
 
   useEffect(() => () => {
     const state = useChatStreamStore.getState()
@@ -137,7 +142,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     if (isGroup) {
       void clearGroupMessages(activeGroupId)
     } else {
-      createNewSession(selectedBotId)
+      createNewSession(selectedBotId, activeProjectId)
     }
     setCtxUsed(0)
   }
@@ -161,6 +166,17 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
       />
+      {/* 项目专属单聊上下文提示条：明确区分于 Bot 个人主聊天 */}
+      {!isGroup && activeProject && (
+        <div className="px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+            <span>项目空间：{activeProject.name}</span>
+            <span className="text-zinc-600">·</span>
+            <span className="text-zinc-500">项目专属单聊（已与 {bot.name} 主聊天隔离）</span>
+          </div>
+        </div>
+      )}
       <MessageStream
         key={isGroup ? `group-${activeGroupId}` : `messages-${activeSessionId}`}
         showTrace={showTrace}

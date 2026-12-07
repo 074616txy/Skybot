@@ -22,6 +22,8 @@ class ChatRequest(BaseModel):
     # bot_id：本次对话归属的 bot。P0 只透传到 SSE 事件元信息里（前端靠它区分群聊里的谁）；
     # P1 起用它定位 data/bots/{bot_id}/ 下的人设与记忆。不传 = 沿用全局默认助手。
     bot_id: Optional[str] = None
+    # project_id：可选的项目空间 ID。不传 = Bot 个人主聊天域；传了 = 该项目内的专属单聊（与主聊天隔离）。
+    project_id: Optional[str] = None
     # mode：单聊 / 群聊。P0 只作为协议槽位透传，路由与 agent 行为暂不区分。
     mode: Literal["single", "group"] = "single"
     # permission_mode：前端请求的权限档位。P0 仅落协议，不做实际拦截（预留 P1/P2）。

@@ -72,6 +72,7 @@ class BotTextFileUpdateRequest(BaseModel):
 class SessionSummary(BaseModel):
     session_id: str
     bot_id: Optional[str] = None
+    project_id: Optional[str] = None
     title: str
     message_count: int
     updated_at: str
@@ -89,6 +90,7 @@ class SessionMessageItem(BaseModel):
 class SessionMessagesResponse(BaseModel):
     session_id: str
     bot_id: Optional[str] = None
+    project_id: Optional[str] = None
     title: str
     updated_at: Optional[str] = None
     messages: list[SessionMessageItem] = []

@@ -150,6 +150,12 @@ class SessionStore:
             return None
         messages = self._sanitize(raw_messages, session_id)
         bot_id = self._infer_bot_id(session_id, data.get("bot_id") if isinstance(data, dict) else None)
+        raw_project_id = data.get("project_id") if isinstance(data, dict) else None
+        project_id = (
+            str(raw_project_id).strip()
+            if isinstance(raw_project_id, str) and raw_project_id.strip()
+            else None
+        )
         title = (
             str(data.get("title")).strip()
             if isinstance(data, dict) and isinstance(data.get("title"), str) and data.get("title").strip()
@@ -163,14 +169,25 @@ class SessionStore:
         return {
             "session_id": session_id,
             "bot_id": bot_id,
+            "project_id": project_id,
             "title": title,
             "message_count": len(messages),
             "updated_at": updated_at,
             "messages": messages,
         }
 
-    def list_sessions(self, bot_id: str | None = None) -> list[dict]:
-        """列出磁盘上的历史会话摘要，按 updated_at 倒序；可选按 bot_id 过滤。"""
+    def list_sessions(
+        self,
+        bot_id: str | None = None,
+        project_id: str | None = None,
+        scope: str | None = None,
+    ) -> list[dict]:
+        """列出磁盘上的历史会话摘要，按 updated_at 倒序；可选按 bot_id / project_id / scope 过滤。
+
+        scope:
+          - "personal": 只返回不属于任何项目的 Bot 个人域会话（project_id is None）
+          - "project":  只返回归属于项目的单聊会话（project_id is not None）
+        """
         if not self.base_dir.is_dir():
             return []
         items: list[dict] = []
@@ -183,10 +200,17 @@ class SessionStore:
                 continue
             if bot_id and detail["bot_id"] != bot_id:
                 continue
+            if project_id and detail["project_id"] != project_id:
+                continue
+            if scope == "personal" and detail["project_id"] is not None:
+                continue
+            if scope == "project" and detail["project_id"] is None:
+                continue
             items.append(
                 {
                     "session_id": detail["session_id"],
                     "bot_id": detail["bot_id"],
+                    "project_id": detail["project_id"],
                     "title": detail["title"],
                     "message_count": detail["message_count"],
                     "updated_at": detail["updated_at"],
@@ -237,6 +261,7 @@ class SessionStore:
         messages: list[dict],
         *,
         bot_id: str | None = None,
+        project_id: str | None = None,
         title: str | None = None,
     ) -> bool:
         """保存会话历史与元信息；成功返回 True，失败返回 False（只记 warning，不抛）。"""
@@ -259,6 +284,12 @@ class SessionStore:
                     existing_meta = {}
 
             resolved_bot_id = bot_id or self._infer_bot_id(session_id, existing_meta.get("bot_id"))
+            existing_pid = existing_meta.get("project_id")
+            resolved_project_id = (
+                project_id.strip()
+                if isinstance(project_id, str) and project_id.strip()
+                else (existing_pid.strip() if isinstance(existing_pid, str) and existing_pid.strip() else None)
+            )
             resolved_title = (
                 (title or "").strip()
                 or (
@@ -272,6 +303,7 @@ class SessionStore:
             payload = {
                 "session_id": session_id,
                 "bot_id": resolved_bot_id,
+                "project_id": resolved_project_id,
                 "title": resolved_title,
                 "created_at": existing_meta.get("created_at") or now,
                 "updated_at": now,

@@ -14622,6 +14622,23 @@ async function deleteSessionApi(sessionId) {
   const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
   return parseJsonOrThrow(res);
 }
+async function fetchProjects() {
+  const res = await fetch("/projects");
+  const data = await parseJsonOrThrow(res);
+  return data.projects ?? [];
+}
+async function createProjectApi(payload) {
+  const res = await fetch("/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
+async function deleteProjectApi(projectId) {
+  const res = await fetch(`/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" });
+  return parseJsonOrThrow(res);
+}
 async function fetchGroups() {
   const res = await fetch("/groups");
   const data = await parseJsonOrThrow(res);
@@ -14832,6 +14849,7 @@ async function streamChat(req, handlers, signal) {
 }
 const DEFAULT_BOT_ID = "bot";
 const DEFAULT_GROUP_ID = "team-main";
+const DEFAULT_PROJECT_ID = "skybot-workspace";
 const STORAGE_ACTIVE_BOT = "skybot.active_bot";
 const STORAGE_ACTIVE_SESSIONS = "skybot.active_sessions";
 function loadStoredBotId() {
@@ -14959,21 +14977,26 @@ const useChatStreamStore = create((set, get) => ({
   selectedBotId: initialBotId,
   activeSessionByBot: initialSessionsByBot,
   activeSessionId: initialSessionId,
+  activeProjectId: null,
   sessions: [],
   sessionsLoading: false,
   loadedSessions: {},
   chatMode: "single",
-  openSingleChat: (botId, sessionId) => {
+  openSingleChat: (botId, sessionId, projectId = null) => {
     const state = get();
     const targetBot = botId ?? state.selectedBotId ?? DEFAULT_BOT_ID;
-    const targetSession = sessionId ?? state.activeSessionByBot[targetBot] ?? defaultSessionForBot(targetBot);
-    const nextSessionsByBot = { ...state.activeSessionByBot, [targetBot]: targetSession };
-    persistActiveState(targetBot, nextSessionsByBot);
+    const resolvedProjectId = projectId ?? null;
+    const targetSession = sessionId ?? (resolvedProjectId ? `p-${resolvedProjectId.slice(0, 12)}-${targetBot.slice(0, 12)}-${Date.now().toString(36)}` : state.activeSessionByBot[targetBot] ?? defaultSessionForBot(targetBot));
+    const nextSessionsByBot = resolvedProjectId ? state.activeSessionByBot : { ...state.activeSessionByBot, [targetBot]: targetSession };
+    if (!resolvedProjectId) {
+      persistActiveState(targetBot, nextSessionsByBot);
+    }
     const cachedModels = state.modelsByBot[targetBot] ?? [];
     const cachedSelected = state.selectedModelByBot[targetBot] ?? null;
     set({
       selectedBotId: targetBot,
       activeSessionId: targetSession,
+      activeProjectId: resolvedProjectId,
       activeSessionByBot: nextSessionsByBot,
       chatMode: "single",
       models: cachedModels,
@@ -14984,6 +15007,25 @@ const useChatStreamStore = create((set, get) => ({
   },
   openGroupDemo: () => {
     get().openGroupChat(DEFAULT_GROUP_ID);
+  },
+  projects: [],
+  loadProjects: async () => {
+    try {
+      const list = await fetchProjects();
+      set({ projects: list });
+      return list;
+    } catch {
+      return get().projects;
+    }
+  },
+  createProject: async (payload) => {
+    const created = await createProjectApi(payload);
+    await get().loadProjects();
+    return created;
+  },
+  deleteProject: async (projectId) => {
+    await deleteProjectApi(projectId);
+    await get().loadProjects();
   },
   groups: [],
   activeGroupId: DEFAULT_GROUP_ID,
@@ -15023,8 +15065,8 @@ const useChatStreamStore = create((set, get) => ({
     } catch {
     }
   },
-  createGroup: async (name, memberIds) => {
-    const created = await createGroupApi({ name, member_ids: memberIds });
+  createGroup: async (name, memberIds, projectId = DEFAULT_PROJECT_ID) => {
+    const created = await createGroupApi({ name, member_ids: memberIds, project_id: projectId });
     await get().loadGroups();
     set((s) => ({
       activeGroupId: created.id,
@@ -15239,14 +15281,18 @@ const useChatStreamStore = create((set, get) => ({
     } catch {
     }
   },
-  createNewSession: (botId) => {
+  createNewSession: (botId, projectId = null) => {
     const targetBot = botId ?? get().selectedBotId ?? DEFAULT_BOT_ID;
-    const newId = `s-${targetBot}-${Date.now().toString(36)}`;
-    const nextSessionsByBot = { ...get().activeSessionByBot, [targetBot]: newId };
-    persistActiveState(targetBot, nextSessionsByBot);
+    const resolvedProjectId = projectId ?? null;
+    const newId = resolvedProjectId ? `p-${resolvedProjectId.slice(0, 12)}-${targetBot.slice(0, 12)}-${Date.now().toString(36)}` : `s-${targetBot.slice(0, 20)}-${Date.now().toString(36)}`;
+    const nextSessionsByBot = resolvedProjectId ? get().activeSessionByBot : { ...get().activeSessionByBot, [targetBot]: newId };
+    if (!resolvedProjectId) {
+      persistActiveState(targetBot, nextSessionsByBot);
+    }
     set((s) => ({
       selectedBotId: targetBot,
       activeSessionId: newId,
+      activeProjectId: resolvedProjectId,
       activeSessionByBot: nextSessionsByBot,
       chatMode: "single",
       loadedSessions: { ...s.loadedSessions, [newId]: true },
@@ -15292,6 +15338,7 @@ const useChatStreamStore = create((set, get) => ({
     const {
       selectedBotId: botId,
       activeSessionId: sessionId,
+      activeProjectId,
       selectedModel,
       chatMode,
       controllers
@@ -15327,6 +15374,7 @@ const useChatStreamStore = create((set, get) => ({
         question,
         session_id: sessionId,
         bot_id: botId,
+        project_id: activeProjectId ?? void 0,
         mode: "single",
         model_id: selectedModel,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
@@ -17330,15 +17378,19 @@ function GroupModal({
   );
 }
 const NEW_BOT_COLORS = ["#10B981", "#C4B5FD", "#93C5FD", "#FDBA74", "#FDA4AF", "#F5E6C8"];
+const RECENT_PERSONAL_CHATS_LIMIT = 3;
 function BotAvatar$1({ color, size = 22 }) {
+  const eyeW = size <= 16 ? 2 : 3;
+  const eyeH = size <= 16 ? 3 : 4;
+  const gap = size <= 16 ? "gap-[2px]" : "gap-[3px]";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
       style: { width: size, height: size, backgroundColor: color, borderRadius: "50%", flexShrink: 0 },
-      className: "flex items-center justify-center gap-[3px]",
+      className: `flex items-center justify-center ${gap}`,
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: 3, height: 4, backgroundColor: "#1a1008", borderRadius: 1 } }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: 3, height: 4, backgroundColor: "#1a1008", borderRadius: 1 } })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: eyeW, height: eyeH, backgroundColor: "#1a1008", borderRadius: 1 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: eyeW, height: eyeH, backgroundColor: "#1a1008", borderRadius: 1 } })
       ]
     }
   );
@@ -17347,6 +17399,186 @@ function StatusDot({ status }) {
   if (status === "running") return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" });
   if (status === "online") return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" });
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" });
+}
+function homeSessionId(botId) {
+  return `skybot-${botId}`;
+}
+function TeamBotRow({
+  bot,
+  onSelect
+}) {
+  const [expanded, setExpanded] = reactExports.useState(false);
+  const [showOlder, setShowOlder] = reactExports.useState(false);
+  const sessions = useChatStreamStore((s) => s.sessions);
+  const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
+  const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
+  const chatMode = useChatStreamStore((s) => s.chatMode);
+  const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
+  const createNewSession = useChatStreamStore((s) => s.createNewSession);
+  const deleteSession = useChatStreamStore((s) => s.deleteSession);
+  const setActiveView = useStore((s) => s.setActiveView);
+  const homeId = homeSessionId(bot.id);
+  const personalBranches = sessions.filter(
+    (s) => s.bot_id === bot.id && !s.project_id && s.session_id !== homeId
+  );
+  const recentBranches = personalBranches.slice(0, RECENT_PERSONAL_CHATS_LIMIT);
+  const olderBranches = personalBranches.slice(RECENT_PERSONAL_CHATS_LIMIT);
+  const isPersonalSelected = chatMode === "single" && !activeProjectId && selectedBotId === bot.id;
+  const isHomeSelected = isPersonalSelected && activeSessionId === homeId;
+  function openHome() {
+    openSingleChat(bot.id, homeId, null);
+    onSelect();
+    setActiveView("chat");
+  }
+  function openBranch(sessionId) {
+    openSingleChat(bot.id, sessionId, null);
+    onSelect();
+    setActiveView("chat");
+  }
+  function handleNewPersonalChat() {
+    createNewSession(bot.id, null);
+    setExpanded(true);
+    onSelect();
+    setActiveView("chat");
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        className: `group flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors ${isPersonalSelected ? "bg-[#161616]" : "hover:bg-[#161616]"}`,
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: openHome,
+              "aria-pressed": isPersonalSelected,
+              className: "flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(BotAvatar$1, { color: bot.color, size: 22 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200 truncate", children: bot.name }),
+                    bot.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx(Crown, { size: 12, className: "text-[#F59E0B] shrink-0" })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 truncate block", children: bot.role })
+                ] })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot, { status: bot.status }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              title: expanded ? "收起个人对话" : "展开个人对话",
+              "aria-expanded": expanded,
+              onClick: (e) => {
+                e.stopPropagation();
+                setExpanded((v) => !v);
+              },
+              className: "p-0.5 rounded text-zinc-600 hover:text-zinc-200 hover:bg-[#222222] transition-colors shrink-0",
+              children: expanded ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 13 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 13 })
+            }
+          )
+        ]
+      }
+    ),
+    expanded && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ml-4 pl-2 border-l border-[#262626] mt-0.5 mb-1 flex flex-col gap-0.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          onClick: openHome,
+          className: `flex items-center gap-1.5 px-2 py-1 rounded-md text-left cursor-pointer transition-colors ${isHomeSelected ? "bg-[#161616] text-zinc-100 font-medium" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"}`,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(House, { size: 12, className: isHomeSelected ? "text-[#10B981] shrink-0" : "text-zinc-500 shrink-0" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] truncate", children: "主聊天" })
+          ]
+        }
+      ),
+      recentBranches.map((item) => {
+        const selected = isPersonalSelected && activeSessionId === item.session_id;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            onClick: () => openBranch(item.session_id),
+            className: `group/branch flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer transition-colors ${selected ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(MessageCircle, { size: 11, className: "shrink-0 text-zinc-600" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] flex-1 truncate", children: item.title }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  title: "删除会话",
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    void deleteSession(item.session_id);
+                  },
+                  className: "p-0.5 rounded opacity-0 group-hover/branch:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 11 })
+                }
+              )
+            ]
+          },
+          item.session_id
+        );
+      }),
+      olderBranches.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            onClick: () => setShowOlder((v) => !v),
+            className: "text-left px-2 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer",
+            children: showOlder ? "收起更早对话" : `显示 ${olderBranches.length} 条更早对话`
+          }
+        ),
+        showOlder && olderBranches.map((item) => {
+          const selected = isPersonalSelected && activeSessionId === item.session_id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "div",
+            {
+              onClick: () => openBranch(item.session_id),
+              className: `group/branch flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer transition-colors ${selected ? "bg-[#161616] text-zinc-100" : "text-zinc-500 hover:bg-[#161616] hover:text-zinc-200"}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(MessageCircle, { size: 11, className: "shrink-0 text-zinc-600" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] flex-1 truncate", children: item.title }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    title: "删除会话",
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      void deleteSession(item.session_id);
+                    },
+                    className: "p-0.5 rounded opacity-0 group-hover/branch:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 11 })
+                  }
+                )
+              ]
+            },
+            item.session_id
+          );
+        })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          onClick: handleNewPersonalChat,
+          className: "flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors text-left",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11, className: "shrink-0" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px]", children: "新建个人对话" })
+          ]
+        }
+      )
+    ] })
+  ] });
 }
 function TeamSection({ onSelect }) {
   const [open, setOpen] = reactExports.useState(true);
@@ -17360,8 +17592,6 @@ function TeamSection({ onSelect }) {
   const botRecords = useBotStore((s) => s.bots);
   const createBot = useBotStore((s) => s.createBot);
   const controllers = useChatStreamStore((s) => s.controllers);
-  const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
-  const chatMode = useChatStreamStore((s) => s.chatMode);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
   const setActiveView = useStore((s) => s.setActiveView);
   const teamBots = botRecords.map((b) => toTeamBot(b, !!controllers[b.id]));
@@ -17369,11 +17599,6 @@ function TeamSection({ onSelect }) {
   const workers = teamBots.filter((b) => !b.isLeader);
   const preview = teamBots.slice(0, 3);
   const hasRunning = teamBots.some((b) => b.status === "running");
-  function selectBot(botId) {
-    openSingleChat(botId);
-    onSelect();
-    setActiveView("chat");
-  }
   async function handleCreate(e) {
     e.preventDefault();
     if (!newName.trim() || submitting) return;
@@ -17390,7 +17615,9 @@ function TeamSection({ onSelect }) {
       setNewRole("");
       setNewProvider("any");
       setCreating(false);
-      selectBot(created.id);
+      openSingleChat(created.id, homeSessionId(created.id), null);
+      onSelect();
+      setActiveView("chat");
     } catch (err) {
       setCreateErr(err.message);
     } finally {
@@ -17493,48 +17720,18 @@ function TeamSection({ onSelect }) {
       ] }),
       createErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-[#EF4444]", children: createErr })
     ] }),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 max-h-[188px] overflow-y-auto [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5", children: [
-      leaders.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => selectBot(b.id),
-          "aria-pressed": chatMode === "single" && selectedBotId === b.id,
-          className: `flex items-center gap-2 px-2 py-1 rounded-md cursor-pointer text-left transition-colors ${chatMode === "single" && selectedBotId === b.id ? "bg-[#161616]" : "hover:bg-[#161616]"}`,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(BotAvatar$1, { color: b.color, size: 22 }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200 truncate", children: b.name }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Crown, { size: 12, className: "text-[#F59E0B] shrink-0" })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 truncate block", children: b.role })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot, { status: b.status })
-          ]
-        },
-        b.id
-      )),
-      leaders.length > 0 && workers.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-b border-[#262626]/60 my-1" }),
-      workers.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => selectBot(b.id),
-          "aria-pressed": chatMode === "single" && selectedBotId === b.id,
-          className: `flex items-center gap-2 px-2 py-1 rounded-md cursor-pointer text-left transition-colors ${chatMode === "single" && selectedBotId === b.id ? "bg-[#161616]" : "hover:bg-[#161616]"}`,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(BotAvatar$1, { color: b.color, size: 22 }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200 truncate block", children: b.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 truncate block", children: b.role })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot, { status: b.status })
-          ]
-        },
-        b.id
-      ))
-    ] })
+    open && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        "data-team-scroll": "",
+        className: "mt-1 max-h-[38vh] overflow-y-auto overscroll-y-contain pr-0.5 flex flex-col gap-0.5",
+        children: [
+          leaders.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx(TeamBotRow, { bot: b, onSelect }, b.id)),
+          leaders.length > 0 && workers.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-b border-[#262626]/60 my-1" }),
+          workers.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx(TeamBotRow, { bot: b, onSelect }, b.id))
+        ]
+      }
+    )
   ] });
 }
 function SectionHeader({
@@ -17556,136 +17753,82 @@ function SectionHeader({
     )
   ] });
 }
-function HistorySessionSection({ activeId, setActiveId }) {
-  const [open, setOpen] = reactExports.useState(true);
-  const sessions = useChatStreamStore((s) => s.sessions);
-  const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
-  const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
-  const chatMode = useChatStreamStore((s) => s.chatMode);
-  const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
-  const createNewSession = useChatStreamStore((s) => s.createNewSession);
-  const deleteSession = useChatStreamStore((s) => s.deleteSession);
-  const bots = useBotStore((s) => s.bots);
-  const setActiveView = useStore((s) => s.setActiveView);
-  function handleOpenSession(sessionId, botId) {
-    const resolvedBot = botId && bots.some((b) => b.id === botId) ? botId : selectedBotId;
-    setActiveId(sessionId);
-    openSingleChat(resolvedBot, sessionId);
-    setActiveView("chat");
-  }
-  function handleNewSession() {
-    const newId = createNewSession(selectedBotId);
-    setActiveId(newId);
-    setActiveView("chat");
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 px-1 mb-1 cursor-pointer", onClick: () => setOpen((v) => !v), children: [
-      open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 13, className: "text-zinc-600 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 13, className: "text-zinc-600 shrink-0" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 flex-1", children: "历史会话" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          title: "新建对话",
-          onClick: (e) => {
-            e.stopPropagation();
-            handleNewSession();
-          },
-          className: "p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-[#161616] transition-colors",
-          children: /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 13 })
-        }
-      )
-    ] }),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-0.5", children: [
-      sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1.5 text-[11.5px] text-zinc-600", children: "暂无历史会话" }) : sessions.map((item) => {
-        var _a;
-        const isSelected = chatMode === "single" && (activeSessionId === item.session_id || activeId === item.session_id);
-        const botName = ((_a = bots.find((b) => b.id === item.bot_id)) == null ? void 0 : _a.name) ?? item.bot_id;
-        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "div",
-          {
-            onClick: () => handleOpenSession(item.session_id, item.bot_id),
-            className: [
-              "group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
-              isSelected ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"
-            ].join(" "),
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(MessageCircle, { size: 13, className: "shrink-0 text-zinc-600" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] block truncate", children: item.title }),
-                botName && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-600 block truncate", children: botName })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  title: "删除会话",
-                  onClick: (e) => {
-                    e.stopPropagation();
-                    void deleteSession(item.session_id);
-                  },
-                  className: "p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0",
-                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 })
-                }
-              )
-            ]
-          },
-          item.session_id
-        );
-      }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "div",
-        {
-          onClick: handleNewSession,
-          className: "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12, className: "shrink-0" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px]", children: "新建对话" })
-          ]
-        }
-      )
-    ] })
-  ] });
-}
-function GroupSpaceSection({ activeId, setActiveId }) {
-  const [open, setOpen] = reactExports.useState(true);
+function ProjectFolder({
+  project,
+  defaultOpen,
+  activeId,
+  setActiveId
+}) {
+  const [open, setOpen] = reactExports.useState(defaultOpen);
   const [createModalOpen, setCreateModalOpen] = reactExports.useState(false);
   const [editingGroup, setEditingGroup] = reactExports.useState(null);
+  const [pickingSingleBot, setPickingSingleBot] = reactExports.useState(false);
+  const bots = useBotStore((s) => s.bots);
   const groups = useChatStreamStore((s) => s.groups);
+  const sessions = useChatStreamStore((s) => s.sessions);
   const activeGroupId = useChatStreamStore((s) => s.activeGroupId);
+  const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
   const chatMode = useChatStreamStore((s) => s.chatMode);
   const groupRunning = useChatStreamStore((s) => !!s.groupController);
   const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
+  const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
   const createGroup = useChatStreamStore((s) => s.createGroup);
   const updateGroup = useChatStreamStore((s) => s.updateGroup);
   const deleteGroup = useChatStreamStore((s) => s.deleteGroup);
   const createNewSession = useChatStreamStore((s) => s.createNewSession);
+  const deleteSession = useChatStreamStore((s) => s.deleteSession);
+  const deleteProject = useChatStreamStore((s) => s.deleteProject);
   const setActiveView = useStore((s) => s.setActiveView);
+  const projectGroups = groups.filter((g) => (g.project_id || DEFAULT_PROJECT_ID) === project.id);
+  const projectSessions = sessions.filter((s) => s.project_id === project.id);
   function handleOpenGroup(groupId) {
     setActiveId(`grp-${groupId}`);
     openGroupChat(groupId);
     setActiveView("chat");
   }
-  function handleNewTmpChat() {
-    const id = createNewSession();
-    setActiveId(id);
+  function handleOpenProjectSession(sessionId, botId) {
+    var _a;
+    const resolvedBot = botId && bots.some((b) => b.id === botId) ? botId : ((_a = bots[0]) == null ? void 0 : _a.id) ?? "bot";
+    setActiveId(sessionId);
+    openSingleChat(resolvedBot, sessionId, project.id);
+    setActiveView("chat");
+  }
+  function handleStartProjectSingle(botId) {
+    const newId = createNewSession(botId, project.id);
+    setPickingSingleBot(false);
+    setActiveId(newId);
     setActiveView("chat");
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
-        className: "flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-[#161616] cursor-pointer transition-colors",
+        className: "group flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-[#161616] cursor-pointer transition-colors",
         onClick: () => setOpen((v) => !v),
+        title: project.workspace_path ? `${project.name} (${project.workspace_path})` : project.name,
         children: [
-          open ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 13, className: "text-zinc-500 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 13, className: "text-zinc-500 shrink-0" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] text-zinc-300 flex-1 truncate", children: "Skybot 工作站" }),
+          open ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 13, className: "text-[#10B981]/80 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 13, className: "text-zinc-500 shrink-0" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] text-zinc-200 flex-1 truncate", children: project.name }),
+          project.id !== DEFAULT_PROJECT_ID && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              title: "删除项目",
+              onClick: (e) => {
+                e.stopPropagation();
+                void deleteProject(project.id);
+              },
+              className: "p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0",
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 12 })
+            }
+          ),
           open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 13, className: "text-zinc-600 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 13, className: "text-zinc-600 shrink-0" })
         ]
       }
     ),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "ml-3 pl-2.5 border-l border-[#262626] mt-1 flex flex-col gap-0.5", children: [
-      groups.map((grp) => {
+      projectGroups.map((grp) => {
         const isSelected = chatMode === "group" && (activeGroupId === grp.id || activeId === `grp-${grp.id}`);
         return /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "div",
@@ -17697,7 +17840,7 @@ function GroupSpaceSection({ activeId, setActiveId }) {
             ].join(" "),
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(Hash, { size: 13, className: isSelected ? "text-[#10B981] shrink-0" : "text-zinc-600 shrink-0" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] flex-1 truncate", children: grp.name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] flex-1 truncate", children: grp.name }),
               isSelected && groupRunning && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
@@ -17730,11 +17873,43 @@ function GroupSpaceSection({ activeId, setActiveId }) {
           grp.id
         );
       }),
+      projectSessions.map((item) => {
+        const botRecord = bots.find((b) => b.id === item.bot_id);
+        const isSelected = chatMode === "single" && activeProjectId === project.id && activeSessionId === item.session_id;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            onClick: () => handleOpenProjectSession(item.session_id, item.bot_id),
+            className: [
+              "group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
+              isSelected ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"
+            ].join(" "),
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(BotAvatar$1, { color: (botRecord == null ? void 0 : botRecord.theme_color) ?? "#10B981", size: 14 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] flex-1 truncate", children: item.title }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  title: "删除项目单聊",
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    void deleteSession(item.session_id);
+                  },
+                  className: "p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 12 })
+                }
+              )
+            ]
+          },
+          item.session_id
+        );
+      }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "div",
         {
           onClick: () => setCreateModalOpen(true),
-          className: "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors",
+          className: "flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12, className: "shrink-0" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px]", children: "新建群组" })
@@ -17744,14 +17919,31 @@ function GroupSpaceSection({ activeId, setActiveId }) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "div",
         {
-          onClick: handleNewTmpChat,
-          className: "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors",
+          onClick: () => setPickingSingleBot((v) => !v),
+          className: "flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12, className: "shrink-0" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px]", children: "新建临时单聊" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px]", children: "新建项目单聊" })
           ]
         }
-      )
+      ),
+      pickingSingleBot && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-1 p-1.5 rounded-lg bg-[#141414] border border-[#262626] flex flex-col gap-1", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-1 text-[10.5px] text-zinc-500", children: "选择要在此项目单聊的 Bot（与主聊天隔离）" }),
+        bots.filter((b) => b.enabled).map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => handleStartProjectSingle(b.id),
+            className: "flex items-center gap-2 px-2 py-1 rounded hover:bg-[#1E1E1E] text-left transition-colors cursor-pointer",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(BotAvatar$1, { color: b.theme_color, size: 16 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-200 truncate flex-1", children: b.name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-500 truncate max-w-[70px]", children: b.role })
+            ]
+          },
+          b.id
+        ))
+      ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       GroupModal,
@@ -17760,7 +17952,7 @@ function GroupSpaceSection({ activeId, setActiveId }) {
         mode: "create",
         onClose: () => setCreateModalOpen(false),
         onSubmit: async ({ name, memberIds }) => {
-          const created = await createGroup(name, memberIds);
+          const created = await createGroup(name, memberIds, project.id);
           setActiveId(`grp-${created.id}`);
           setActiveView("chat");
         }
@@ -17784,7 +17976,16 @@ function GroupSpaceSection({ activeId, setActiveId }) {
 }
 function SecondarySidebar() {
   const [activeId, setActiveId] = reactExports.useState("");
+  const [creatingProject, setCreatingProject] = reactExports.useState(false);
+  const [projName, setProjName] = reactExports.useState("");
+  const [projPath, setProjPath] = reactExports.useState("");
+  const [projErr, setProjErr] = reactExports.useState(null);
+  const [projSaving, setProjSaving] = reactExports.useState(false);
+  const projects = useChatStreamStore((s) => s.projects);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
   const createNewSession = useChatStreamStore((s) => s.createNewSession);
+  const createProject = useChatStreamStore((s) => s.createProject);
+  const loadProjects = useChatStreamStore((s) => s.loadProjects);
   const loadSessions = useChatStreamStore((s) => s.loadSessions);
   const loadGroups = useChatStreamStore((s) => s.loadGroups);
   const loadBots = useBotStore((s) => s.loadBots);
@@ -17792,13 +17993,33 @@ function SecondarySidebar() {
   const setActiveView = useStore((s) => s.setActiveView);
   reactExports.useEffect(() => {
     if (!loaded) void loadBots();
+    void loadProjects();
     void loadSessions();
     void loadGroups();
-  }, [loaded, loadBots, loadGroups, loadSessions]);
+  }, [loaded, loadBots, loadGroups, loadProjects, loadSessions]);
   function openNewChat() {
-    const newId = createNewSession();
+    const newId = createNewSession(void 0, activeProjectId);
     setActiveId(newId);
     setActiveView("chat");
+  }
+  async function handleCreateProject(e) {
+    e.preventDefault();
+    if (!projName.trim() || projSaving) return;
+    setProjSaving(true);
+    setProjErr(null);
+    try {
+      await createProject({
+        name: projName.trim(),
+        workspace_path: projPath.trim() || null
+      });
+      setProjName("");
+      setProjPath("");
+      setCreatingProject(false);
+    } catch (err) {
+      setProjErr(err.message);
+    } finally {
+      setProjSaving(false);
+    }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "aside",
@@ -17846,13 +18067,78 @@ function SecondarySidebar() {
           }
         ) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(TeamSection, { onSelect: () => setActiveId("") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden px-2 py-2.5 flex flex-col gap-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(HistorySessionSection, { activeId, setActiveId }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(SectionHeader, { label: "项目空间", addTitle: "新建项目" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1", children: /* @__PURE__ */ jsxRuntimeExports.jsx(GroupSpaceSection, { activeId, setActiveId }) })
-          ] })
-        ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-2 py-2.5 flex flex-col gap-2", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            SectionHeader,
+            {
+              label: "项目空间",
+              addTitle: "新建项目",
+              onAdd: () => {
+                setCreatingProject((v) => !v);
+                setProjErr(null);
+              }
+            }
+          ),
+          creatingProject && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "form",
+            {
+              onSubmit: handleCreateProject,
+              className: "mb-2 p-2 rounded-lg bg-[#161616] border border-[#262626] flex flex-col gap-1.5",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "input",
+                  {
+                    value: projName,
+                    onChange: (e) => setProjName(e.target.value),
+                    placeholder: "项目名称（如 个人知识库）",
+                    autoFocus: true,
+                    className: "w-full text-[12px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "input",
+                  {
+                    value: projPath,
+                    onChange: (e) => setProjPath(e.target.value),
+                    placeholder: "工作目录路径（可选，如 D:\\Develop\\demo）",
+                    className: "w-full text-[11.5px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-1 pt-0.5", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => setCreatingProject(false),
+                      className: "text-[11px] px-2 py-0.5 rounded text-zinc-500 hover:text-zinc-300",
+                      children: "取消"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "submit",
+                      disabled: !projName.trim() || projSaving,
+                      className: "text-[11px] px-2.5 py-0.5 rounded bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40",
+                      children: projSaving ? "创建中…" : "创建"
+                    }
+                  )
+                ] }),
+                projErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-[#EF4444]", children: projErr })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1", children: projects.map((proj, idx) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ProjectFolder,
+            {
+              project: proj,
+              defaultOpen: idx === 0,
+              activeId,
+              setActiveId
+            },
+            proj.id
+          )) })
+        ] }) })
       ]
     }
   );
@@ -18571,6 +18857,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const loadBots = useBotStore((s) => s.loadBots);
   const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
   const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
+  const projects = useChatStreamStore((s) => s.projects);
   const chatMode = useChatStreamStore((s) => s.chatMode);
   const isGroup = chatMode === "group";
   const singlePhase = useChatStreamStore((s) => s.phase[selectedBotId] ?? "idle");
@@ -18592,6 +18880,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const modelsLoading = useChatStreamStore((s) => s.modelsLoading);
   const modelsError = useChatStreamStore((s) => s.modelsError);
   const loadModels = useChatStreamStore((s) => s.loadModels);
+  const loadProjects = useChatStreamStore((s) => s.loadProjects);
   const loadSessions = useChatStreamStore((s) => s.loadSessions);
   const loadGroups = useChatStreamStore((s) => s.loadGroups);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
@@ -18604,6 +18893,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const sendGroupMessage = useChatStreamStore((s) => s.sendGroupMessage);
   const stopGroupStream = useChatStreamStore((s) => s.stopGroupStream);
   const activeGroup = groups.find((g) => g.id === activeGroupId);
+  const activeProject = activeProjectId ? projects.find((p) => p.id === activeProjectId) : void 0;
   const enabledBotRecords = bots.filter((b) => b.enabled);
   const groupMemberRecords = ((_a = activeGroup == null ? void 0 : activeGroup.member_ids) == null ? void 0 : _a.length) ? activeGroup.member_ids.map((mid) => enabledBotRecords.find((b) => b.id === mid)).filter((b) => !!b) : enabledBotRecords;
   const groupMembers = groupMemberRecords.map(
@@ -18627,13 +18917,14 @@ function ChatWorkspace({ onOpenRightDrawer }) {
       const curBot = useChatStreamStore.getState().selectedBotId;
       const resolvedBotId = list.some((b) => b.id === curBot) ? curBot : ((_a2 = list[0]) == null ? void 0 : _a2.id) ?? DEFAULT_BOT_ID;
       openSingleChat(resolvedBotId);
+      void loadProjects();
       void loadSessions();
       void loadGroups();
     })();
     return () => {
       active = false;
     };
-  }, [loadBots, loadGroups, loadSessions, openSingleChat]);
+  }, [loadBots, loadGroups, loadProjects, loadSessions, openSingleChat]);
   reactExports.useEffect(() => () => {
     const state = useChatStreamStore.getState();
     for (const botId of Object.keys(state.controllers)) stopStream(botId);
@@ -18654,7 +18945,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     if (isGroup) {
       void clearGroupMessages(activeGroupId);
     } else {
-      createNewSession(selectedBotId);
+      createNewSession(selectedBotId, activeProjectId);
     }
     setCtxUsed(0);
   }
@@ -18680,6 +18971,19 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             onOpenRightDrawer
           }
         ),
+        !isGroup && activeProject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#10B981]" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+            "项目空间：",
+            activeProject.name
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "·" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-500", children: [
+            "项目专属单聊（已与 ",
+            bot.name,
+            " 主聊天隔离）"
+          ] })
+        ] }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           MessageStream,
           {

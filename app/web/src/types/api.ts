@@ -71,6 +71,7 @@ export interface BotTextFile {
 export interface SessionSummary {
   session_id: string
   bot_id: string | null
+  project_id?: string | null
   title: string
   message_count: number
   updated_at: string
@@ -84,6 +85,7 @@ export interface SessionMessageItem {
 export interface SessionMessagesResponse {
   session_id: string
   bot_id: string | null
+  project_id?: string | null
   title: string
   updated_at: string | null
   messages: SessionMessageItem[]
@@ -95,6 +97,7 @@ export interface ChatStreamRequest {
   user_context?: Record<string, unknown>
   model_id?: string | null
   bot_id?: string
+  project_id?: string | null
   mode?: 'single' | 'group'
   permission_mode?: PermissionMode | null
   write_scope?: string | null
@@ -172,6 +175,22 @@ export interface SSEErrorEvent {
 
 // ── P2: Group Chat & Orchestration Types ──────────────────────────────────
 
+export interface ProjectRecord {
+  id: string
+  name: string
+  workspace_path: string | null
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectCreatePayload {
+  id?: string
+  name: string
+  workspace_path?: string | null
+  description?: string
+}
+
 export interface GroupMessageRecord {
   id: string
   kind: 'user' | 'bot' | 'handoff'
@@ -188,6 +207,7 @@ export interface GroupMessageRecord {
 export interface GroupSummary {
   id: string
   name: string
+  project_id: string
   member_ids: string[]
   message_count: number
   created_at: string
@@ -201,6 +221,7 @@ export interface GroupDetail extends GroupSummary {
 export interface GroupCreatePayload {
   id?: string
   name: string
+  project_id?: string
   member_ids?: string[]
 }
 

@@ -24,6 +24,8 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+from app.projects.store import DEFAULT_PROJECT_ID
+
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GROUPS_DIR = _PROJECT_ROOT / "data" / "groups"
 DEFAULT_GROUP_ID = "team-main"
@@ -139,9 +141,16 @@ class GroupStore:
             for mid in (data.get("member_ids") if isinstance(data.get("member_ids"), list) else [])
             if str(mid).strip()
         ]
+        raw_project_id = data.get("project_id")
+        project_id = (
+            str(raw_project_id).strip()
+            if isinstance(raw_project_id, str) and raw_project_id.strip()
+            else DEFAULT_PROJECT_ID
+        )
         return {
             "id": group_id,
             "name": str(data.get("name") or group_id),
+            "project_id": project_id,
             "member_ids": member_ids,
             "messages": messages,
             "message_count": len(messages),
@@ -166,6 +175,7 @@ class GroupStore:
             payload = {
                 "id": DEFAULT_GROUP_ID,
                 "name": "团队主群聊",
+                "project_id": DEFAULT_PROJECT_ID,
                 "member_ids": [],  # 空数组 = 自动纳入所有已启用 Bot
                 "messages": [],
                 "created_at": now,
@@ -174,17 +184,20 @@ class GroupStore:
             with self._lock_for(DEFAULT_GROUP_ID):
                 _atomic_write_json(self._path_for(DEFAULT_GROUP_ID), payload)
 
-    def list_groups(self) -> list[dict[str, Any]]:
+    def list_groups(self, project_id: str | None = None) -> list[dict[str, Any]]:
         self.ensure_default_group()
         items: list[dict[str, Any]] = []
         for gid in self._scan_ids():
             with self._lock_for(gid):
                 detail = self._read_unlocked(gid)
             if detail is not None:
+                if project_id and detail["project_id"] != project_id:
+                    continue
                 items.append(
                     {
                         "id": detail["id"],
                         "name": detail["name"],
+                        "project_id": detail["project_id"],
                         "member_ids": detail["member_ids"],
                         "message_count": detail["message_count"],
                         "created_at": detail["created_at"],
@@ -226,9 +239,16 @@ class GroupStore:
                 for mid in (data.get("member_ids") or [])
                 if str(mid).strip()
             ]
+            raw_project_id = data.get("project_id")
+            project_id = (
+                str(raw_project_id).strip()
+                if isinstance(raw_project_id, str) and raw_project_id.strip()
+                else DEFAULT_PROJECT_ID
+            )
             payload = {
                 "id": group_id,
                 "name": name,
+                "project_id": project_id,
                 "member_ids": member_ids,
                 "messages": [],
                 "created_at": now,
@@ -253,10 +273,15 @@ class GroupStore:
                 current["member_ids"] = [
                     str(mid).strip() for mid in patch["member_ids"] if str(mid).strip()
                 ]
+            if "project_id" in patch and patch["project_id"] is not None:
+                new_pid = str(patch["project_id"]).strip()
+                if new_pid:
+                    current["project_id"] = new_pid
             current["updated_at"] = _utc_now()
             payload = {
                 "id": current["id"],
                 "name": current["name"],
+                "project_id": current["project_id"],
                 "member_ids": current["member_ids"],
                 "messages": current["messages"],
                 "created_at": current["created_at"],
@@ -284,6 +309,7 @@ class GroupStore:
             payload = {
                 "id": current["id"],
                 "name": current["name"],
+                "project_id": current["project_id"],
                 "member_ids": current["member_ids"],
                 "messages": messages,
                 "created_at": current["created_at"],
@@ -302,6 +328,7 @@ class GroupStore:
             payload = {
                 "id": current["id"],
                 "name": current["name"],
+                "project_id": current["project_id"],
                 "member_ids": current["member_ids"],
                 "messages": [],
                 "created_at": current["created_at"],

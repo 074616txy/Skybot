@@ -23,6 +23,7 @@ class GroupMessageRecord(BaseModel):
 class GroupSummary(BaseModel):
     id: str
     name: str
+    project_id: str = "skybot-workspace"
     member_ids: list[str] = []
     message_count: int = 0
     created_at: str
@@ -40,11 +41,13 @@ class GroupListResponse(BaseModel):
 class GroupCreateRequest(BaseModel):
     id: Optional[str] = None
     name: str = Field(..., min_length=1, max_length=64)
+    project_id: Optional[str] = None
     member_ids: list[str] = []
 
 
 class GroupUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    project_id: Optional[str] = None
     member_ids: Optional[list[str]] = None
 
 
