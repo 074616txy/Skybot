@@ -57,11 +57,11 @@ function StatusDot({ status }: { status: BotStatus }) {
   return <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 shrink-0" />
 }
 
-function TeamSection() {
+function TeamSection({ onSelect }: { onSelect: () => void }) {
   const [open, setOpen] = useState(false)
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
-  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
-  const setChatMode = useChatStreamStore(s => s.setChatMode)
+  const chatMode = useChatStreamStore(s => s.chatMode)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const setActiveView = useStore(s => s.setActiveView)
   const leaders = TEAM_BOTS.filter(b => b.isLeader)
   const workers = TEAM_BOTS.filter(b => !b.isLeader)
@@ -69,8 +69,8 @@ function TeamSection() {
   const hasRunning = TEAM_BOTS.some(b => b.status === 'running')
 
   function selectBot(botId: string) {
-    setSelectedBotId(botId)
-    setChatMode('single')
+    openSingleChat(botId)
+    onSelect()
     setActiveView('chat')
   }
 
@@ -113,7 +113,7 @@ function TeamSection() {
       {open && (
         <div className="mt-1 max-h-[188px] overflow-y-auto [&::-webkit-scrollbar]:hidden flex flex-col gap-0.5">
           {leaders.map(b => (
-            <div key={b.id} onClick={() => selectBot(b.id)} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
+            <button type="button" key={b.id} onClick={() => selectBot(b.id)} aria-pressed={chatMode === 'single' && selectedBotId === b.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer text-left">
               <BotAvatar color={b.color} size={22} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1">
@@ -123,20 +123,20 @@ function TeamSection() {
                 <span className="text-[11px] text-zinc-500">{b.role}</span>
               </div>
               <StatusDot status={b.status} />
-            </div>
+            </button>
           ))}
           {leaders.length > 0 && workers.length > 0 && (
             <div className="border-b border-[#262626]/60 my-1" />
           )}
           {workers.map(b => (
-            <div key={b.id} onClick={() => selectBot(b.id)} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer">
+            <button type="button" key={b.id} onClick={() => selectBot(b.id)} aria-pressed={chatMode === 'single' && selectedBotId === b.id} className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-[#161616] cursor-pointer text-left">
               <BotAvatar color={b.color} size={22} />
               <div className="flex-1 min-w-0">
                 <span className="text-[12px] text-zinc-200 truncate block">{b.name}</span>
                 <span className="text-[11px] text-zinc-500">{b.role}</span>
               </div>
               <StatusDot status={b.status} />
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -163,14 +163,12 @@ function SectionHeader({
 function FreeChatSection({ activeId, setActiveId }: { activeId: string; setActiveId: (id: string) => void }) {
   const [open, setOpen] = useState(true)
   const [items, setItems] = useState(FREE_CHATS)
-  const setChatMode = useChatStreamStore(s => s.setChatMode)
-  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const setActiveView = useStore(s => s.setActiveView)
 
   function openFreeChat(id: string) {
     setActiveId(id)
-    setSelectedBotId('bailong')
-    setChatMode('single')
+    openSingleChat()
     setActiveView('chat')
   }
 
@@ -226,20 +224,20 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
 }) {
   const [open, setOpen] = useState(project.id === 'p1')
   const [subChats, setSubChats] = useState(project.subChats)
-  const setChatMode = useChatStreamStore(s => s.setChatMode)
-  const setSelectedBotId = useChatStreamStore(s => s.setSelectedBotId)
+  const chatMode = useChatStreamStore(s => s.chatMode)
+  const openGroupDemo = useChatStreamStore(s => s.openGroupDemo)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const setActiveView = useStore(s => s.setActiveView)
 
   function openGroupChat(id: string) {
     setActiveId(id)
-    setChatMode('group')
+    openGroupDemo()
     setActiveView('chat')
   }
 
-  function openSingleChat(id: string) {
+  function openProjectChat(id: string) {
     setActiveId(id)
-    setSelectedBotId('bailong')
-    setChatMode('single')
+    openSingleChat()
     setActiveView('chat')
   }
 
@@ -265,10 +263,10 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
               onClick={() => openGroupChat(project.pinnedChat!.id)}
               className={[
                 'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                activeId === project.pinnedChat.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+                chatMode === 'group' && activeId === project.pinnedChat.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
               ].join(' ')}
             >
-              <Hash size={13} className={activeId === project.pinnedChat.id ? 'text-[#10B981] shrink-0' : 'text-zinc-600 shrink-0'} />
+              <Hash size={13} className={chatMode === 'group' && activeId === project.pinnedChat.id ? 'text-[#10B981] shrink-0' : 'text-zinc-600 shrink-0'} />
               <span className="text-[13px] flex-1 truncate">{project.pinnedChat.label}</span>
               {project.pinnedChat.hasActivity && <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />}
             </div>
@@ -276,7 +274,7 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
 
           {subChats.map(sc => (
             <div key={sc.id}
-              onClick={() => openSingleChat(sc.id)}
+              onClick={() => openProjectChat(sc.id)}
               className={[
                 'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
                 activeId === sc.id ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
@@ -293,7 +291,7 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
           ))}
 
           <div
-            onClick={() => openSingleChat('new-tmp-' + Date.now())}
+            onClick={() => openProjectChat('new-tmp-' + Date.now())}
             className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-500 hover:text-zinc-300 hover:bg-[#161616] cursor-pointer transition-colors">
             <Plus size={12} className="shrink-0" />
             <span className="text-[12px]">新建临时单聊</span>
@@ -305,7 +303,15 @@ function ProjectAccordion({ project, activeId, setActiveId }: {
 }
 
 export function SecondarySidebar() {
-  const [activeId, setActiveId] = useState('pc1')
+  const [activeId, setActiveId] = useState('')
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
+  const setActiveView = useStore(s => s.setActiveView)
+
+  function openNewChat() {
+    setActiveId('')
+    openSingleChat()
+    setActiveView('chat')
+  }
 
   return (
     <aside
@@ -316,7 +322,7 @@ export function SecondarySidebar() {
       <div className="h-12 px-3.5 border-b border-[#262626] flex items-center justify-between shrink-0">
         <span className="text-[14px] font-medium text-zinc-100">Skybot 工作站</span>
         <div className="flex items-center gap-0.5">
-          <button type="button" title="新建对话"
+          <button type="button" title="新建对话" onClick={openNewChat}
             className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-[#161616] transition-colors">
             <SquarePen size={15} />
           </button>
@@ -343,7 +349,7 @@ export function SecondarySidebar() {
       </div>
 
       {/* 3. 团队成员折叠区 */}
-      <TeamSection />
+      <TeamSection onSelect={() => setActiveId('')} />
 
       {/* 4. 可滚动正文 */}
       <div className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden px-2 py-2.5 flex flex-col gap-4">

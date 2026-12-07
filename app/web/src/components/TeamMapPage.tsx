@@ -30,7 +30,6 @@ export function TeamMapPage() {
                     </div>
                     <div className="text-[11px] text-[#5a5a70] truncate">{bot.sign}</div>
                   </div>
-                  <span className="text-[10px] px-1.5 py-px rounded-full bg-[#3a4e7a] text-[#7c9ef8] flex-shrink-0">{bot.model}</span>
                 </div>
               )
             })}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { type ActiveView, useStore } from './store'
+import { useStore } from './store'
+import { useChatStreamStore } from './stores/chatStreamStore'
 import { PlacesRail } from './components/NavRail'
 import { SecondarySidebar } from './components/SecondarySidebar'
 import { ChatWorkspace } from './components/chat/ChatWorkspace'
@@ -11,7 +12,7 @@ import { SkillsPage } from './components/SkillsPage'
 import { AutomationsPage } from './components/AutomationsPage'
 import { InboxPage } from './components/InboxPage'
 import { CommandPalette } from './components/CommandPalette'
-import { RightDrawer, type RightDrawerProps } from './components/RightDrawer'
+import { RightDrawer } from './components/RightDrawer'
 
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 420
@@ -30,6 +31,10 @@ function loadDrawerWidth(): number {
 
 export function App() {
   const activeView = useStore(s => s.activeView)
+  const setActiveView = useStore(s => s.setActiveView)
+  const selectedBotId = useChatStreamStore(s => s.selectedBotId)
+  const chatMode = useChatStreamStore(s => s.chatMode)
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
 
   // ── SecondarySidebar 可拖拽调宽 ──────────────────────────────────────
   const [sidebarW, setSidebarW] = useState(() => {
@@ -64,8 +69,7 @@ export function App() {
   // ── RightDrawer 状态 ──────────────────────────────────────────────────
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerTab, setDrawerTab] = useState<'home' | 'connectors' | 'files'>('home')
-  const [activeBotId, setActiveBotId] = useState('juzhi')
-  const [chatMode, setChatMode] = useState<'single' | 'group'>('single')
+  const [drawerBotId, setDrawerBotId] = useState<string>()
   const [drawerWidth, setDrawerWidth] = useState(loadDrawerWidth)
   const [drawerResizing, setDrawerResizing] = useState(false)
   const drawerWidthRef = useRef(drawerWidth)
@@ -90,23 +94,22 @@ export function App() {
     document.addEventListener('mouseup', onUp)
   }
 
-  function handleOpenRightDrawer(tab: 'bot' | 'files', botId?: string, mode?: 'single' | 'group') {
+  useEffect(() => { setDrawerBotId(undefined) }, [selectedBotId, chatMode])
+
+  function handleOpenRightDrawer(tab: 'bot' | 'files', botId?: string) {
     const targetTab = tab === 'bot' ? 'home' : 'files'
-    const targetBotId = botId ?? activeBotId
-    const targetMode = mode ?? 'single'
-    if (drawerOpen && drawerTab === targetTab && (!botId || activeBotId === targetBotId)) {
+    if (drawerOpen && drawerTab === targetTab && (!botId || (drawerBotId ?? selectedBotId) === botId)) {
       setDrawerOpen(false)
     } else {
       setDrawerOpen(true)
       setDrawerTab(targetTab)
-      setChatMode(targetMode)
-      if (botId) setActiveBotId(botId)
+      if (botId) setDrawerBotId(botId)
     }
   }
 
   function handleJumpToBotChat(botId: string) {
-    setActiveBotId(botId)
-    setChatMode('single')
+    openSingleChat(botId)
+    setActiveView('chat')
     setDrawerTab('home')
     setDrawerOpen(true)
   }
@@ -148,7 +151,7 @@ export function App() {
       <RightDrawer
         open={drawerOpen}
         initialTab={drawerTab}
-        initialBotId={activeBotId}
+        initialBotId={drawerBotId ?? selectedBotId}
         chatMode={chatMode}
         width={drawerWidth}
         onClose={() => setDrawerOpen(false)}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, FileCode, RefreshCw } from 'lucide-react'
-import { TEAM_BOTS, MOCK_STREAM, STATUS_COLOR, type StreamItem, type TraceBlock, type FileDiff } from './chatData'
+import { TEAM_BOTS, MOCK_STREAM, STATUS_COLOR, type StreamItem, type TraceBlock, type FileDiff, type TeamBot } from './chatData'
 import type { LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
 
@@ -78,12 +78,13 @@ function LiveTraceCard({ steps }: { steps: LiveTraceStep[] }) {
   const [open, setOpen] = useState(false)
   if (!steps.length) return null
   const totalMs = steps.reduce((s, t) => s + (t.durMs ?? 0), 0)
-  const totalStr = totalMs > 0 ? `${totalMs}ms` : '…'
+  const totalStr = steps.some(step => step.durMs !== null) ? `${totalMs}ms` : '…'
   return (
     <div className="mb-2">
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
         className="w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#161616]/70 hover:bg-[#161616] text-xs text-zinc-400 transition-colors"
       >
         <span className="flex-1">已执行 {steps.length} 步 · {totalStr}</span>
@@ -217,28 +218,28 @@ function BotMessage({ item, showTrace, onOpenBot, onOpenFiles }: {
 }
 
 // ── 消息流 ───────────────────────────────────────────────────────────────
-export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, liveMessages, chatMode, onRetry }: {
+export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, liveMessages, chatMode, bot, onRetry }: {
   showTrace: boolean
   showHandoff: boolean
   onOpenBot: (id: string) => void
   onOpenFiles: () => void
-  liveMessages?: LiveMessage[]
-  chatMode?: 'single' | 'group'
+  liveMessages: LiveMessage[]
+  chatMode: 'single' | 'group'
+  bot: TeamBot
   onRetry?: () => void
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
+  const isGroup = chatMode === 'group'
+  const lastMessage = liveMessages[liveMessages.length - 1]
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [liveMessages?.length, liveMessages?.[liveMessages.length - 1]?.text])
-
-  const hasLive = liveMessages && liveMessages.length > 0
-  const isGroup = chatMode === 'group'
+    if (!isGroup && lastMessage) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [isGroup, lastMessage])
 
   return (
     <div className="flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden">
       <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
-        {hasLive ? (
+        {!isGroup && liveMessages.length > 0 ? (
           liveMessages.map(msg => {
             if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
             return (
@@ -247,18 +248,12 @@ export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, 
                 msg={msg}
                 showTrace={showTrace}
                 onOpenBot={onOpenBot}
-                onRetry={onRetry}
+                onRetry={msg === lastMessage ? onRetry : undefined}
               />
             )
           })
         ) : isGroup ? (
           <>
-            {/* 群聊 P2 提示条 */}
-            <div className="flex items-center justify-center py-2">
-              <span className="text-[11px] text-zinc-600 bg-[#161616] border border-[#262626] rounded-full px-3 py-1">
-                群聊多 Agent 协作将在 P2 接入
-              </span>
-            </div>
             {MOCK_STREAM.map((item, i) => {
               if (item.kind === 'user') return <UserBubble key={i} item={item} />
               if (item.kind === 'handoff') {
@@ -279,12 +274,8 @@ export function MessageStream({ showTrace, showHandoff, onOpenBot, onOpenFiles, 
         ) : (
           /* 单聊空态 */
           <div className="flex flex-col items-center justify-center h-full pt-24 gap-3 select-none">
-            <div className="w-10 h-10 rounded-full bg-[#161616] border border-[#262626] flex items-center justify-center">
-              <div className="flex items-center gap-[4px]">
-                <div style={{ width: 4, height: 5, backgroundColor: '#52525B', borderRadius: 1 }} />
-                <div style={{ width: 4, height: 5, backgroundColor: '#52525B', borderRadius: 1 }} />
-              </div>
-            </div>
+            <DotAvatar color={bot.color} size={40} />
+            <span className="text-[14px] text-zinc-200">{bot.name} 1v1</span>
             <span className="text-[13px] text-zinc-500">发送消息开始对话</span>
           </div>
         )}

@@ -10,6 +10,7 @@ import {
 import { BotAvatar } from './drawer/BotAvatar'
 import { BotSettingsView, Toggle, type SettingsPage } from './drawer/BotSettingsView'
 import type { DrawerBot, ConnectorItem } from './drawer/types'
+import { useChatStreamStore } from '../stores/chatStreamStore'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -26,7 +27,7 @@ const PRESET_PALETTE = ['#F5E6C8','#FDBA74','#93C5FD','#FDA4AF','#C4B5FD','#34D3
 const DRAWER_BOTS: DrawerBot[] = [
   {
     id:'bailong', name:'白珑', role:'Leader', themeColor:'#F5E6C8', isLeader:true, status:'online',
-    model:'DeepSeek-R1', effort:'Med', scope:'全部可写', deliveries:26, enabled:true, permissionLevel:1,
+    model:'', effort:'Med', scope:'全部可写', deliveries:26, enabled:true, permissionLevel:1,
     tagline:'全局拆解与总控，专治需求模糊与多 Agent 扯皮。',
     tags:['任务拆解','架构调度','A2A 总控'], summary:'已派发右栏静态骨架任务 · 5m',
     connectors:[], soulContent:'# 白珑\n你是白珑，全局拆解与总控。',
@@ -34,7 +35,7 @@ const DRAWER_BOTS: DrawerBot[] = [
   },
   {
     id:'juzhi', name:'橘栀', role:'前端/实现', themeColor:'#FDBA74', isLeader:false, status:'running',
-    model:'Claude Sonnet', effort:'High', scope:'仅 app/web', deliveries:14, enabled:true, permissionLevel:2,
+    model:'', effort:'High', scope:'仅 app/web', deliveries:14, enabled:true, permissionLevel:2,
     tagline:'死磕像素与动效的傲娇前端，能用纯 CSS 绝不上 Canvas。',
     tags:['React 19','Tailwind 4','微交互'], summary:'正在实现 RightDrawer 精修 · 2m',
     connectors:[], soulContent:'# 橘栀\n你是橘栀，UI 设计师兼前端工程师。',
@@ -45,7 +46,7 @@ const DRAWER_BOTS: DrawerBot[] = [
   },
   {
     id:'lanxi', name:'蓝汐', role:'调研/检索', themeColor:'#93C5FD', isLeader:false, status:'online',
-    model:'DeepSeek-V3', effort:'Med', scope:'仅 app/core', deliveries:19, enabled:true, permissionLevel:1,
+    model:'', effort:'Med', scope:'仅 app/core', deliveries:19, enabled:true, permissionLevel:1,
     tagline:'冷静克制的源码与资料猎手，给结论前必先核对一手出处。',
     tags:['FastAPI','源码检索','API 联调'], summary:'Provider 双厂商接口待联调 · 18m',
     connectors:[], soulContent:'# 蓝汐\n你是蓝汐，调研与检索专家。',
@@ -53,7 +54,7 @@ const DRAWER_BOTS: DrawerBot[] = [
   },
   {
     id:'nuantao', name:'暖桃', role:'文档/策划', themeColor:'#FDA4AF', isLeader:false, status:'online',
-    model:'GPT-5', effort:'Med', scope:'仅 docs', deliveries:11, enabled:true, permissionLevel:1,
+    model:'', effort:'Med', scope:'仅 docs', deliveries:11, enabled:true, permissionLevel:1,
     tagline:'把复杂架构讲成顺耳人话，顺手把文档与汇报收拾利落。',
     tags:['技术文档','需求拆解','科普策划'], summary:'等待 SSE 架构笔记整理 · 1h',
     connectors:[], soulContent:'# 暖桃\n你是暖桃，文档与策划专家。',
@@ -61,15 +62,13 @@ const DRAWER_BOTS: DrawerBot[] = [
   },
   {
     id:'zili', name:'紫璃', role:'架构/评审', themeColor:'#C4B5FD', isLeader:false, status:'idle',
-    model:'Claude Opus', effort:'High', scope:'只读评审', deliveries:9, enabled:true, permissionLevel:0,
+    model:'', effort:'High', scope:'只读评审', deliveries:9, enabled:true, permissionLevel:0,
     tagline:'毒舌但靠谱的代码审阅官，专抓边界漏洞与过度设计。',
     tags:['Code Review','系统边界','性能压测'], summary:'已完成中栏 v2.2 视觉评审 · 3h',
     connectors:[], soulContent:'# 紫璃\n你是紫璃，架构与代码评审专家。',
     memories:[{ id:'m1', text:'负责 Code Review 与系统边界审查', date:'12月5日', source:'初始化' }],
   },
 ]
-
-const MODEL_OPTS = ['Claude Sonnet','Claude Opus','GPT-5','DeepSeek-V3','DeepSeek-R1']
 
 const PRESET_CONNECTORS = [
   { id:'fs',    name:'本地文件系统', icon: <Folder    size={16} strokeWidth={1.75}/> },
@@ -200,6 +199,7 @@ function HomeView({
   onJumpToBotChat: (id: string) => void
   onOpenSettings: () => void
 }) {
+  const modelLabel = useChatStreamStore(s => s.models.find(model => model.id === bot.model)?.label ?? 'Auto')
   const tasks: BotTask[] = chatMode === 'single' ? [
     { id:'t1', text:'右栏静态骨架实现', status:'running', source:'白珑派发' },
     { id:'t2', text:'中栏 v2.2 灵动岛精修', status:'done' },
@@ -238,7 +238,7 @@ function HomeView({
               </div>
               <div className="border-t border-[#262626] pt-2.5 mt-3 flex items-center justify-between text-[11px] font-mono text-zinc-400">
                 <button type="button" onClick={onOpenSettings}
-                  className="hover:text-zinc-200 transition-colors duration-150 focus:outline-none focus-visible:outline-none">{bot.model} · {bot.effort}</button>
+                  className="hover:text-zinc-200 transition-colors duration-150 focus:outline-none focus-visible:outline-none">{modelLabel} · {bot.effort}</button>
                 <span className="flex items-center gap-1">
                   <ShieldCheck size={12} strokeWidth={1.75} />
                   {bot.scope}

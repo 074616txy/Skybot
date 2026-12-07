@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import type { DrawerBot } from './types'
 import { BotAvatar } from './BotAvatar'
+import { useChatStreamStore } from '../../stores/chatStreamStore'
 
 // ── Shared primitives ─────────────────────────────────────────────────────
 
@@ -18,32 +19,7 @@ const PERMISSION_LEVELS = [
   { label:'完全访问',   desc:'编辑或运行命令前从不询问' },
 ]
 
-const MODEL_OPTIONS = [
-  { vendor:'Claude',   model:'Sonnet 4.5', value:'Claude · Sonnet 4.5', color:'#D97757' },
-  { vendor:'Claude',   model:'Opus 4',     value:'Claude · Opus 4',     color:'#D97757' },
-  { vendor:'DeepSeek', model:'R1',         value:'DeepSeek · R1',       color:'#38BDF8' },
-  { vendor:'DeepSeek', model:'V3',         value:'DeepSeek · V3',       color:'#38BDF8' },
-  { vendor:'OpenAI',   model:'GPT-5',      value:'OpenAI · GPT-5',      color:'#E4E4E7' },
-]
-
-function VendorIcon({ vendor, color }: { vendor: string; color: string }) {
-  if (vendor === 'Claude') return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="shrink-0">
-      <path d="M8 2L9.4 6H13.5L10.1 8.3L11.5 12.5L8 10.2L4.5 12.5L5.9 8.3L2.5 6H6.6L8 2Z" fill={color}/>
-    </svg>
-  )
-  if (vendor === 'DeepSeek') return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="shrink-0">
-      <circle cx="8" cy="8" r="5.5" stroke={color} strokeWidth="1.5"/>
-      <circle cx="8" cy="8" r="2" fill={color}/>
-    </svg>
-  )
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="shrink-0">
-      <path d="M8 2.5L13.2 5.5V10.5L8 13.5L2.8 10.5V5.5L8 2.5Z" stroke={color} strokeWidth="1.3"/>
-    </svg>
-  )
-}
+const AUTO_MODEL_LABEL = 'Auto（跟随 Bot 默认）'
 
 export function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -69,7 +45,12 @@ export type SettingsPage = 'main' | 'model' | 'permission' | 'soul' | 'memory' |
 
 function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial<DrawerBot>) => void }) {
   const [open, setOpen] = useState(false)
-  const currentOpt = MODEL_OPTIONS.find(o => o.value === bot.model) ?? MODEL_OPTIONS[0]
+  const models = useChatStreamStore(s => s.models)
+  const loading = useChatStreamStore(s => s.modelsLoading)
+  const error = useChatStreamStore(s => s.modelsError)
+  const loadModels = useChatStreamStore(s => s.loadModels)
+  const currentOpt = models.find(model => model.id === bot.model)
+  const options = loading || error ? [] : models
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden">
       <div className="bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-3 shrink-0">
@@ -78,13 +59,11 @@ function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial
           <div className="text-[12px] text-zinc-400 leading-relaxed">用于 bot 的对话和自动化。新模型适用于新对话；主聊天会保留当前使用的模型</div>
         </div>
         <div className="relative">
-          <button type="button" onClick={() => setOpen(o => !o)}
+          <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
             className="w-full bg-[#161618] hover:bg-[#1C1C20] border border-[#2A2A2E] rounded-xl px-3.5 py-2.5 flex items-center justify-between cursor-pointer transition-colors focus:outline-none">
             <div className="flex items-center gap-2 min-w-0">
-              <VendorIcon vendor={currentOpt.vendor} color={currentOpt.color} />
-              <span className="text-[13px] font-semibold text-zinc-100 shrink-0">{currentOpt.vendor}</span>
-              <span className="text-zinc-500 shrink-0 mx-0.5"> · </span>
-              <span className="text-[13px] text-zinc-400 truncate">{currentOpt.model}</span>
+              <Brain size={16} className="text-zinc-400 shrink-0 mr-2" />
+              <span className="text-[13px] text-zinc-100 truncate">{currentOpt?.label ?? AUTO_MODEL_LABEL}</span>
             </div>
             <ChevronDown size={15} className={`text-zinc-400 shrink-0 ml-2 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
           </button>
@@ -92,17 +71,19 @@ function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial
             <>
               <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
               <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#161618] border border-[#262626] rounded-xl shadow-2xl py-1 z-30">
-                {MODEL_OPTIONS.map(opt => (
-                  <button key={opt.value} type="button"
-                    onClick={() => { onUpdate({ model: opt.value }); setOpen(false) }}
+                {[{ id: '', label: AUTO_MODEL_LABEL }, ...options].map(opt => (
+                  <button key={opt.id} type="button"
+                    onClick={() => { onUpdate({ model: opt.id }); setOpen(false) }}
                     className="w-full flex items-center gap-2 px-3.5 py-2 hover:bg-white/[0.04] transition-colors duration-150 focus:outline-none">
-                    <VendorIcon vendor={opt.vendor} color={opt.color} />
-                    <span className="text-[13px] font-semibold text-zinc-100 shrink-0">{opt.vendor}</span>
-                    <span className="text-zinc-500 shrink-0 mx-0.5"> · </span>
-                    <span className="text-[13px] text-zinc-400">{opt.model}</span>
-                    {opt.value === bot.model && <Check size={13} strokeWidth={2} className="text-[#10B981] ml-auto" />}
+                    <span className="text-[13px] text-zinc-100">{opt.label}</span>
+                    {opt.id === (currentOpt?.id ?? '') && <Check size={13} strokeWidth={2} className="text-[#10B981] ml-auto" />}
                   </button>
                 ))}
+                {loading && <span className="block px-3.5 py-2 text-[12px] text-zinc-500">加载模型中…</span>}
+                {error && <button type="button" onClick={() => { void loadModels() }}
+                  className="w-full px-3.5 py-2 text-left text-[12px] text-[#F59E0B] hover:bg-white/[0.04]">
+                  模型加载失败（点击重试）
+                </button>}
               </div>
             </>
           )}
@@ -340,7 +321,7 @@ export function BotSettingsView({
   const connectedCount = bot.connectors.filter(c => c.connected).length
   const enabledToolsCount = 2
   const enabledSkillsCount = (SKILLS_BY_BOT[bot.id] ?? SKILLS_BY_BOT.default).length
-  const modelOpt = MODEL_OPTIONS.find(o => o.value === bot.model) ?? MODEL_OPTIONS[0]
+  const modelLabel = useChatStreamStore(s => s.models.find(model => model.id === bot.model)?.label ?? 'Auto')
 
   if (subpage === 'model')      return <SubpageModel bot={bot} onUpdate={update} />
   if (subpage === 'permission') return <SubpagePermission bot={bot} onUpdate={update} />
@@ -398,7 +379,7 @@ export function BotSettingsView({
       <GroupLabel>智能体</GroupLabel>
       <div className="bg-[#111113] border border-[#262626] rounded-xl divide-y divide-[#262626] shrink-0">
         <SettingsRow label="智能体和模型" onClick={() => onNavigate('model')}
-          right={<><span>{modelOpt.vendor} · {modelOpt.model}</span><ChevronRight size={12} strokeWidth={1.75} /></>} />
+          right={<><span>{modelLabel}</span><ChevronRight size={12} strokeWidth={1.75} /></>} />
         <SettingsRow label="权限" onClick={() => onNavigate('permission')}
           right={<><span>{PERMISSION_LEVELS[bot.permissionLevel]?.label ?? '请求批准'}</span><ChevronRight size={12} strokeWidth={1.75} /></>} />
         <SettingsRow label="设为 Leader"

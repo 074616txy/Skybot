@@ -547,10 +547,6 @@
     }
   }
 
-  .mx-0\.5 {
-    margin-inline: calc(var(--spacing) * .5);
-  }
-
   .mx-1\.5 {
     margin-inline: calc(var(--spacing) * 1.5);
   }
@@ -1233,10 +1229,6 @@
 
   .gap-\[3px\] {
     gap: 3px;
-  }
-
-  .gap-\[4px\] {
-    gap: 4px;
   }
 
   :where(.-space-x-1\.5 > :not(:last-child)) {

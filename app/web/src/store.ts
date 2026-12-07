@@ -66,6 +66,14 @@ function loadBool(key: string, def: boolean): boolean {
 
 let tabCnt = 3
 
+export function migrateLegacyChatRoute() {
+  try {
+    for (const key of ['skybot.activeView', 'skybot.chatMode', 'skybot.selectedBotId', 'skybot.activeChatId']) {
+      localStorage.removeItem(key)
+    }
+  } catch {}
+}
+
 export const useStore = create<AppState>((set, get) => ({
   activeView: 'chat',
   setActiveView: (v) => set({ activeView: v }),

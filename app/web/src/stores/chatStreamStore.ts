@@ -1,9 +1,10 @@
 import { create } from 'zustand'
-import type { ModelItem, LiveMessage, LiveTraceStep } from '../types/api'
+import type { ModelItem, LiveMessage, LiveTraceStep, TraceItem } from '../types/api'
 import { fetchModels, streamChat } from '../api/skybotApi'
 
-export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding'
+export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'error'
 export type ChatMode = 'single' | 'group'
+export const DEFAULT_BOT_ID = 'bailong'
 
 const BOT_PERSONAS: Record<string, string> = {
   bailong: '你是白珑，团队调度指挥 Bot。负责拆解任务、分配工作、汇总进展，风格简洁有力。',
@@ -22,25 +23,27 @@ function nowTime(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-function findLastIdx<T>(arr: T[], pred: (x: T) => boolean): number {
-  for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i])) return i
-  return -1
+function toTraceStep(item: TraceItem): LiveTraceStep {
+  const args = item.type === 'tool_call' ? JSON.stringify(item.args ?? {})
+    : item.type === 'tool_result' ? item.content ?? ''
+    : item.message ?? ''
+  return { tool: item.name, args: args.slice(0, 60), durMs: item.duration_ms ?? null }
 }
 
 interface ChatStreamState {
   models: ModelItem[]
   defaultModel: string
-  selectedModel: string
+  selectedModel: string | null
   modelsLoading: boolean
   modelsError: boolean
-  setSelectedModel: (id: string) => void
+  setSelectedModel: (id: string | null) => void
   loadModels: () => Promise<void>
 
   selectedBotId: string
-  setSelectedBotId: (id: string) => void
+  openSingleChat: (id?: string) => void
 
   chatMode: ChatMode
-  setChatMode: (mode: ChatMode) => void
+  openGroupDemo: () => void
 
   messages: Record<string, LiveMessage[]>
   phase: Record<string, StreamPhase>
@@ -49,32 +52,38 @@ interface ChatStreamState {
 
   sendMessage: (question: string) => Promise<void>
   stopStream: (botId?: string) => void
-  retryLastError: () => Promise<void>
+  retryLastError: (messageId: string) => Promise<void>
 }
 
 export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   models: [],
   defaultModel: 'default',
-  selectedModel: 'auto',
+  selectedModel: null,
   modelsLoading: false,
   modelsError: false,
   setSelectedModel: (id) => set({ selectedModel: id }),
 
   loadModels: async () => {
+    if (get().modelsLoading) return
     set({ modelsLoading: true, modelsError: false })
     try {
       const data = await fetchModels()
-      set({ models: data.models, defaultModel: data.default, modelsLoading: false })
+      set(s => ({
+        models: data.models,
+        defaultModel: data.default,
+        selectedModel: data.models.some(model => model.id === s.selectedModel) ? s.selectedModel : null,
+        modelsLoading: false,
+      }))
     } catch {
       set({ modelsLoading: false, modelsError: true })
     }
   },
 
-  selectedBotId: 'bailong',
-  setSelectedBotId: (id) => set({ selectedBotId: id }),
+  selectedBotId: DEFAULT_BOT_ID,
+  openSingleChat: (id = DEFAULT_BOT_ID) => set({ selectedBotId: id, chatMode: 'single' }),
 
   chatMode: 'single',
-  setChatMode: (mode) => set({ chatMode: mode }),
+  openGroupDemo: () => set({ chatMode: 'group' }),
 
   messages: {},
   phase: {},
@@ -82,44 +91,35 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   controllers: {},
 
   sendMessage: async (question) => {
-    const botId = get().selectedBotId
+    const { selectedBotId: botId, selectedModel, chatMode, controllers } = get()
+    if (!question.trim() || chatMode !== 'single' || controllers[botId]) return
+
     const userMsg: LiveMessage = { id: makeId(), kind: 'user', text: question, time: nowTime() }
     const botMsg: LiveMessage  = { id: makeId(), kind: 'bot', botId, text: '', isStreaming: true, time: nowTime() }
     const ctrl = new AbortController()
     set(s => ({
       messages: { ...s.messages, [botId]: [...(s.messages[botId] ?? []), userMsg, botMsg] },
       phase: { ...s.phase, [botId]: 'thinking' },
+      toolDetail: { ...s.toolDetail, [botId]: '' },
       controllers: { ...s.controllers, [botId]: ctrl },
     }))
 
-    const appendDelta = (text: string) => set(s => {
-      const list = s.messages[botId] ?? []
-      const idx  = findLastIdx(list, m => m.kind === 'bot' && !!m.isStreaming)
-      if (idx < 0) return {}
-      const updated = list.map((m, i) => i === idx ? { ...m, text: m.text + text } : m)
-      return { messages: { ...s.messages, [botId]: updated } }
-    })
+    function updateRun(update: (s: ChatStreamState) => Partial<ChatStreamState>) {
+      set(s => s.controllers[botId] === ctrl && !ctrl.signal.aborted ? update(s) : s)
+    }
 
-    const pushTrace = (step: LiveTraceStep) => set(s => {
-      const list = s.messages[botId] ?? []
-      const idx  = findLastIdx(list, m => m.kind === 'bot' && !!m.isStreaming)
-      if (idx < 0) return {}
-      const updated = list.map((m, i) => i === idx ? { ...m, traceSteps: [...(m.traceSteps ?? []), step] } : m)
-      return { messages: { ...s.messages, [botId]: updated } }
-    })
+    function updateMessage(s: ChatStreamState, update: (m: LiveMessage) => LiveMessage) {
+      return { ...s.messages, [botId]: s.messages[botId].map(m => m.id === botMsg.id ? update(m) : m) }
+    }
 
-    const finish = (patch: Partial<LiveMessage>) => set(s => {
-      const list = s.messages[botId] ?? []
-      const idx  = findLastIdx(list, m => m.kind === 'bot' && !!m.isStreaming)
-      const updated = idx >= 0
-        ? list.map((m, i) => i === idx ? { ...m, ...patch, isStreaming: false } : m)
-        : list
-      return {
-        messages: { ...s.messages, [botId]: updated },
-        phase: { ...s.phase, [botId]: 'idle' as StreamPhase },
+    function finish(patch: Partial<LiveMessage>) {
+      updateRun(s => ({
+        messages: updateMessage(s, m => ({ ...m, ...patch, isStreaming: false })),
+        phase: { ...s.phase, [botId]: patch.error ? 'error' : 'idle' },
+        toolDetail: { ...s.toolDetail, [botId]: '' },
         controllers: { ...s.controllers, [botId]: null },
-      }
-    })
+      }))
+    }
 
     await streamChat(
       {
@@ -127,48 +127,39 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         session_id: `skybot-${botId}`,
         bot_id: botId,
         mode: 'single',
-        model_id: get().selectedModel === 'auto' ? undefined : get().selectedModel,
+        model_id: selectedModel,
         system_prompt: BOT_PERSONAS[botId] ?? null,
       },
       {
-        onStatus: e => {
-          if (e.phase === 'thinking')
-            set(s => ({ phase: { ...s.phase, [botId]: 'thinking' } }))
-          else if (e.phase === 'tool_running')
-            set(s => ({ phase: { ...s.phase, [botId]: 'tool_running' }, toolDetail: { ...s.toolDetail, [botId]: e.detail ?? '' } }))
-          else if (e.phase === 'responding')
-            set(s => ({ phase: { ...s.phase, [botId]: 'responding' } }))
-        },
-        onDelta: e => {
-          if (get().phase[botId] !== 'responding')
-            set(s => ({ phase: { ...s.phase, [botId]: 'responding' } }))
-          appendDelta(e.text)
-        },
-        onTrace: e => {
-          const it = e.item
-          const argStr =
-            it.type === 'tool_call'   && it.args    ? JSON.stringify(it.args).slice(0, 60)
-            : it.type === 'tool_result' && it.content ? String(it.content).slice(0, 60)
-            : it.type === 'error'      && it.message  ? String(it.message).slice(0, 60)
-            : ''
-          pushTrace({ tool: it.name, args: argStr, durMs: it.duration_ms ?? null })
-        },
-        onDone:  e => finish({ text: e.answer }),
+        onStatus: e => updateRun(s => ({
+          phase: { ...s.phase, [botId]: e.phase },
+          toolDetail: { ...s.toolDetail, [botId]: e.phase === 'tool_running' ? e.detail ?? '' : '' },
+        })),
+        onDelta: e => updateRun(s => ({
+          phase: { ...s.phase, [botId]: 'responding' },
+          messages: updateMessage(s, m => ({ ...m, text: m.text + e.text })),
+        })),
+        onTrace: e => updateRun(s => ({
+          messages: updateMessage(s, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] })),
+        })),
+        onDone: e => finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) }),
         onError: e => finish({ error: { message: e.message, retryable: !!e.retryable } }),
       },
       ctrl.signal,
     )
 
-    // guard: if aborted before done/error was received, finalize silently
-    if ((get().messages[botId] ?? []).some(m => m.isStreaming)) finish({})
+    finish({})
   },
 
   stopStream: (botId) => {
     const id = botId ?? get().selectedBotId
-    get().controllers[id]?.abort()
+    const controller = get().controllers[id]
+    if (!controller) return
+    controller.abort()
     set(s => ({
       controllers: { ...s.controllers, [id]: null },
       phase: { ...s.phase, [id]: 'idle' },
+      toolDetail: { ...s.toolDetail, [id]: '' },
       messages: {
         ...s.messages,
         [id]: (s.messages[id] ?? []).map(m => m.isStreaming ? { ...m, isStreaming: false } : m),
@@ -176,16 +167,15 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     }))
   },
 
-  retryLastError: async () => {
-    const botId = get().selectedBotId
-    const list  = get().messages[botId] ?? []
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].kind === 'user') {
-        const q = list[i].text
-        set(s => ({ messages: { ...s.messages, [botId]: s.messages[botId].slice(0, i) } }))
-        await get().sendMessage(q)
-        return
-      }
-    }
+  retryLastError: async (messageId) => {
+    const { selectedBotId: botId, chatMode, controllers, messages, sendMessage } = get()
+    if (chatMode !== 'single' || controllers[botId]) return
+    const list = messages[botId] ?? []
+    const failed = list[list.length - 1]
+    const question = list[list.length - 2]
+    if (failed?.id !== messageId || !failed.error?.retryable || question?.kind !== 'user') return
+
+    set(s => ({ messages: { ...s.messages, [botId]: list.slice(0, -2) } }))
+    await sendMessage(question.text)
   },
 }))

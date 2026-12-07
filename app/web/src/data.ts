@@ -7,7 +7,6 @@ export interface Bot {
   sign: string
   status: BotStatus
   task: string
-  model: string
   dept: string
   role: string
 }
@@ -52,11 +51,11 @@ export const STATUS_META: Record<BotStatus, { text: string; color: string; cls: 
 }
 
 export const BOTS: Bot[] = [
-  { id: 'b1', name: 'Bot 甲', sign: '全栈助手 · 擅长调度',  status: 'online',  task: '正在分析代码结构…', model: 'Sonnet 5.5', dept: '协调', role: '协调中枢' },
-  { id: 'b2', name: 'Bot 乙', sign: '前端专家 · 界面优化',  status: 'coding',  task: '重构组件样式中',     model: 'Haiku 5.5',  dept: '前端', role: '前端工程师' },
-  { id: 'b3', name: 'Bot 丙', sign: '研究员 · 知识检索',    status: 'busy',    task: '搜索相关文献',       model: 'Opus 5.5',   dept: '研究', role: '研究员' },
-  { id: 'b4', name: 'Bot 丁', sign: '测试工程师',            status: 'standby', task: '等待任务分配',       model: 'Haiku 5.5',  dept: '测试', role: '测试工程师' },
-  { id: 'b5', name: 'Bot 戊', sign: '文档助手',              status: 'offline', task: '—',                 model: 'Sonnet 5.5', dept: '文档', role: '文档助手' },
+  { id: 'b1', name: 'Bot 甲', sign: '全栈助手 · 擅长调度',  status: 'online',  task: '正在分析代码结构…', dept: '协调', role: '协调中枢' },
+  { id: 'b2', name: 'Bot 乙', sign: '前端专家 · 界面优化',  status: 'coding',  task: '重构组件样式中',     dept: '前端', role: '前端工程师' },
+  { id: 'b3', name: 'Bot 丙', sign: '研究员 · 知识检索',    status: 'busy',    task: '搜索相关文献',       dept: '研究', role: '研究员' },
+  { id: 'b4', name: 'Bot 丁', sign: '测试工程师',            status: 'standby', task: '等待任务分配',       dept: '测试', role: '测试工程师' },
+  { id: 'b5', name: 'Bot 戊', sign: '文档助手',              status: 'offline', task: '—',                 dept: '文档', role: '文档助手' },
 ]
 
 export const CONVS: Conv[] = [

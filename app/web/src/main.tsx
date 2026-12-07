@@ -2,8 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { App } from './App'
+import { USE_MOCK } from './api/skybotApi'
+import { migrateLegacyChatRoute } from './store'
 
 try {
+  if (!USE_MOCK) migrateLegacyChatRoute()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

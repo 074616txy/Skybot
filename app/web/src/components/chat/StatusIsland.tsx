@@ -4,6 +4,7 @@ import {
   PanelRight, MoreHorizontal,
 } from 'lucide-react'
 import { TEAM_BOTS, type TeamBot } from './chatData'
+import type { StreamPhase } from '../../stores/chatStreamStore'
 
 export interface ChatWorkspaceCallbacks {
   onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
@@ -38,10 +39,25 @@ const ISLAND_STATES = [
   { id: 'handoff',   label: 'HANDOFF',   glow: '#FB7185', sub: '橘栀 → 紫璃' },
   { id: 'approve',   label: 'APPROVE',   glow: '#EF4444', sub: 'Awaiting your approval' },
 ] as const
-type StateId = typeof ISLAND_STATES[number]['id']
+type StateId = typeof ISLAND_STATES[number]['id'] | 'error'
+type IslandState = { id: StateId; label: string; glow: string; sub: string }
+
+const LIVE_STATES: Record<StreamPhase, IslandState> = {
+  idle:         { id: 'ready',    label: 'READY',        glow: '#10B981', sub: '等待消息' },
+  thinking:     { id: 'thinking', label: 'THINKING',     glow: '#A855F7', sub: '正在思考…' },
+  tool_running: { id: 'coding',   label: 'TOOL RUNNING', glow: '#F59E0B', sub: '正在调用工具' },
+  responding:   { id: 'chatting', label: 'RESPONDING',   glow: '#22D3EE', sub: '正在输出…' },
+  error:        { id: 'error',    label: 'ERROR',        glow: '#EF4444', sub: '生成失败' },
+}
 
 // ── 状态图标（纯内联 SVG）────────────────────────────────────────────────────
 function StateIcon({ id, glow }: { id: StateId; glow: string }) {
+  if (id === 'error') return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke={glow} strokeLinecap="round">
+      <circle cx="7" cy="7" r="5" />
+      <path d="M7 4.5v3m0 1.8v.2" />
+    </svg>
+  )
   if (id === 'ready') return (
     <svg width="14" height="14" viewBox="0 0 14 14">
       <circle cx="7" cy="7" r="4.5" fill={glow} opacity="0.9">
@@ -205,13 +221,14 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
-  stateIdx, subOverride, onCycleState, onOpenBot, onSetLeader, onAbort,
+  st, demo, bot, subOverride, onCycleState, onOpenBot, onAbort,
 }: {
-  stateIdx: number
+  st: IslandState
+  demo: boolean
+  bot: TeamBot
   subOverride?: string
   onCycleState: () => void
   onOpenBot: (id: string) => void
-  onSetLeader: (id: string) => void
   onAbort?: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -222,7 +239,6 @@ function IslandPill({
   const cardRef = useRef<HTMLDivElement>(null)
   const ctxRef  = useRef<HTMLDivElement>(null)
 
-  const st = ISLAND_STATES[stateIdx]
   const { glow } = st
 
   // 展开内容淡入：展开后 110ms 再显示
@@ -254,7 +270,7 @@ function IslandPill({
   ].join(', ')
 
   const isRunning = st.id === 'coding' || st.id === 'chatting' || st.id === 'thinking' || st.id === 'searching' || st.id === 'handoff'
-  const working = TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1]
+  const working = demo ? TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1] : bot
 
   // 小岛尺寸：clamp 用内联 style
   const pillW = 'clamp(188px, 18.5%, 244px)'
@@ -266,6 +282,8 @@ function IslandPill({
       {/* ── 收起态 3D 药丸 ── */}
       <button
         type="button"
+        title={subOverride ?? st.sub}
+        aria-expanded={open}
         onClick={() => { setPressing(false); setOpen(o => !o) }}
         onMouseDown={() => setPressing(true)}
         onMouseUp={() => setPressing(false)}
@@ -341,7 +359,7 @@ function IslandPill({
             </div>
 
             {/* Layer 2: A2A 接力链 + 进度条 */}
-            <div className="px-4 pb-3 flex flex-col gap-2">
+            {demo && <div className="px-4 pb-3 flex flex-col gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-mono">
                 <span className="text-[#F5E6C8]">白珑</span>
                 <span style={{ color: '#10B981' }}>✓</span>
@@ -363,10 +381,14 @@ function IslandPill({
                   }}
                 />
               </div>
-            </div>
+            </div>}
 
             {/* Layer 3: 操控键 */}
-            <div className="px-4 pb-3 flex items-center justify-center gap-2">
+            {onAbort ? (
+              <div className="px-4 pb-3 flex items-center justify-center">
+                <button type="button" onClick={() => { onAbort(); setOpen(false) }} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">✕ 终止</button>
+              </div>
+            ) : demo && <div className="px-4 pb-3 flex items-center justify-center gap-2">
               {st.id === 'approve' ? (
                 <>
                   <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">✓ 批准执行</button>
@@ -381,15 +403,15 @@ function IslandPill({
                 <>
                   <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⏸ 暂停</button>
                   <button type="button" className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">⇄ 换人</button>
-                  <button type="button" onClick={() => { onAbort?.(); setOpen(false) }} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">✕ 终止</button>
+                  <button type="button" onClick={() => setOpen(false)} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors">✕ 终止</button>
                 </>
               )}
-            </div>
+            </div>}
 
             {/* Layer 4: Dock 底栏 */}
             <div className="border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                {TEAM_BOTS.map((b, i) => (
+                {(demo ? TEAM_BOTS : [bot]).map(b => (
                   <button
                     key={b.id}
                     type="button"
@@ -398,7 +420,7 @@ function IslandPill({
                     title={b.name}
                   >
                     <DotAvatar color={b.color} size={16} />
-                    {b.status === 'running' && (
+                    {(demo ? b.status === 'running' : !!onAbort) && (
                       <span
                         className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]"
                         style={{ backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }}
@@ -407,7 +429,7 @@ function IslandPill({
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2">
+              {demo && <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono text-zinc-500">4.2s · 3 tools</span>
                 <button
                   type="button"
@@ -417,7 +439,7 @@ function IslandPill({
                 >
                   <StateIcon id={st.id} glow={glow} />
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         </div>
@@ -450,7 +472,7 @@ function IslandPill({
           </button>
           <div className="border-t border-[#262626] my-1 mx-1.5" />
           <button type="button"
-            onClick={() => { console.log('[placeholder] 紧急暂停'); setCtxOpen(false) }}
+            onClick={() => { onAbort?.(); setCtxOpen(false) }}
             className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${isRunning ? 'text-[#F59E0B] hover:bg-[#F59E0B]/10' : 'text-zinc-600 cursor-not-allowed'}`}>
             <Pause size={13} strokeWidth={1.75} />紧急暂停任务
           </button>
@@ -503,32 +525,22 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 }
 
 // ── TopBar ───────────────────────────────────────────────────────────────────
-export function TopBar({ running, phase, toolDetail, onAbort, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer, onSetLeader }: {
-  running: boolean
-  phase?: string
+export function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer }: {
+  demo: boolean
+  bot: TeamBot
+  phase: StreamPhase
   toolDetail?: string
+  errorDetail?: string
   onAbort?: () => void
   showTrace: boolean; showHandoff: boolean
   onToggleTrace: () => void; onToggleHandoff: () => void
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
-  onSetLeader: (botId: string) => void
 }) {
-  // Map real phase to island state index
-  const phaseToIdx: Record<string, number> = {
-    thinking:    3, // THINKING
-    tool_running: 1, // CODING
-    responding:  2, // CHATTING
-    idle:        0, // READY
-  }
-  const liveIdx = running && phase ? (phaseToIdx[phase] ?? 1) : 0
-  const [demoIdx, setDemoIdx] = useState<number | null>(null)
-  const stateIdx = demoIdx !== null ? demoIdx : liveIdx
-
-  // sub-label override for tool_running shows the tool name
-  const subOverride = phase === 'tool_running' && toolDetail ? `正在调用 ${toolDetail}` : undefined
-
-  // reset demo override when real state changes
-  useEffect(() => { setDemoIdx(null) }, [phase, running])
+  const [demoIdx, setDemoIdx] = useState(0)
+  const st = demo ? ISLAND_STATES[demoIdx] : LIVE_STATES[phase]
+  const subOverride = phase === 'tool_running' && toolDetail ? `正在调用 ${toolDetail}`
+    : phase === 'error' ? errorDetail : undefined
+  const cycleDemo = () => setDemoIdx(i => (i + 1) % ISLAND_STATES.length)
 
   return (
     <>
@@ -556,11 +568,13 @@ export function TopBar({ running, phase, toolDetail, onAbort, showTrace, showHan
         <TraceMenu showTrace={showTrace} showHandoff={showHandoff} onToggleTrace={onToggleTrace} onToggleHandoff={onToggleHandoff} />
 
         <IslandPill
-          stateIdx={stateIdx}
+          key={demo ? 'group' : bot.id}
+          st={st}
+          demo={demo}
+          bot={bot}
           subOverride={subOverride}
-          onCycleState={() => setDemoIdx(i => ((i ?? liveIdx) + 1) % ISLAND_STATES.length)}
+          onCycleState={cycleDemo}
           onOpenBot={id => onOpenRightDrawer('bot', id)}
-          onSetLeader={onSetLeader}
           onAbort={onAbort}
         />
 
@@ -570,11 +584,11 @@ export function TopBar({ running, phase, toolDetail, onAbort, showTrace, showHan
             className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
             <PanelRight size={16} strokeWidth={1.75} />
           </button>
-          <button type="button" title="更多"
-            onClick={() => setDemoIdx(i => ((i ?? liveIdx) + 1) % ISLAND_STATES.length)}
+          {demo && <button type="button" title="更多"
+            onClick={cycleDemo}
             className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
             <MoreHorizontal size={16} strokeWidth={1.75} />
-          </button>
+          </button>}
         </div>
       </div>
     </>

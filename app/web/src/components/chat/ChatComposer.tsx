@@ -12,16 +12,6 @@ const PERM_TIERS = [
   { id: 'auto',   Icon: Sailboat, color: 'text-[#F59E0B]',   label: '全权放行', desc: '自动执行' },
 ] as const
 
-// ── 模型选择器（顶置 Auto + 后端真实模型 + 思考强度纯英文）──────────────────
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
-
-// Mock 模式专用静态列表（仅 VITE_USE_MOCK=true 时渲染）
-const MOCK_MODEL_LIST = [
-  { id: 'gpt5',          label: 'GPT-5',        tag: '全能' },
-  { id: 'gpt5-mini',     label: 'GPT-5 mini',   tag: '极速' },
-  { id: 'claude-sonnet', label: 'Claude Sonnet', tag: '代码' },
-  { id: 'deepseek-v3',   label: 'DeepSeek-V3',  tag: '通用' },
-] as const
 const THINK_LEVELS = ['Off', 'Low', 'Med', 'High'] as const
 
 // ── 上下文电池（点击弹出锁定 + 常驻百分比）────────────────────────────────
@@ -128,8 +118,8 @@ function ContextBattery({ used, onCompress, onClear }: {
 // ── 模型选择器（顶置 Auto + 后端真实模型 + 思考强度纯英文）──────────────────
 function ModelSelector({ liveModels, selectedModel, onModelChange, loading, error, onRetry }: {
   liveModels: ModelItem[]
-  selectedModel: string
-  onModelChange: (id: string) => void
+  selectedModel: string | null
+  onModelChange: (id: string | null) => void
   loading?: boolean
   error?: boolean
   onRetry?: () => void
@@ -143,19 +133,12 @@ function ModelSelector({ liveModels, selectedModel, onModelChange, loading, erro
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
-  // Build display list: Auto always first, then backend list (or mock in VITE_USE_MOCK mode)
-  const backendModels: ModelItem[] = USE_MOCK
-    ? MOCK_MODEL_LIST.map(m => ({ id: m.id, label: m.label }))
-    : liveModels
-
-  const curLabel = selectedModel === 'auto'
-    ? 'Auto'
-    : (backendModels.find(m => m.id === selectedModel)?.label ?? selectedModel)
+  const curLabel = liveModels.find(m => m.id === selectedModel)?.label ?? 'Auto'
   const curThink = THINK_LEVELS[think]
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen(o => !o)}
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
         className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 transition-colors">
         <span>{curLabel} · {curThink}</span>
         <ChevronDown size={13} strokeWidth={1.75} className={`text-zinc-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
@@ -164,9 +147,9 @@ function ModelSelector({ liveModels, selectedModel, onModelChange, loading, erro
         <div className="absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50">
           <div className="p-2 flex flex-col gap-0.5">
             {/* Auto 顶置 */}
-            <button key="auto" type="button"
-              onClick={() => { onModelChange('auto'); setOpen(false) }}
-              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${selectedModel === 'auto' ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
+            <button type="button"
+              onClick={() => { onModelChange(null); setOpen(false) }}
+              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${selectedModel === null ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
               <span>Auto（跟随 Bot 默认）</span>
             </button>
 
@@ -174,16 +157,16 @@ function ModelSelector({ liveModels, selectedModel, onModelChange, loading, erro
             <div className="border-t border-[#262626] my-0.5" />
 
             {/* 加载/错误/真实列表 */}
-            {!USE_MOCK && loading && (
-              <div className="px-2.5 py-2 text-[12px] text-zinc-500">加载真实模型中…</div>
+            {loading && (
+              <div role="status" className="px-2.5 py-2 text-[12px] text-zinc-500">加载模型中…</div>
             )}
-            {!USE_MOCK && error && !loading && (
+            {error && !loading && (
               <button type="button" onClick={() => { onRetry?.() }}
                 className="px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-[#1f1f1f] rounded-lg transition-colors text-left">
-                后端未连接（点击重试）
+                模型加载失败（点击重试）
               </button>
             )}
-            {(USE_MOCK || (!loading && !error)) && backendModels.map(m => (
+            {!loading && !error && liveModels.map(m => (
               <button key={m.id} type="button"
                 onClick={() => { onModelChange(m.id); setOpen(false) }}
                 className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
@@ -302,8 +285,8 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
   const c = BREATH_COLORS[colorIdx]
   const active = hasInput
 
-  // 运行中空输入：琥珀脉冲 + 停止方块
-  if (running && !active) {
+  // 运行中保留停止键，即使用户已开始输入下一条消息。
+  if (running) {
     return (
       <button type="button" onClick={onStop} title="停止"
         className="w-9 h-9 rounded-[10px] bg-[#070709] p-[2px] border border-[#222226] shrink-0 active:translate-y-[1px] transition-transform duration-100">
@@ -373,17 +356,18 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 
 // ── 输入框主体 ───────────────────────────────────────────────────────────
 export function ChatComposer({
-  running, ctxUsed, onCompress, onClear,
+  running, disabled, ctxUsed, onCompress, onClear,
   liveModels, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
   onSend, onStop,
 }: {
   running: boolean
+  disabled: boolean
   ctxUsed: number
   onCompress: () => void
   onClear: () => void
   liveModels: ModelItem[]
-  selectedModel: string
-  onModelChange: (id: string) => void
+  selectedModel: string | null
+  onModelChange: (id: string | null) => void
   modelsLoading?: boolean
   modelsError?: boolean
   onRetryModels?: () => void
@@ -400,7 +384,7 @@ export function ChatComposer({
   }
 
   function send() {
-    if (!input.trim()) return
+    if (running || disabled || !input.trim()) return
     onSend(input.trim())
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = ''
@@ -419,7 +403,8 @@ export function ChatComposer({
             }
           }}
           rows={1}
-          placeholder="随心输入，@ 提及 Bot 或文件，/ 呼出指令"
+          disabled={disabled}
+          placeholder={disabled ? '团队主群聊演示' : '随心输入，@ 提及 Bot 或文件，/ 呼出指令'}
           aria-label="消息输入框"
           className="bg-transparent resize-none outline-none w-full min-h-[44px] max-h-[160px] text-[14px] text-zinc-100 placeholder:text-zinc-500 leading-relaxed"
         />

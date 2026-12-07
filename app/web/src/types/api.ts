@@ -14,7 +14,7 @@ export interface ChatStreamRequest {
   question: string
   session_id?: string
   user_context?: Record<string, unknown>
-  model_id?: string
+  model_id?: string | null
   bot_id?: string
   mode?: 'single' | 'group'
   permission_mode?: 'same_as_chat' | 'ask' | 'accept_edits' | 'auto_approve' | 'full_access' | null

@@ -1,6 +1,7 @@
 // Source: milind-soni/OpenMausBot src/components/settings/SettingsWindow.tsx (类比重做，双栏布局骨架)
 import { useState } from 'react'
 import { Search } from 'lucide-react'
+import { useChatStreamStore } from '../stores/chatStreamStore'
 
 // ── 设置页数据 ──────────────────────────────────────────────────────────────
 type PageId =
@@ -120,13 +121,22 @@ function AccountPage() {
 
 // AI 页
 function AiPage() {
+  const models = useChatStreamStore(s => s.models)
+  const defaultLabel = useChatStreamStore(s => s.models.find(m => m.id === s.defaultModel)?.label ?? 'Auto')
+  const loading = useChatStreamStore(s => s.modelsLoading)
+  const error = useChatStreamStore(s => s.modelsError)
+  const loadModels = useChatStreamStore(s => s.loadModels)
   return (
     <div>
       <SettingGroup label="默认模型">
-        <SettingRow label="对话模型" value="[REDACTED]">
+        <SettingRow label="对话模型" value={defaultLabel}>
           <span className="text-[12px] text-[#7c9ef8] bg-[#7c9ef8]/10 px-2 py-0.5 rounded-full">当前</span>
         </SettingRow>
-        <SettingRow label="可用模型" value="Sonnet 5.5 / Opus 5.5 / Haiku 5.5 / DeepSeek" />
+        <SettingRow label="可用模型" value={loading ? '加载模型中…' : error ? undefined : models.map(m => m.label).join(' / ')}>
+          {error && <button type="button" onClick={() => { void loadModels() }} className="text-[12px] text-[#F59E0B]">
+            模型加载失败（点击重试）
+          </button>}
+        </SettingRow>
       </SettingGroup>
       <SettingGroup label="功能开关">
         <SettingRow label="图像生成" value="暂未启用">
@@ -147,11 +157,11 @@ function AiPage() {
 // Bots 页
 function BotsPage() {
   const bots = [
-    { name: 'Bot 甲', role: '全线助手 · 擅长调度', model: 'Sonnet 5.5', status: '在线' },
-    { name: 'Bot 乙', role: '前端专家 · 界面优化', model: 'Haiku 5.5', status: '编码中' },
-    { name: 'Bot 丙', role: '研究员 · 知识检索', model: 'Opus 5.5', status: '忙碌' },
-    { name: 'Bot 丁', role: '测试工程师', model: 'Haiku 5.5', status: '待机' },
-    { name: 'Bot 戊', role: '文档助手', model: 'Sonnet 5.5', status: '离线' },
+    { name: 'Bot 甲', role: '全线助手 · 擅长调度' },
+    { name: 'Bot 乙', role: '前端专家 · 界面优化' },
+    { name: 'Bot 丙', role: '研究员 · 知识检索' },
+    { name: 'Bot 丁', role: '测试工程师' },
+    { name: 'Bot 戊', role: '文档助手' },
   ]
   return (
     <div>
@@ -164,7 +174,6 @@ function BotsPage() {
               <div className="text-[14px] text-[#c8c8d8] font-medium">{bot.name}</div>
               <div className="text-[12px] text-[#5a5a70]">{bot.role}</div>
             </div>
-            <span className="text-[11px] text-[#5a5a70] bg-[#22222c] px-1.5 py-0.5 rounded-full">{bot.model}</span>
           </div>
         ))}
       </SettingGroup>
