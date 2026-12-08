@@ -11,6 +11,7 @@ import type {
   ReasoningEffort,
   SessionChannelOverride,
 } from '../../types/api'
+import { postModelFeedback } from '../../api/skybotApi'
 import type { TeamBot } from './chatData'
 import { DotAvatar } from './StatusIsland'
 
@@ -257,6 +258,15 @@ function ModelSelector({
   }
 
   function pickModel(id: string | null) {
+    if (isSingleChat && id && id !== activeModelId) {
+      void postModelFeedback({
+        role: 'general',
+        shown_models: modelsPool.map(m => m.id),
+        selected_model: id,
+        selected_channel: effectiveChannel,
+        switched_from: activeModelId ?? 'auto',
+      }).catch(() => {})
+    }
     if (isSingleChat && sessionOverride?.channel && onSessionOverrideChange) {
       onSessionOverrideChange({ modelId: id })
     } else {

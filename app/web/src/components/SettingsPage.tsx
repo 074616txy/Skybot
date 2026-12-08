@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Search, RefreshCw, Terminal, ShieldAlert, ShieldCheck, KeyRound,
-  Plus, Trash2, Pencil, Check, ChevronRight, ArrowLeft, RotateCcw, Zap, Lock,
+  Plus, Trash2, Pencil, Check, ChevronRight, ArrowLeft, RotateCcw, Zap, Lock, Sparkles,
 } from 'lucide-react'
 import { useStore, type SettingsPageId } from '../store'
 import { useBotStore } from '../stores/botStore'
@@ -11,8 +11,10 @@ import {
   createVaultKey,
   deleteVaultKey,
   fetchLocalAgents,
+  fetchModelRecommendations,
   fetchQuotaSummary,
   fetchVaultKeys,
+  postModelFeedback,
   resetQuotaOverrides,
   testVaultKey,
   updateLocalAgentsApi,
@@ -22,10 +24,21 @@ import {
 import type {
   ChannelQuotaSummary,
   LocalAgentsResponse,
+  ModelRecommendationResponse,
+  RecommendedModelItem,
   VaultListResponse,
   VaultProvider,
   VaultSecretMeta,
 } from '../types/api'
+
+const RECOMMEND_ROLES: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'general', label: '综合' },
+  { id: 'orchestrator', label: '主脑派活' },
+  { id: 'coding', label: '写代码' },
+  { id: 'writing', label: '方案文档' },
+  { id: 'design', label: '做设计' },
+  { id: 'analysis', label: '分析数据' },
+]
 
 // ── 设置页数据 ──────────────────────────────────────────────────────────────
 type PageId = SettingsPageId
@@ -154,17 +167,34 @@ function AccountPage() {
   )
 }
 
-// 额度与通道总览页（P0-1 v1.1：双通道额度卡片 + 互不自动回落 + 单独覆盖回退 + 本机 CLI 明细）
+// 额度与通道总览页（P0-1 v1.1：双通道额度卡片 + 互不自动回落 + 单独覆盖回退 + P0-2 模型推荐引擎 + 本机 CLI 明细）
 function AiPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
   const models = useChatStreamStore(s => s.models)
   const loadModels = useChatStreamStore(s => s.loadModels)
+  const setSelectedModel = useChatStreamStore(s => s.setSelectedModel)
   const loadBots = useBotStore(s => s.loadBots)
   const [summary, setSummary] = useState<ChannelQuotaSummary | null>(null)
   const [localData, setLocalData] = useState<LocalAgentsResponse | null>(null)
+  const [recRole, setRecRole] = useState<string>('general')
+  const [recData, setRecData] = useState<ModelRecommendationResponse | null>(null)
+  const [recLoading, setRecLoading] = useState(false)
+  const [showExcluded, setShowExcluded] = useState(false)
   const [loading, setLoading] = useState(false)
   const [switchingChannel, setSwitchingChannel] = useState(false)
   const [resettingOverrides, setResettingOverrides] = useState(false)
   const [actionMsg, setActionMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  const refreshRecommendations = useCallback(async (role: string) => {
+    setRecLoading(true)
+    try {
+      const rec = await fetchModelRecommendations({ role, limit: 3 })
+      setRecData(rec)
+    } catch {
+      // 推荐面板降级，不影响额度设置页正常使用
+    } finally {
+      setRecLoading(false)
+    }
+  }, [])
 
   const refreshAll = useCallback(async () => {
     setLoading(true)
@@ -172,14 +202,46 @@ function AiPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
       const [sum, local] = await Promise.all([fetchQuotaSummary(), fetchLocalAgents()])
       setSummary(sum)
       setLocalData(local)
+      void refreshRecommendations(recRole)
     } catch (err) {
       setActionMsg({ type: 'err', text: (err as Error).message })
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [recRole, refreshRecommendations])
 
   useEffect(() => { void refreshAll() }, [refreshAll])
+
+  async function handleAdoptRecommended(item: RecommendedModelItem) {
+    setActionMsg(null)
+    try {
+      await postModelFeedback({
+        role: recRole,
+        shown_models: (recData?.recommended ?? []).map(r => r.model_id),
+        selected_model: item.model_id,
+        selected_channel: item.channel,
+        reason: item.reason,
+      })
+      if (item.channel === 'local_cli') {
+        const updated = await updateQuotaDefault({
+          default_channel: 'local_cli',
+          default_agent: item.agent_id,
+        })
+        setSummary(updated)
+      } else {
+        const updated = await updateQuotaDefault({ default_channel: 'api' })
+        setSummary(updated)
+        setSelectedModel(item.model_id)
+      }
+      void refreshRecommendations(recRole)
+      setActionMsg({
+        type: 'ok',
+        text: `已采用推荐：${item.display_name}（${item.channel === 'local_cli' ? '本机订阅' : 'API 按量'}），并记录选用反馈。`,
+      })
+    } catch (err) {
+      setActionMsg({ type: 'err', text: (err as Error).message })
+    }
+  }
 
   async function handleSwitchDefaultChannel(channel: 'local_cli' | 'api') {
     if (switchingChannel) return
@@ -484,6 +546,139 @@ function AiPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
           <span>所有助手当前均跟随全局默认通道（可在单个助手抽屉 › 智能体和模型 中单独覆盖）</span>
         </div>
       )}
+
+      {/* P0-2 三层模型推荐引擎卡片 */}
+      <div className="rounded-xl bg-[#161616] border border-[#262626] p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Sparkles size={14} className="text-[#10B981] shrink-0" />
+            <span className="text-[13.5px] font-semibold text-zinc-100">模型推荐引擎</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#0E1013] border border-[#262626] text-zinc-400">
+              零额外 token · 规则 + 账本健康度
+            </span>
+          </div>
+          <div className="flex items-center gap-1 flex-wrap">
+            {RECOMMEND_ROLES.map(r => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => {
+                  setRecRole(r.id)
+                  void refreshRecommendations(r.id)
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11.5px] transition-colors cursor-pointer ${
+                  recRole === r.id
+                    ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/40 font-medium'
+                    : 'bg-[#0E1013] text-zinc-400 border border-[#262626] hover:text-zinc-200'
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {recLoading && !recData && (
+          <div className="py-4 text-center text-[12px] text-zinc-500">正在分析双通道可用模型…</div>
+        )}
+
+        {recData && !recData.fallback_mode && recData.recommended.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {recData.recommended.map((item, idx) => (
+              <div
+                key={`${item.channel}-${item.agent_id}-${item.model_id}`}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#0E1013] border border-[#262626] hover:border-zinc-700 transition-colors"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#161616] border border-[#262626] text-zinc-300">
+                      Top {idx + 1} · {item.score}分
+                    </span>
+                    <span className="text-[13px] font-semibold text-zinc-100 truncate">{item.display_name}</span>
+                    <span className={`text-[10.5px] px-1.5 py-0.5 rounded border ${
+                      item.channel === 'local_cli'
+                        ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30'
+                        : 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/30'
+                    }`}>
+                      {item.channel === 'local_cli' ? `订阅 · ${item.agent_id}` : `API · ${item.provider}`}
+                    </span>
+                    {item.health_status === 'ok' && (
+                      <span className="text-[10.5px] text-[#10B981]">最近调用正常</span>
+                    )}
+                    {item.tag_stale && (
+                      <span className="text-[10.5px] text-[#F59E0B]">能力表待更新</span>
+                    )}
+                  </div>
+                  <div className="text-[12px] text-zinc-400 mt-1 truncate">
+                    {item.reason}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { void handleAdoptRecommended(item) }}
+                  className="px-3 py-1.5 rounded-lg bg-[#161616] border border-[#10B981]/40 text-[12px] font-medium text-[#10B981] hover:bg-[#10B981]/15 cursor-pointer shrink-0 transition-colors"
+                >
+                  采用
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {recData && recData.fallback_mode && (
+          <div className="rounded-xl bg-[#F59E0B]/8 border border-[#F59E0B]/30 p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <span className="text-[12px] text-[#F59E0B]">
+                {recData.guidance || '当前暂无满足条件的推荐模型，以下仅列出可用选项（不硬推）。'}
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('vault')}
+                className="inline-flex items-center gap-1 text-[11.5px] text-[#10B981] hover:underline cursor-pointer shrink-0"
+              >
+                <span>去保险库配置</span>
+                <ChevronRight size={12} />
+              </button>
+            </div>
+            {recData.available_only.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {recData.available_only.map(a => (
+                  <span
+                    key={`${a.channel}-${a.agent_id}-${a.model_id}`}
+                    className="px-2 py-1 rounded-lg bg-[#0E1013] border border-[#262626] text-[11.5px] text-zinc-300"
+                  >
+                    {a.display_name}（{a.channel === 'local_cli' ? '订阅' : 'API'}）
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {recData && recData.excluded.length > 0 && (
+          <div className="pt-1 border-t border-[#222222] text-[11.5px] text-zinc-500">
+            <button
+              type="button"
+              onClick={() => setShowExcluded(v => !v)}
+              className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            >
+              {showExcluded ? '收起已自动剔除通道' : `已自动剔除 ${recData.excluded.length} 项（未登录 / 调用异常 / 不符合硬约束）`}
+            </button>
+            {showExcluded && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {recData.excluded.map((ex, i) => (
+                  <span
+                    key={`${ex.channel}-${ex.model_id}-${i}`}
+                    className="px-2 py-0.5 rounded bg-[#0E1013] border border-[#262626] text-[11px] text-zinc-400"
+                  >
+                    {ex.display_name}：{ex.reason}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* 默认权限 + 已安装本机 CLI 明细开关（保留并统一视觉） */}
       <div>

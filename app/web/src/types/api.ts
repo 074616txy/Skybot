@@ -574,3 +574,67 @@ export interface SessionChannelOverride {
   modelId?: string | null
   reasoningEffort?: ReasoningEffort | null
 }
+
+// ── P0-2：三层模型推荐引擎与轻量反馈契约 ────────────────────────────────────
+
+export interface RecommendedModelItem {
+  model_id: string
+  display_name: string
+  channel: QuotaChannel
+  provider: string
+  agent_id: string
+  score: number
+  reason: string
+  matched_factors: string[]
+  health_status: 'ok' | 'unknown'
+  cost_tier: string
+  latency_tier: string
+  tag_source: string
+  tag_updated_at: string
+  tag_stale: boolean
+}
+
+export interface AvailableModelItem {
+  model_id: string
+  display_name: string
+  channel: QuotaChannel
+  provider: string
+  agent_id: string
+  health_status: string
+  note?: string | null
+}
+
+export interface ExcludedModelItem {
+  model_id: string
+  display_name: string
+  channel: QuotaChannel
+  agent_id: string
+  reason: string
+}
+
+export interface ModelRecommendationResponse {
+  role: string
+  default_channel: QuotaChannel
+  table_source: 'builtin' | 'override' | 'builtin_fallback'
+  fallback_mode: boolean
+  guidance?: string | null
+  recommended: RecommendedModelItem[]
+  available_only: AvailableModelItem[]
+  excluded: ExcludedModelItem[]
+}
+
+export interface ModelFeedbackPayload {
+  role?: string
+  bot_id?: string | null
+  shown_models?: string[]
+  selected_model?: string | null
+  selected_channel?: QuotaChannel | null
+  switched_from?: string | null
+  failed_model?: string | null
+  reason?: string | null
+}
+
+export interface ModelFeedbackResponse extends ModelFeedbackPayload {
+  feedback_id: string
+  timestamp: string
+}

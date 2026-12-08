@@ -31,6 +31,7 @@ from app.core import models
 from app.core.approvals import ApprovalDecision, approval_manager
 from app.core.llm import registry as llm_registry
 from app.core.llm.errors import LLMError
+from app.core.model_recommender import model_recommender
 from app.core.secrets_vault import (
     VaultBoundaryError,
     VaultKeyNotFoundError,
@@ -119,6 +120,11 @@ from app.schemas.quota import (
     VaultSecretMeta,
     VaultTestResponse,
     VaultUpdateRequest,
+)
+from app.schemas.recommender import (
+    ModelFeedbackRequest,
+    ModelFeedbackResponse,
+    ModelRecommendationResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -1571,6 +1577,56 @@ async def test_vault_key(key_id: str):
     """测试仓库外保险库指定密钥的连通性与额度状态，结果写回脱敏记录。"""
     try:
         return await run_in_threadpool(secrets_vault.test_key, key_id)
+    except Exception as e:
+        _handle_vault_error(e)
+
+
+# ---------- P0-2：三层模型推荐引擎与轻量反馈接口 ----------
+
+
+@app.get("/api/models/recommend", response_model=ModelRecommendationResponse)
+async def recommend_models(
+    role: str = "general",
+    bot_id: str | None = None,
+    channel: str = "all",
+    require_tools: bool = False,
+    require_code: bool = False,
+    min_context: int = 0,
+    limit: int = 3,
+):
+    """零额外 token、毫秒级输出带可解释理由的模型推荐（支持角色过滤与健康度剔除）。"""
+    clean_channel = channel if channel in ("all", "local_cli", "api") else "all"
+    return await run_in_threadpool(
+        lambda: model_recommender.recommend(
+            role=role,
+            bot_id=bot_id,
+            channel=clean_channel,  # type: ignore[arg-type]
+            require_tools=require_tools,
+            require_code=require_code,
+            min_context=max(0, min_context),
+            limit=limit,
+            local_agents_data=detect_local_agents(),
+            bot_store=bot_store,
+            vault=secrets_vault,
+            quota_settings=quota_settings,
+        )
+    )
+
+
+@app.post("/api/models/feedback", response_model=ModelFeedbackResponse, status_code=201)
+def record_model_feedback(request: ModelFeedbackRequest):
+    """记录用户的模型选用、手动切换或失败反馈到本地 JSONL。"""
+    try:
+        return model_recommender.record_feedback(
+            role=request.role,
+            bot_id=request.bot_id,
+            shown_models=request.shown_models,
+            selected_model=request.selected_model,
+            selected_channel=request.selected_channel,
+            switched_from=request.switched_from,
+            failed_model=request.failed_model,
+            reason=request.reason,
+        )
     except Exception as e:
         _handle_vault_error(e)
 

@@ -15,6 +15,9 @@ import type {
   InboxResolvePayload,
   InboxStatus,
   LocalAgentsResponse,
+  ModelFeedbackPayload,
+  ModelFeedbackResponse,
+  ModelRecommendationResponse,
   ModelsResponse,
   ProjectCreatePayload,
   ProjectRecord,
@@ -504,6 +507,39 @@ export async function deleteVaultKey(keyId: string): Promise<{ deleted: boolean;
 export async function testVaultKey(keyId: string): Promise<VaultTestResponse> {
   const res = await fetch(`/api/vault/keys/${encodeURIComponent(keyId)}/test`, { method: 'POST' })
   return parseJsonOrThrow<VaultTestResponse>(res)
+}
+
+// ── P0-2：三层模型推荐引擎与反馈 APIs ──────────────────────────────────────
+
+export async function fetchModelRecommendations(params?: {
+  role?: string
+  bot_id?: string
+  channel?: 'all' | 'local_cli' | 'api'
+  require_tools?: boolean
+  require_code?: boolean
+  min_context?: number
+  limit?: number
+}): Promise<ModelRecommendationResponse> {
+  const qs = new URLSearchParams()
+  if (params?.role) qs.set('role', params.role)
+  if (params?.bot_id) qs.set('bot_id', params.bot_id)
+  if (params?.channel) qs.set('channel', params.channel)
+  if (params?.require_tools) qs.set('require_tools', 'true')
+  if (params?.require_code) qs.set('require_code', 'true')
+  if (params?.min_context && params.min_context > 0) qs.set('min_context', String(params.min_context))
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const q = qs.toString()
+  const res = await fetch(q ? `/api/models/recommend?${q}` : '/api/models/recommend')
+  return parseJsonOrThrow<ModelRecommendationResponse>(res)
+}
+
+export async function postModelFeedback(payload: ModelFeedbackPayload): Promise<ModelFeedbackResponse> {
+  const res = await fetch('/api/models/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ModelFeedbackResponse>(res)
 }
 
 // ── 树苗阶段 #1：高危操作审批接口 ───────────────────────────────────────

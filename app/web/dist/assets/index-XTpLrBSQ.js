@@ -14865,6 +14865,27 @@ async function testVaultKey(keyId) {
   const res = await fetch(`/api/vault/keys/${encodeURIComponent(keyId)}/test`, { method: "POST" });
   return parseJsonOrThrow(res);
 }
+async function fetchModelRecommendations(params) {
+  const qs = new URLSearchParams();
+  if (params == null ? void 0 : params.role) qs.set("role", params.role);
+  if (params == null ? void 0 : params.bot_id) qs.set("bot_id", params.bot_id);
+  if (params == null ? void 0 : params.channel) qs.set("channel", params.channel);
+  if (params == null ? void 0 : params.require_tools) qs.set("require_tools", "true");
+  if (params == null ? void 0 : params.require_code) qs.set("require_code", "true");
+  if ((params == null ? void 0 : params.min_context) && params.min_context > 0) qs.set("min_context", String(params.min_context));
+  qs.set("limit", String(params.limit));
+  const q = qs.toString();
+  const res = await fetch(q ? `/api/models/recommend?${q}` : "/api/models/recommend");
+  return parseJsonOrThrow(res);
+}
+async function postModelFeedback(payload) {
+  const res = await fetch("/api/models/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
 async function resolveApprovalApi(approvalId, decision, reason = "") {
   const res = await fetch(`/approvals/${encodeURIComponent(approvalId)}`, {
     method: "POST",
@@ -20410,6 +20431,16 @@ function ModelSelector({
     }
   }
   function pickModel(id) {
+    if (isSingleChat && id && id !== activeModelId) {
+      void postModelFeedback({
+        role: "general",
+        shown_models: modelsPool.map((m) => m.id),
+        selected_model: id,
+        selected_channel: effectiveChannel,
+        switched_from: activeModelId ?? "auto"
+      }).catch(() => {
+      });
+    }
     if (isSingleChat && (sessionOverride == null ? void 0 : sessionOverride.channel) && onSessionOverrideChange) {
       onSessionOverrideChange({ modelId: id });
     } else {
@@ -21277,6 +21308,14 @@ function WipPage({ view }) {
     ] })
   ] });
 }
+const RECOMMEND_ROLES = [
+  { id: "general", label: "综合" },
+  { id: "orchestrator", label: "主脑派活" },
+  { id: "coding", label: "写代码" },
+  { id: "writing", label: "方案文档" },
+  { id: "design", label: "做设计" },
+  { id: "analysis", label: "分析数据" }
+];
 const NAV_GROUPS = [
   {
     title: "这个地点",
@@ -21379,28 +21418,74 @@ function AccountPage() {
 function AiPage({ onNavigate }) {
   const models = useChatStreamStore((s) => s.models);
   const loadModels = useChatStreamStore((s) => s.loadModels);
+  const setSelectedModel = useChatStreamStore((s) => s.setSelectedModel);
   const loadBots = useBotStore((s) => s.loadBots);
   const [summary, setSummary] = reactExports.useState(null);
   const [localData, setLocalData] = reactExports.useState(null);
+  const [recRole, setRecRole] = reactExports.useState("general");
+  const [recData, setRecData] = reactExports.useState(null);
+  const [recLoading, setRecLoading] = reactExports.useState(false);
+  const [showExcluded, setShowExcluded] = reactExports.useState(false);
   const [loading, setLoading] = reactExports.useState(false);
   const [switchingChannel, setSwitchingChannel] = reactExports.useState(false);
   const [resettingOverrides, setResettingOverrides] = reactExports.useState(false);
   const [actionMsg, setActionMsg] = reactExports.useState(null);
+  const refreshRecommendations = reactExports.useCallback(async (role) => {
+    setRecLoading(true);
+    try {
+      const rec = await fetchModelRecommendations({ role, limit: 3 });
+      setRecData(rec);
+    } catch {
+    } finally {
+      setRecLoading(false);
+    }
+  }, []);
   const refreshAll = reactExports.useCallback(async () => {
     setLoading(true);
     try {
       const [sum, local] = await Promise.all([fetchQuotaSummary(), fetchLocalAgents()]);
       setSummary(sum);
       setLocalData(local);
+      void refreshRecommendations(recRole);
     } catch (err) {
       setActionMsg({ type: "err", text: err.message });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [recRole, refreshRecommendations]);
   reactExports.useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
+  async function handleAdoptRecommended(item) {
+    setActionMsg(null);
+    try {
+      await postModelFeedback({
+        role: recRole,
+        shown_models: ((recData == null ? void 0 : recData.recommended) ?? []).map((r) => r.model_id),
+        selected_model: item.model_id,
+        selected_channel: item.channel,
+        reason: item.reason
+      });
+      if (item.channel === "local_cli") {
+        const updated = await updateQuotaDefault({
+          default_channel: "local_cli",
+          default_agent: item.agent_id
+        });
+        setSummary(updated);
+      } else {
+        const updated = await updateQuotaDefault({ default_channel: "api" });
+        setSummary(updated);
+        setSelectedModel(item.model_id);
+      }
+      void refreshRecommendations(recRole);
+      setActionMsg({
+        type: "ok",
+        text: `已采用推荐：${item.display_name}（${item.channel === "local_cli" ? "本机订阅" : "API 按量"}），并记录选用反馈。`
+      });
+    } catch (err) {
+      setActionMsg({ type: "err", text: err.message });
+    }
+  }
   async function handleSwitchDefaultChannel(channel) {
     if (switchingChannel) return;
     setSwitchingChannel(true);
@@ -21702,6 +21787,118 @@ function AiPage({ onNavigate }) {
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#161616] border border-[#262626] text-[12px] text-zinc-400", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "所有助手当前均跟随全局默认通道（可在单个助手抽屉 › 智能体和模型 中单独覆盖）" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#161616] border border-[#262626] p-4 flex flex-col gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 14, className: "text-[#10B981] shrink-0" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13.5px] font-semibold text-zinc-100", children: "模型推荐引擎" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] px-2 py-0.5 rounded-full bg-[#0E1013] border border-[#262626] text-zinc-400", children: "零额外 token · 规则 + 账本健康度" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1 flex-wrap", children: RECOMMEND_ROLES.map((r) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              setRecRole(r.id);
+              void refreshRecommendations(r.id);
+            },
+            className: `px-2.5 py-1 rounded-lg text-[11.5px] transition-colors cursor-pointer ${recRole === r.id ? "bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/40 font-medium" : "bg-[#0E1013] text-zinc-400 border border-[#262626] hover:text-zinc-200"}`,
+            children: r.label
+          },
+          r.id
+        )) })
+      ] }),
+      recLoading && !recData && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-4 text-center text-[12px] text-zinc-500", children: "正在分析双通道可用模型…" }),
+      recData && !recData.fallback_mode && recData.recommended.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-2", children: recData.recommended.map((item, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          className: "flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#0E1013] border border-[#262626] hover:border-zinc-700 transition-colors",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#161616] border border-[#262626] text-zinc-300", children: [
+                  "Top ",
+                  idx + 1,
+                  " · ",
+                  item.score,
+                  "分"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-semibold text-zinc-100 truncate", children: item.display_name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[10.5px] px-1.5 py-0.5 rounded border ${item.channel === "local_cli" ? "bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30" : "bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/30"}`, children: item.channel === "local_cli" ? `订阅 · ${item.agent_id}` : `API · ${item.provider}` }),
+                item.health_status === "ok" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-[#10B981]", children: "最近调用正常" }),
+                item.tag_stale && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-[#F59E0B]", children: "能力表待更新" })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-400 mt-1 truncate", children: item.reason })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  void handleAdoptRecommended(item);
+                },
+                className: "px-3 py-1.5 rounded-lg bg-[#161616] border border-[#10B981]/40 text-[12px] font-medium text-[#10B981] hover:bg-[#10B981]/15 cursor-pointer shrink-0 transition-colors",
+                children: "采用"
+              }
+            )
+          ]
+        },
+        `${item.channel}-${item.agent_id}-${item.model_id}`
+      )) }),
+      recData && recData.fallback_mode && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#F59E0B]/8 border border-[#F59E0B]/30 p-3 flex flex-col gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-3 flex-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-[#F59E0B]", children: recData.guidance || "当前暂无满足条件的推荐模型，以下仅列出可用选项（不硬推）。" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => onNavigate("vault"),
+              className: "inline-flex items-center gap-1 text-[11.5px] text-[#10B981] hover:underline cursor-pointer shrink-0",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "去保险库配置" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 12 })
+              ]
+            }
+          )
+        ] }),
+        recData.available_only.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-1.5", children: recData.available_only.map((a) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "span",
+          {
+            className: "px-2 py-1 rounded-lg bg-[#0E1013] border border-[#262626] text-[11.5px] text-zinc-300",
+            children: [
+              a.display_name,
+              "（",
+              a.channel === "local_cli" ? "订阅" : "API",
+              "）"
+            ]
+          },
+          `${a.channel}-${a.agent_id}-${a.model_id}`
+        )) })
+      ] }),
+      recData && recData.excluded.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "pt-1 border-t border-[#222222] text-[11.5px] text-zinc-500", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            onClick: () => setShowExcluded((v) => !v),
+            className: "text-zinc-400 hover:text-zinc-200 cursor-pointer",
+            children: showExcluded ? "收起已自动剔除通道" : `已自动剔除 ${recData.excluded.length} 项（未登录 / 调用异常 / 不符合硬约束）`
+          }
+        ),
+        showExcluded && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 flex flex-wrap gap-1.5", children: recData.excluded.map((ex, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "span",
+          {
+            className: "px-2 py-0.5 rounded bg-[#0E1013] border border-[#262626] text-[11px] text-zinc-400",
+            children: [
+              ex.display_name,
+              "：",
+              ex.reason
+            ]
+          },
+          `${ex.channel}-${ex.model_id}-${i}`
+        )) })
+      ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between mb-2 px-1", children: [
