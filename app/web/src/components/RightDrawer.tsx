@@ -6,11 +6,14 @@ import {
   RefreshCw, Moon, Clock, Trash2, Blocks,
   Folder, GitBranch, BookOpen, Terminal,
   Database, Globe, FileText, Plus, Zap, Filter,
+  RotateCcw, Archive,
 } from 'lucide-react'
 import { BotAvatar } from './drawer/BotAvatar'
 import { BotSettingsView, Toggle, type SettingsPage } from './drawer/BotSettingsView'
 import type { DrawerBot, ConnectorItem } from './drawer/types'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../stores/chatStreamStore'
+import { useInboxStore } from '../stores/inboxStore'
+import { useStore } from '../store'
 import { fetchProjectFiles, readProjectFileApi, type ProjectFileNode } from '../api/skybotApi'
 import {
   PERMISSION_ORDER,
@@ -23,10 +26,6 @@ import type { BotUpdatePayload } from '../types/api'
 // ── Types ──────────────────────────────────────────────────────────────────
 
 type DrawerTab = 'home' | 'connectors' | 'files'
-
-interface BotTask {
-  id: string; text: string; status: 'done' | 'running' | 'pending'; source?: string
-}
 
 // ── Mock data ──────────────────────────────────────────────────────────────
 
@@ -168,13 +167,38 @@ function HomeView({
   onOpenSettings: () => void
 }) {
   const modelLabel = useChatStreamStore(s => s.models.find(model => model.id === bot.model)?.label ?? 'Auto')
-  const tasks: BotTask[] = chatMode === 'single' ? [
-    { id:'t1', text:'右栏静态骨架实现', status:'running', source:'白珑派发' },
-    { id:'t2', text:'中栏 v2.2 灵动岛精修', status:'done' },
-    { id:'t3', text:'组件库动效统一', status:'pending', source:'白珑派发' },
-  ] : []
+  const openSingleChat = useChatStreamStore(s => s.openSingleChat)
+  const inboxItems = useInboxStore(s => s.items)
+  const updateStatus = useInboxStore(s => s.updateStatus)
+  const unarchiveItem = useInboxStore(s => s.unarchiveItem)
+  const openInboxItem = useStore(s => s.openInboxItem)
+  const setActiveView = useStore(s => s.setActiveView)
 
   const [closedExpanded, setClosedExpanded] = useState(false)
+
+  const scopedItems = chatMode === 'single'
+    ? inboxItems.filter(it => !it.bot_id || it.bot_id === bot.id)
+    : inboxItems
+
+  const activeItems = [...scopedItems]
+    .filter(it => it.status === 'needs_you' || it.status === 'in_progress' || it.status === 'unread')
+    .sort((a, b) => {
+      const rank = (s: string) => (s === 'needs_you' ? 0 : s === 'in_progress' ? 1 : 2)
+      const diff = rank(a.status) - rank(b.status)
+      if (diff !== 0) return diff
+      return (b.updated_at || '').localeCompare(a.updated_at || '')
+    })
+
+  const closedItems = scopedItems.filter(it => it.status === 'done' || it.status === 'archived')
+
+  function openItemTarget(it: typeof inboxItems[number]) {
+    if (it.session_id) {
+      openSingleChat(it.bot_id ?? bot.id, it.session_id, it.project_id ?? null)
+      setActiveView('chat')
+      return
+    }
+    openInboxItem(it.id)
+  }
 
   return (
     <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 flex flex-col gap-3 [&::-webkit-scrollbar]:hidden">
@@ -215,25 +239,112 @@ function HomeView({
             </div>
           </div>
 
-          {/* 当前事项 */}
-          <div>
+          {/* 助手事项（等你回答永远置顶，支持进入事项与归档/撤销） */}
+          <div data-drawer-assistant-tasks="true">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] text-zinc-500">当前事项</span>
-              <span className="text-[11px] text-zinc-600">{tasks.length}</span>
+              <span className="text-[11px] text-zinc-500">助手事项</span>
+              <span className="text-[11px] text-zinc-600">{activeItems.length}</span>
             </div>
-            <div className="flex flex-col gap-1">
-              {tasks.map(t => (
-                <div key={t.id} className="flex items-start gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.03] transition-colors duration-150">
-                  {t.status === 'done' && <Check size={13} strokeWidth={2} className="text-[#10B981] mt-0.5 flex-shrink-0" />}
-                  {t.status === 'running' && <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] mt-1.5 flex-shrink-0 animate-pulse" />}
-                  {t.status === 'pending' && <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 mt-1.5 flex-shrink-0" />}
-                  <div className="flex-1 min-w-0">
-                    <div className={`text-[12px] ${t.status === 'done' ? 'text-zinc-500' : 'text-zinc-200'} truncate`}>{t.text}</div>
-                    {t.source && <div className="text-[10px] text-zinc-600 mt-0.5">← {t.source} · {t.status === 'running' ? '进行中' : '待办'}</div>}
+            {activeItems.length === 0 ? (
+              <div className="text-[11.5px] text-zinc-600 px-2 py-1.5">暂无进行中事项</div>
+            ) : (
+              <div className="flex flex-col gap-1">
+                {activeItems.map(it => (
+                  <div
+                    key={it.id}
+                    className="group flex items-start gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.03] transition-colors duration-150"
+                  >
+                    {it.status === 'needs_you' ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] mt-1.5 flex-shrink-0 animate-pulse" />
+                    ) : it.status === 'in_progress' ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#A855F7] mt-1.5 flex-shrink-0 animate-pulse" />
+                    ) : it.failed ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444] mt-1.5 flex-shrink-0" />
+                    ) : (
+                      <Check size={13} strokeWidth={2} className="text-[#10B981] mt-0.5 flex-shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openItemTarget(it)}
+                      className="flex-1 min-w-0 text-left cursor-pointer"
+                    >
+                      <div className="text-[12px] text-zinc-200 truncate">{it.title}</div>
+                      <div className="text-[10.5px] text-zinc-500 flex items-center gap-1.5 mt-0.5">
+                        <span className={it.status === 'needs_you' ? 'text-[#F59E0B]' : undefined}>
+                          {it.status === 'needs_you'
+                            ? '等你回答'
+                            : it.status === 'in_progress'
+                              ? (it.task_phase_label || '正在做什么')
+                              : it.failed
+                                ? '没做完'
+                                : '已完成'}
+                        </span>
+                        {it.dispatched_by_bot_name && <span>← {it.dispatched_by_bot_name}</span>}
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openInboxItem(it.id)}
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-[#161616] border border-[#262626] text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                      >
+                        详情
+                      </button>
+                      <button
+                        type="button"
+                        title="归档"
+                        onClick={() => { void updateStatus(it.id, 'archived') }}
+                        className="p-0.5 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                      >
+                        <Archive size={11} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
+
+            {closedItems.length > 0 && (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => setClosedExpanded(e => !e)}
+                  className="flex items-center gap-1 text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors cursor-pointer"
+                >
+                  <ChevronDown
+                    size={11}
+                    strokeWidth={1.75}
+                    className={`transition-transform duration-200 ${closedExpanded ? '' : '-rotate-90'}`}
+                  />
+                  <span>已结束 / 已归档 {closedItems.length}</span>
+                </button>
+                {closedExpanded && (
+                  <div className="mt-1 flex flex-col gap-1">
+                    {closedItems.slice(0, 8).map(it => (
+                      <div key={it.id} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg hover:bg-white/[0.03]">
+                        <button
+                          type="button"
+                          onClick={() => openItemTarget(it)}
+                          className="text-[11.5px] text-zinc-500 hover:text-zinc-300 truncate flex-1 text-left cursor-pointer"
+                        >
+                          {it.title}
+                        </button>
+                        {it.status === 'archived' && (
+                          <button
+                            type="button"
+                            onClick={() => { void unarchiveItem(it.id) }}
+                            className="inline-flex items-center gap-0.5 text-[10.5px] text-[#10B981] hover:text-[#34D399] shrink-0 cursor-pointer"
+                          >
+                            <RotateCcw size={10} />
+                            <span>撤销</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <AutomationGroup />
@@ -242,34 +353,25 @@ function HomeView({
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[11px] text-zinc-500">群聊事项</span>
+            <span className="text-[11px] text-zinc-600">{activeItems.length}</span>
           </div>
-          {tasks.length === 0 ? (
-            <div className="flex flex-col gap-1.5">
-              <div className="text-[12px] text-zinc-600 py-1">暂无事项需要你</div>
-              <button type="button" onClick={() => setClosedExpanded(e => !e)}
-                className="flex items-center gap-1 text-[11px] text-zinc-600 hover:text-zinc-400 transition-colors duration-150 focus:outline-none focus-visible:outline-none">
-                <ChevronDown size={11} strokeWidth={1.75}
-                  className={`transition-transform duration-200 ${closedExpanded ? '' : '-rotate-90'}`} />
-                已关闭 3 &gt;
-              </button>
-              {closedExpanded && (
-                <div className="flex flex-col gap-1">
-                  {['中栏 v2.2 灵动岛精修','侧栏拖拽升级','团队地图重构'].map((t, i) => (
-                    <div key={i} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.03] transition-colors duration-150">
-                      <Check size={13} strokeWidth={2} className="text-zinc-600 flex-shrink-0" />
-                      <span className="text-[12px] text-zinc-600 truncate">{t}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+          {activeItems.length === 0 ? (
+            <div className="text-[12px] text-zinc-600 py-1">暂无进行中事项</div>
           ) : (
             <div className="flex flex-col gap-1">
-              {tasks.map(t => (
-                <div key={t.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.03] transition-colors duration-150">
-                  <Check size={13} strokeWidth={2} className="text-[#10B981] flex-shrink-0" />
-                  <span className="text-[12px] text-zinc-500 truncate">{t.text}</span>
-                </div>
+              {activeItems.map(it => (
+                <button
+                  key={it.id}
+                  type="button"
+                  onClick={() => openItemTarget(it)}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.03] transition-colors text-left cursor-pointer"
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${it.status === 'needs_you' ? 'bg-[#F59E0B]' : 'bg-[#10B981]'}`} />
+                  <span className="text-[12px] text-zinc-300 truncate flex-1">{it.title}</span>
+                  <span className="text-[10.5px] text-zinc-500 shrink-0">
+                    {it.status === 'needs_you' ? '等你回答' : '进行中'}
+                  </span>
+                </button>
               ))}
             </div>
           )}

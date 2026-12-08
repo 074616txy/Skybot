@@ -1,5 +1,8 @@
 import type {
   BotCreatePayload,
+  BotProposalPayload,
+  BotProposalResolveRequest,
+  BotProposalResolveResponse,
   BotRecord,
   BotTextFile,
   BotUpdatePayload,
@@ -25,6 +28,7 @@ import type {
   QuotaResetOverridesResponse,
   SSEApprovalRequiredEvent,
   SSEApprovalResolvedEvent,
+  SSEBotProposalEvent,
   SSEDoneEvent,
   SSEErrorEvent,
   SSEDeltaEvent,
@@ -36,6 +40,7 @@ import type {
   SSEHandoffEvent,
   SSEInboxCreatedEvent,
   SSEStatusEvent,
+  SSETaskDispatchedEvent,
   SSETraceEvent,
   SessionMessagesResponse,
   SessionSummary,
@@ -616,6 +621,64 @@ export async function deleteInboxItemApi(itemId: string): Promise<{ deleted: boo
   return parseJsonOrThrow<{ deleted: boolean; item_id: string }>(res)
 }
 
+export async function replyInboxItemApi(
+  itemId: string,
+  payload: { message: string; resume_bot?: boolean },
+): Promise<InboxItemRecord> {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}/reply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<InboxItemRecord>(res)
+}
+
+export async function unarchiveInboxItemApi(itemId: string): Promise<InboxItemRecord> {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}/unarchive`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow<InboxItemRecord>(res)
+}
+
+// ── P1-2：建助手提案卡与派活 APIs ─────────────────────────────────────────
+
+export async function fetchBotProposals(sessionId?: string): Promise<BotProposalPayload[]> {
+  const url = sessionId
+    ? `/api/bots/proposals?session_id=${encodeURIComponent(sessionId)}`
+    : '/api/bots/proposals'
+  const res = await fetch(url)
+  const data = await parseJsonOrThrow<{ proposals: BotProposalPayload[] }>(res)
+  return data.proposals ?? []
+}
+
+export async function resolveBotProposalApi(
+  proposalId: string,
+  payload: BotProposalResolveRequest,
+): Promise<BotProposalResolveResponse> {
+  const res = await fetch(`/api/bots/proposals/${encodeURIComponent(proposalId)}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<BotProposalResolveResponse>(res)
+}
+
+export async function dispatchTaskApi(payload: {
+  target_bot_id: string
+  title: string
+  task: string
+  project_id?: string | null
+  parent_session_id?: string | null
+  source_bot_id?: string | null
+}): Promise<{ item: InboxItemRecord; session_id: string; bot_id: string; bot_name: string }> {
+  const res = await fetch('/api/tasks/dispatch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<{ item: InboxItemRecord; session_id: string; bot_id: string; bot_name: string }>(res)
+}
+
 // ── SSE Streaming Chat ───────────────────────────────────────────────────
 
 export interface StreamHandlers {
@@ -625,6 +688,8 @@ export interface StreamHandlers {
   onApprovalRequired?: (e: SSEApprovalRequiredEvent) => void
   onApprovalResolved?: (e: SSEApprovalResolvedEvent) => void
   onInboxCreated?: (e: SSEInboxCreatedEvent) => void
+  onBotProposal?: (e: SSEBotProposalEvent) => void
+  onTaskDispatched?: (e: SSETaskDispatchedEvent) => void
   onDone:    (e: SSEDoneEvent)   => void
   onError:   (e: SSEErrorEvent)  => void
 }
@@ -714,6 +779,8 @@ export async function streamChat(
       else if (type === 'approval_required') handlers.onApprovalRequired?.(payload as unknown as SSEApprovalRequiredEvent)
       else if (type === 'approval_resolved') handlers.onApprovalResolved?.(payload as unknown as SSEApprovalResolvedEvent)
       else if (type === 'inbox_created') handlers.onInboxCreated?.(payload as unknown as SSEInboxCreatedEvent)
+      else if (type === 'bot_proposal') handlers.onBotProposal?.(payload as unknown as SSEBotProposalEvent)
+      else if (type === 'task_dispatched') handlers.onTaskDispatched?.(payload as unknown as SSETaskDispatchedEvent)
       else if (type === 'done' || type === 'error') {
         terminal = true
         if (type === 'done') handlers.onDone(payload as unknown as SSEDoneEvent)

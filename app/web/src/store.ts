@@ -15,6 +15,9 @@ interface AppState {
   settingsPage: SettingsPageId
   setSettingsPage: (p: SettingsPageId) => void
   openSettings: (p?: SettingsPageId) => void
+  focusedInboxItemId: string | null
+  setFocusedInboxItemId: (id: string | null) => void
+  openInboxItem: (id: string) => void
 
   // Tabs
   tabs: Tab[]
@@ -87,6 +90,9 @@ export const useStore = create<AppState>((set, get) => ({
   settingsPage: 'overview',
   setSettingsPage: (p) => set({ settingsPage: p }),
   openSettings: (p) => set(s => ({ activeView: 'setting', settingsPage: p ?? s.settingsPage })),
+  focusedInboxItemId: null,
+  setFocusedInboxItemId: (id) => set({ focusedInboxItemId: id }),
+  openInboxItem: (id) => set({ activeView: 'inbox', focusedInboxItemId: id }),
 
   tabs: [
     { id: 't1', convId: 'c1', label: 'Q4 研究' },

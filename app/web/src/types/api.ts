@@ -82,6 +82,10 @@ export interface SessionSummary {
   title: string
   message_count: number
   updated_at: string
+  session_kind?: 'chat' | 'task'
+  inbox_item_id?: string | null
+  parent_session_id?: string | null
+  archived?: boolean
 }
 
 export interface SessionMessageItem {
@@ -95,6 +99,10 @@ export interface SessionMessagesResponse {
   project_id?: string | null
   title: string
   updated_at: string | null
+  session_kind?: 'chat' | 'task'
+  inbox_item_id?: string | null
+  parent_session_id?: string | null
+  archived?: boolean
   messages: SessionMessageItem[]
 }
 
@@ -343,7 +351,7 @@ export interface LiveTraceStep {
 
 export interface LiveMessage {
   id: string
-  kind: 'user' | 'bot' | 'handoff' | 'approval'
+  kind: 'user' | 'bot' | 'handoff' | 'approval' | 'bot_proposal' | 'task_dispatch'
   botId?: string
   text: string
   traceSteps?: LiveTraceStep[]
@@ -361,11 +369,14 @@ export interface LiveMessage {
   approvalRisk?: 'read' | 'write' | 'exec'
   approvalSummary?: string
   approvalStatus?: 'pending' | 'approved' | 'rejected' | 'timeout'
+  // P1-2：建助手提案卡与派活结果条
+  proposal?: BotProposalPayload
+  dispatchedTask?: DispatchedTaskSummary
 }
 
 // ── 收件箱与灵动岛前哨联动契约 ──────────────────────────────────────────────
 
-export type InboxKind = 'approval' | 'action' | 'decision' | 'result' | 'mention' | 'error'
+export type InboxKind = 'approval' | 'action' | 'decision' | 'result' | 'mention' | 'error' | 'task'
 export type InboxStatus = 'needs_you' | 'in_progress' | 'unread' | 'done' | 'archived'
 export type InboxPriority = 'high' | 'normal' | 'low'
 
@@ -406,6 +417,13 @@ export interface InboxItemRecord {
   project_name?: string | null
   session_id?: string | null
   group_id?: string | null
+  parent_session_id?: string | null
+  dispatched_by_bot_id?: string | null
+  dispatched_by_bot_name?: string | null
+  proposal_id?: string | null
+  previous_status?: InboxStatus | null
+  task_phase_label?: string | null
+  failed?: boolean
   approval_id?: string | null
   tool_name?: string | null
   tool_args?: Record<string, unknown>
@@ -459,6 +477,103 @@ export interface SSEInboxCreatedEvent {
   kind: InboxKind
   title: string
   bot_id?: string | null
+}
+
+// ── P1-2：建助手提案卡与聊天 ≠ 派活契约 ────────────────────────────────────
+
+export interface BotProposalItem {
+  item_id: string
+  bot_id?: string | null
+  bot_name: string
+  role: string
+  tagline: string
+  schedule_hint?: string | null
+  target_scope: string
+  reason: string
+  recommended_channel: QuotaChannel
+  recommended_cli_agent?: string | null
+  recommended_provider: BotProvider
+  recommended_model?: string | null
+  recommend_reason?: string | null
+  theme_color: string
+  permission_mode: PermissionMode
+  soul_draft: string
+  initial_task?: string | null
+  selected: boolean
+  created_bot_id?: string | null
+  dispatch_item_id?: string | null
+  dispatch_session_id?: string | null
+}
+
+export interface BotProposalCreatedBot {
+  bot_id: string
+  bot_name: string
+  role: string
+  theme_color: string
+  dispatch_item_id?: string | null
+  dispatch_session_id?: string | null
+}
+
+export interface BotProposalPayload {
+  proposal_id: string
+  title: string
+  bot_id?: string | null
+  bot_name: string
+  role: string
+  tagline: string
+  schedule_hint?: string | null
+  target_scope: string
+  reason: string
+  recommended_channel: QuotaChannel
+  recommended_cli_agent?: string | null
+  recommended_provider: BotProvider
+  recommended_model?: string | null
+  recommend_reason?: string | null
+  soul_draft: string
+  items: BotProposalItem[]
+  is_batch: boolean
+  initial_task?: string | null
+  source_bot_id?: string | null
+  source_session_id?: string | null
+  project_id?: string | null
+  inbox_item_id?: string | null
+  status: 'pending' | 'created' | 'rejected'
+  created_bots: BotProposalCreatedBot[]
+  error_message?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BotProposalResolveRequest {
+  action: 'confirm' | 'reject'
+  selected_item_ids?: string[]
+  auto_dispatch?: boolean
+}
+
+export interface BotProposalResolveResponse {
+  proposal: BotProposalPayload
+  created_bots: BotProposalCreatedBot[]
+  dispatched_tasks: Array<Record<string, unknown>>
+}
+
+export interface DispatchedTaskSummary {
+  item_id: string
+  session_id: string
+  parent_session_id?: string | null
+  bot_id: string
+  bot_name: string
+  title: string
+  status: InboxStatus
+}
+
+export interface SSEBotProposalEvent {
+  type: 'bot_proposal'
+  proposal: BotProposalPayload
+  bot_id?: string | null
+}
+
+export interface SSETaskDispatchedEvent extends DispatchedTaskSummary {
+  type: 'task_dispatched'
 }
 
 // ── P0-1 v1.1：双通道额度总览、仓库外安全 Vault 与会话级覆盖契约 ─────────────

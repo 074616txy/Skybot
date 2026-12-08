@@ -992,6 +992,10 @@
     width: calc(var(--spacing) * 16);
   }
 
+  .w-20 {
+    width: calc(var(--spacing) * 20);
+  }
+
   .w-24 {
     width: calc(var(--spacing) * 24);
   }
@@ -1092,6 +1096,10 @@
     max-width: 90%;
   }
 
+  .max-w-\[140px\] {
+    max-width: 140px;
+  }
+
   .max-w-\[180px\] {
     max-width: 180px;
   }
@@ -1132,8 +1140,16 @@
     max-width: 560px;
   }
 
+  .max-w-\[600px\] {
+    max-width: 600px;
+  }
+
   .max-w-\[640px\] {
     max-width: 640px;
+  }
+
+  .max-w-\[680px\] {
+    max-width: 680px;
   }
 
   .max-w-\[780px\] {
@@ -1401,6 +1417,10 @@
     border-color: #1e1e1e;
   }
 
+  :where(.divide-\[\#202026\] > :not(:last-child)) {
+    border-color: #202026;
+  }
+
   :where(.divide-\[\#262626\] > :not(:last-child)) {
     border-color: #262626;
   }
@@ -1612,6 +1632,10 @@
     border-color: oklab(69.5873% -.142158 .0448781 / .2);
   }
 
+  .border-\[\#10B981\]\/25 {
+    border-color: oklab(69.5873% -.142158 .0448781 / .25);
+  }
+
   .border-\[\#10B981\]\/30 {
     border-color: oklab(69.5873% -.142158 .0448781 / .3);
   }
@@ -1656,6 +1680,10 @@
     border-color: #26292e;
   }
 
+  .border-\[\#202026\] {
+    border-color: #202026;
+  }
+
   .border-\[\#222222\] {
     border-color: #222;
   }
@@ -1696,6 +1724,10 @@
     border-color: oklab(62.6846% .129701 -.193012 / .3);
   }
 
+  .border-\[\#A855F7\]\/35 {
+    border-color: oklab(62.6846% .129701 -.193012 / .35);
+  }
+
   .border-\[\#A855F7\]\/40 {
     border-color: oklab(62.6846% .129701 -.193012 / .4);
   }
@@ -1730,6 +1762,10 @@
 
   .border-\[\#F59E0B\]\/40 {
     border-color: oklab(76.8591% .0560997 .154808 / .4);
+  }
+
+  .border-\[\#F59E0B\]\/45 {
+    border-color: oklab(76.8591% .0560997 .154808 / .45);
   }
 
   .border-\[\#F59E0B\]\/50 {
@@ -1958,6 +1994,10 @@
     background-color: oklab(69.5873% -.142158 .0448781 / .05);
   }
 
+  .bg-\[\#10B981\]\/\[0\.06\] {
+    background-color: oklab(69.5873% -.142158 .0448781 / .06);
+  }
+
   .bg-\[\#60a5fa\] {
     background-color: #60a5fa;
   }
@@ -1996,6 +2036,10 @@
 
   .bg-\[\#070709\] {
     background-color: #070709;
+  }
+
+  .bg-\[\#101013\] {
+    background-color: #101013;
   }
 
   .bg-\[\#101215\] {
@@ -2038,6 +2082,10 @@
     background-color: #141416;
   }
 
+  .bg-\[\#141417\] {
+    background-color: #141417;
+  }
+
   .bg-\[\#141619\] {
     background-color: #141619;
   }
@@ -2064,6 +2112,10 @@
 
   .bg-\[\#374151\] {
     background-color: #374151;
+  }
+
+  .bg-\[\#A855F7\] {
+    background-color: #a855f7;
   }
 
   .bg-\[\#A855F7\]\/10 {
@@ -2266,6 +2318,16 @@
     background-color: var(--color-zinc-800);
   }
 
+  .bg-zinc-800\/80 {
+    background-color: #27272acc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-zinc-800\/80 {
+      background-color: color-mix(in oklab, var(--color-zinc-800) 80%, transparent);
+    }
+  }
+
   .bg-gradient-to-b {
     --tw-gradient-position: to bottom in oklab;
     background-image: linear-gradient(var(--tw-gradient-stops));
@@ -2465,6 +2527,10 @@
 
   .pt-1 {
     padding-top: var(--spacing);
+  }
+
+  .pt-1\.5 {
+    padding-top: calc(var(--spacing) * 1.5);
   }
 
   .pt-2 {
@@ -2955,6 +3021,10 @@
     opacity: .4;
   }
 
+  .opacity-65 {
+    opacity: .65;
+  }
+
   .opacity-75 {
     opacity: .75;
   }
@@ -2999,6 +3069,11 @@
 
   .shadow-md {
     --tw-shadow: 0 4px 6px -1px var(--tw-shadow-color, #0000001a), 0 2px 4px -2px var(--tw-shadow-color, #0000001a);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
+  .shadow-xl {
+    --tw-shadow: 0 20px 25px -5px var(--tw-shadow-color, #0000001a), 0 8px 10px -6px var(--tw-shadow-color, #0000001a);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 
@@ -3252,6 +3327,10 @@
       border-color: #10b981;
     }
 
+    .hover\:border-\[\#10B981\]\/40:hover {
+      border-color: oklab(69.5873% -.142158 .0448781 / .4);
+    }
+
     .hover\:border-\[\#10B981\]\/45:hover {
       border-color: oklab(69.5873% -.142158 .0448781 / .45);
     }
@@ -3266,6 +3345,10 @@
 
     .hover\:border-\[\#EF4444\]\/40:hover {
       border-color: oklab(63.6834% .187864 .0889285 / .4);
+    }
+
+    .hover\:border-\[\#EF4444\]\/50:hover {
+      border-color: oklab(63.6834% .187864 .0889285 / .5);
     }
 
     .hover\:border-\[\#EF4444\]\/60:hover {

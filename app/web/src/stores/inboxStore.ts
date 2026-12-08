@@ -11,15 +11,22 @@ import {
   deleteInboxItemApi,
   fetchInbox,
   markAllInboxReadApi,
+  replyInboxItemApi,
   resolveInboxItemApi,
+  unarchiveInboxItemApi,
   updateInboxItemStatusApi,
 } from '../api/skybotApi'
 
 type ApprovalSyncListener = (approvalId: string, decision: 'approved' | 'rejected') => void
 let approvalSyncListener: ApprovalSyncListener | null = null
+let sessionsSyncListener: (() => void) | null = null
 
 export function registerApprovalSyncListener(fn: ApprovalSyncListener) {
   approvalSyncListener = fn
+}
+
+export function registerSessionsSyncListener(fn: () => void) {
+  sessionsSyncListener = fn
 }
 
 const EMPTY_COUNTS: InboxCounts = {
@@ -79,7 +86,9 @@ interface InboxState {
   loadInbox: () => Promise<void>
   createItem: (payload: InboxCreatePayload) => Promise<InboxItemRecord>
   resolveItem: (item: InboxItemRecord, payload: InboxResolvePayload) => Promise<InboxItemRecord>
+  replyToItem: (itemId: string, message: string, resumeBot?: boolean) => Promise<InboxItemRecord>
   updateStatus: (itemId: string, status: InboxStatus) => Promise<void>
+  unarchiveItem: (itemId: string) => Promise<InboxItemRecord>
   markAllRead: () => Promise<void>
   deleteItem: (itemId: string) => Promise<void>
 }
@@ -129,9 +138,24 @@ export const useInboxStore = create<InboxState>((set, get) => ({
     }
   },
 
+  replyToItem: async (itemId, message, resumeBot = true) => {
+    const updated = await replyInboxItemApi(itemId, { message, resume_bot: resumeBot })
+    await get().loadInbox()
+    sessionsSyncListener?.()
+    return updated
+  },
+
   updateStatus: async (itemId, status) => {
     await updateInboxItemStatusApi(itemId, status)
     await get().loadInbox()
+    sessionsSyncListener?.()
+  },
+
+  unarchiveItem: async (itemId) => {
+    const updated = await unarchiveInboxItemApi(itemId)
+    await get().loadInbox()
+    sessionsSyncListener?.()
+    return updated
   },
 
   markAllRead: async () => {

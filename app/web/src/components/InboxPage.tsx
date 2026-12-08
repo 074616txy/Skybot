@@ -9,6 +9,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
@@ -19,6 +20,7 @@ import { DotAvatar } from './chat/StatusIsland'
 import { useBotStore } from '../stores/botStore'
 import { useChatStreamStore } from '../stores/chatStreamStore'
 import { useInboxStore } from '../stores/inboxStore'
+import { useStore } from '../store'
 import type { InboxItemRecord, InboxKind, InboxStatus } from '../types/api'
 
 type FilterTab = 'all' | 'needs_you' | 'in_progress' | 'unread' | 'archived'
@@ -54,6 +56,11 @@ const KIND_META: Record<InboxKind, { label: string; badgeClass: string; borderAc
     badgeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
     borderAccent: 'border-l-2 border-l-sky-400',
   },
+  task: {
+    label: '助手事项',
+    badgeClass: 'bg-[#10B981]/15 border-[#10B981]/35 text-[#6EE7B7]',
+    borderAccent: 'border-l-2 border-l-[#10B981]',
+  },
 }
 
 function formatRelativeTime(iso: string): string {
@@ -83,9 +90,13 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
   const loadInbox = useInboxStore(s => s.loadInbox)
   const createItem = useInboxStore(s => s.createItem)
   const resolveItem = useInboxStore(s => s.resolveItem)
+  const replyToItem = useInboxStore(s => s.replyToItem)
   const updateStatus = useInboxStore(s => s.updateStatus)
+  const unarchiveItem = useInboxStore(s => s.unarchiveItem)
   const markAllRead = useInboxStore(s => s.markAllRead)
   const deleteItem = useInboxStore(s => s.deleteItem)
+  const focusedInboxItemId = useStore(s => s.focusedInboxItemId)
+  const setFocusedInboxItemId = useStore(s => s.setFocusedInboxItemId)
 
   const bots = useBotStore(s => s.bots)
   const projects = useChatStreamStore(s => s.projects)
@@ -94,6 +105,8 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
   const [projectFilter, setProjectFilter] = useState<string>('all')
   const [refreshing, setRefreshing] = useState(false)
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
+  const [discussionDrafts, setDiscussionDrafts] = useState<Record<string, string>>({})
+  const [sendingReplyIds, setSendingReplyIds] = useState<Record<string, boolean>>({})
   const [resumeBotMap, setResumeBotMap] = useState<Record<string, boolean>>({})
   const [expandedTimelines, setExpandedTimelines] = useState<Record<string, boolean>>({})
   const [actionErr, setActionErr] = useState<string | null>(null)
@@ -112,6 +125,17 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
     void loadInbox()
   }, [loadInbox])
 
+  useEffect(() => {
+    if (!focusedInboxItemId) return
+    setExpandedTimelines(p => ({ ...p, [focusedInboxItemId]: true }))
+    const target = items.find(it => it.id === focusedInboxItemId)
+    if (target?.status === 'archived') {
+      setTab('archived')
+    } else if (tab !== 'all' && target && target.status !== tab) {
+      setTab('all')
+    }
+  }, [focusedInboxItemId, items, tab])
+
   const botColorMap = useMemo(() => {
     const map: Record<string, string> = {}
     for (const b of bots) map[b.id] = b.theme_color || '#10B981'
@@ -119,9 +143,9 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
   }, [bots])
 
   const filteredItems = useMemo(() => {
-    return items.filter(item => {
+    const list = items.filter(item => {
       if (tab === 'needs_you' && item.status !== 'needs_you') return false
-      if (tab === 'in_progress' && item.status !== 'in_progress') return false
+      if (tab === 'in_progress' && item.status !== 'in_progress' && item.status !== 'needs_you') return false
       if (tab === 'unread' && item.status !== 'unread') return false
       if (tab === 'archived' && item.status !== 'archived') return false
       if (tab === 'all' && item.status === 'archived') return false
@@ -132,6 +156,13 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
         if (item.project_id !== projectFilter) return false
       }
       return true
+    })
+    // 「进行中」与全局列表严格将等你回答（needs_you）永远置顶
+    return [...list].sort((a, b) => {
+      const aNeed = a.status === 'needs_you' ? 0 : (a.status === 'in_progress' ? 1 : 2)
+      const bNeed = b.status === 'needs_you' ? 0 : (b.status === 'in_progress' ? 1 : 2)
+      if (aNeed !== bNeed) return aNeed - bNeed
+      return (b.updated_at || '').localeCompare(a.updated_at || '')
     })
   }, [items, tab, projectFilter])
 
@@ -214,6 +245,39 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
     }
   }
 
+  async function handleUnarchive(itemId: string) {
+    setActionErr(null)
+    try {
+      await unarchiveItem(itemId)
+    } catch (err) {
+      setActionErr((err as Error).message || '撤销归档失败')
+    }
+  }
+
+  async function handleDiscussionReply(item: InboxItemRecord) {
+    const text = (discussionDrafts[item.id] ?? '').trim()
+    if (!text || sendingReplyIds[item.id]) return
+    setActionErr(null)
+    setSendingReplyIds(p => ({ ...p, [item.id]: true }))
+    try {
+      await replyToItem(item.id, text, true)
+      setDiscussionDrafts(p => {
+        const next = { ...p }
+        delete next[item.id]
+        return next
+      })
+      setExpandedTimelines(p => ({ ...p, [item.id]: true }))
+    } catch (err) {
+      setActionErr((err as Error).message || '发送讨论消息失败')
+    } finally {
+      setSendingReplyIds(p => {
+        const next = { ...p }
+        delete next[item.id]
+        return next
+      })
+    }
+  }
+
   async function handleDelete(itemId: string) {
     setActionErr(null)
     try {
@@ -291,8 +355,8 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
           <div className="flex items-center gap-1 bg-[#121214] border border-[#262626] rounded-lg p-0.5">
             {([
               { id: 'all', label: '全部', count: counts.total - counts.archived },
-              { id: 'needs_you', label: '待你处理', count: counts.needs_you },
-              { id: 'in_progress', label: '进行中', count: counts.in_progress },
+              { id: 'needs_you', label: '等你回答', count: counts.needs_you },
+              { id: 'in_progress', label: '进行中', count: counts.in_progress + counts.needs_you },
               { id: 'unread', label: '未读', count: counts.unread },
               { id: 'archived', label: '已归档', count: counts.archived },
             ] as { id: FilterTab; label: string; count: number }[]).map(t => {
@@ -468,15 +532,31 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
             const isResolving = !!resolvingIds[item.id]
             const hasToolArgs = item.tool_args && Object.keys(item.tool_args).length > 0
             const canJump = !!(onNavigateToSource && (item.session_id || item.group_id || item.bot_id))
+            const isFocused = focusedInboxItemId === item.id
+            const statePill =
+              item.status === 'needs_you'
+                ? { text: '等你回答', cls: 'bg-[#F59E0B]/15 border-[#F59E0B]/40 text-[#FCD34D]' }
+                : item.status === 'in_progress'
+                  ? { text: item.task_phase_label || '正在做什么', cls: 'bg-[#A855F7]/15 border-[#A855F7]/35 text-purple-300' }
+                  : item.status === 'archived'
+                    ? { text: '已归档', cls: 'bg-zinc-800/80 border-[#262626] text-zinc-400' }
+                    : item.failed || (item.task_phase_label ?? '').startsWith('没做完')
+                      ? { text: '没做完', cls: 'bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]' }
+                      : item.kind === 'task' || item.status === 'done'
+                        ? { text: '已完成', cls: 'bg-[#10B981]/15 border-[#10B981]/35 text-[#6EE7B7]' }
+                        : null
 
             return (
               <article
                 key={item.id}
+                data-inbox-item-id={item.id}
+                onClick={() => { if (isFocused) setFocusedInboxItemId(null) }}
                 className={[
                   'rounded-xl bg-[#121214] border border-[#262626] p-4 flex flex-col gap-2.5 transition-colors',
                   item.status === 'needs_you' || item.status === 'unread' || item.status === 'in_progress'
                     ? 'bg-[#151518]'
                     : 'opacity-85',
+                  isFocused ? 'ring-1 ring-[#10B981]/60' : '',
                   meta.borderAccent,
                 ].join(' ')}
               >
@@ -490,6 +570,11 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                     <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${meta.badgeClass}`}>
                       {meta.label}
                     </span>
+                    {statePill && (
+                      <span className={`text-[10.5px] px-2 py-0.5 rounded-full border font-medium ${statePill.cls}`}>
+                        {statePill.text}
+                      </span>
+                    )}
                     {item.status === 'unread' && (
                       <span className="w-2 h-2 rounded-full bg-[#10B981]" title="未读" />
                     )}
@@ -510,7 +595,7 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                         className="h-7 px-2.5 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-[11.5px] text-zinc-300 hover:text-zinc-100 flex items-center gap-1 transition-colors cursor-pointer"
                       >
                         <ArrowUpRight size={12} />
-                        <span>直达原对话</span>
+                        <span>{item.kind === 'task' ? '进入子会话' : '直达原对话'}</span>
                       </button>
                     )}
                     {item.status === 'unread' && (
@@ -523,11 +608,21 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                         <Check size={13} />
                       </button>
                     )}
-                    {item.status !== 'archived' && (
+                    {item.status === 'archived' ? (
+                      <button
+                        type="button"
+                        onClick={() => { void handleUnarchive(item.id) }}
+                        title="撤销归档（同时恢复关联子会话）"
+                        className="h-7 px-2.5 rounded-md bg-[#161616] hover:bg-[#10B981]/15 border border-[#262626] hover:border-[#10B981]/40 text-[11px] text-zinc-300 hover:text-[#6EE7B7] flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw size={12} />
+                        <span>撤销归档</span>
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => { void handleStatusChange(item.id, 'archived') }}
-                        title="归档"
+                        title="归档（同时收起关联任务子会话）"
                         className="w-7 h-7 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-zinc-500 hover:text-zinc-200 flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <Archive size={13} />
@@ -742,6 +837,33 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                         )}
                       </>
                     )}
+                  </div>
+                )}
+
+                {/* 讨论区继续对话（内容直接透传进底层任务子会话） */}
+                {item.status !== 'needs_you' && item.status !== 'archived' && (item.kind === 'task' || item.session_id) && (item.bot_id || item.group_id) && (
+                  <div className="pt-1.5 border-t border-[#222226] flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={discussionDrafts[item.id] ?? ''}
+                      onChange={e => setDiscussionDrafts(p => ({ ...p, [item.id]: e.target.value }))}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && (discussionDrafts[item.id] ?? '').trim()) {
+                          void handleDiscussionReply(item)
+                        }
+                      }}
+                      placeholder="在事项讨论区补充指示（直接透传进该助手底层子会话）…"
+                      className="flex-1 h-8 px-3 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!!sendingReplyIds[item.id] || !(discussionDrafts[item.id] ?? '').trim()}
+                      onClick={() => { void handleDiscussionReply(item) }}
+                      className="h-8 px-3 rounded-lg bg-[#161616] hover:bg-[#10B981]/20 disabled:opacity-40 border border-[#262626] hover:border-[#10B981]/45 text-zinc-200 hover:text-[#6EE7B7] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Send size={12} />
+                      <span>{sendingReplyIds[item.id] ? '发送中…' : '透传继续'}</span>
+                    </button>
                   </div>
                 )}
 

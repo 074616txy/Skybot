@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, RefreshCw } from 'lucide-react'
 import { STATUS_COLOR, type TeamBot } from './chatData'
-import type { LiveMessage, LiveTraceStep } from '../../types/api'
+import type { InboxItemRecord, LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
+import { BotProposalCard } from './BotProposalCard'
+import { TaskDispatchStrip } from './TaskDispatchStrip'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 
 // ── Live Trace Card (real data from SSE) ─────────────────────────────────
@@ -261,6 +263,13 @@ export function MessageStream({
   onRetry,
   hasTopBanner = false,
   welcomeNode,
+  resolvingProposalIds,
+  onResolveProposal,
+  onCustomProposalReply,
+  onJumpToBot,
+  dispatchedTasks,
+  onOpenInboxItem,
+  onOpenTaskSession,
 }: {
   showTrace: boolean
   showHandoff: boolean
@@ -276,12 +285,49 @@ export function MessageStream({
   onRetry?: () => void
   hasTopBanner?: boolean
   welcomeNode?: ReactNode
+  resolvingProposalIds?: Record<string, boolean>
+  onResolveProposal?: (proposalId: string, action: 'confirm' | 'reject', selectedItemIds?: string[]) => void
+  onCustomProposalReply?: (quoteText: string) => void
+  onJumpToBot?: (botId: string, sessionId?: string | null) => void
+  dispatchedTasks?: InboxItemRecord[]
+  onOpenInboxItem?: (itemId: string) => void
+  onOpenTaskSession?: (item: InboxItemRecord) => void
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const isGroup = chatMode === 'group'
   const lastMessage = liveMessages[liveMessages.length - 1]
   const allBotRecords = useBotStore(s => s.bots)
   const allBots = allBotRecords.map(b => toTeamBot(b))
+  const botColorMap: Record<string, string> = {}
+  for (const b of allBots) botColorMap[b.id] = b.color
+
+  const stripTasks: InboxItemRecord[] = (() => {
+    if (isGroup) return []
+    const base = [...(dispatchedTasks ?? [])]
+    for (const msg of liveMessages) {
+      if (msg.kind === 'task_dispatch' && msg.dispatchedTask) {
+        const dt = msg.dispatchedTask
+        if (!base.some(it => it.id === dt.item_id)) {
+          base.push({
+            id: dt.item_id,
+            kind: 'task',
+            status: dt.status,
+            priority: 'normal',
+            title: dt.title,
+            body: '',
+            bot_id: dt.bot_id,
+            bot_name: dt.bot_name,
+            session_id: dt.session_id,
+            parent_session_id: dt.parent_session_id,
+            options: [],
+            created_at: '',
+            updated_at: '',
+          })
+        }
+      }
+    }
+    return base
+  })()
 
   useEffect(() => {
     if (lastMessage) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -291,27 +337,54 @@ export function MessageStream({
     <div className={`flex-1 overflow-y-auto px-4 ${hasTopBanner ? 'pt-3' : 'pt-[76px]'} pb-6 [&::-webkit-scrollbar]:hidden`}>
       <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
         {liveMessages.length > 0 ? (
-          liveMessages.map(msg => {
-            if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
-            if (msg.kind === 'approval') {
-              return <LiveApprovalCard key={msg.id} msg={msg} onResolve={onResolveApproval} />
-            }
-            if (msg.kind === 'handoff') {
-              if (!showHandoff) return null
-              return <LiveHandoffStrip key={msg.id} msg={msg} bots={allBots} />
-            }
-            const msgBot = allBots.find(b => b.id === msg.botId) ?? bot
-            return (
-              <LiveBotBubble
-                key={msg.id}
-                msg={msg}
-                bot={msgBot}
-                showTrace={showTrace}
-                onOpenBot={onOpenBot}
-                onRetry={!isGroup && msg === lastMessage ? onRetry : undefined}
+          <>
+            {liveMessages.map(msg => {
+              if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
+              if (msg.kind === 'approval') {
+                return <LiveApprovalCard key={msg.id} msg={msg} onResolve={onResolveApproval} />
+              }
+              if (msg.kind === 'bot_proposal' && msg.proposal) {
+                return (
+                  <BotProposalCard
+                    key={msg.id}
+                    proposal={msg.proposal}
+                    resolving={!!resolvingProposalIds?.[msg.proposal.proposal_id]}
+                    onConfirm={(pid, sel) => onResolveProposal?.(pid, 'confirm', sel)}
+                    onReject={pid => onResolveProposal?.(pid, 'reject')}
+                    onCustomReply={txt => onCustomProposalReply?.(txt)}
+                    onJumpToBot={(bid, sid) => onJumpToBot?.(bid, sid)}
+                    onOpenInboxItem={onOpenInboxItem}
+                  />
+                )
+              }
+              if (msg.kind === 'task_dispatch') {
+                return null
+              }
+              if (msg.kind === 'handoff') {
+                if (!showHandoff) return null
+                return <LiveHandoffStrip key={msg.id} msg={msg} bots={allBots} />
+              }
+              const msgBot = allBots.find(b => b.id === msg.botId) ?? bot
+              return (
+                <LiveBotBubble
+                  key={msg.id}
+                  msg={msg}
+                  bot={msgBot}
+                  showTrace={showTrace}
+                  onOpenBot={onOpenBot}
+                  onRetry={!isGroup && msg === lastMessage ? onRetry : undefined}
+                />
+              )
+            })}
+            {stripTasks.length > 0 && (
+              <TaskDispatchStrip
+                tasks={stripTasks}
+                botColorMap={botColorMap}
+                onOpenInboxItem={id => onOpenInboxItem?.(id)}
+                onOpenTaskSession={it => onOpenTaskSession?.(it)}
               />
-            )
-          })
+            )}
+          </>
         ) : isGroup ? (
           /* 真实群聊空态 */
           <div className="flex flex-col items-center justify-center h-full pt-20 gap-3 select-none">

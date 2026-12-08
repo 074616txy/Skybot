@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  BotProposalPayload,
   GroupMessageRecord,
   GroupRelayNode,
   GroupSummary,
@@ -20,6 +21,7 @@ import {
   deleteGroupApi,
   deleteProjectApi,
   deleteSessionApi,
+  fetchBotProposals,
   fetchGroupDetail,
   fetchGroups,
   fetchModels,
@@ -27,12 +29,13 @@ import {
   fetchSessionMessages,
   fetchSessions,
   resolveApprovalApi,
+  resolveBotProposalApi,
   streamChat,
   streamGroupChat,
   updateGroupApi,
 } from '../api/skybotApi'
 import { useBotStore } from './botStore'
-import { registerApprovalSyncListener, useInboxStore } from './inboxStore'
+import { registerApprovalSyncListener, registerSessionsSyncListener, useInboxStore } from './inboxStore'
 
 export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'handoff' | 'error'
 export type ChatMode = 'single' | 'group'
@@ -201,6 +204,8 @@ interface ChatStreamState {
   permissionMode: PermissionMode
   setPermissionMode: (mode: PermissionMode) => void
   resolveApproval: (approvalId: string, decision: 'approved' | 'rejected') => Promise<void>
+  resolvingProposalIds: Record<string, boolean>
+  resolveBotProposal: (proposalId: string, action: 'confirm' | 'reject', selectedItemIds?: string[]) => Promise<void>
 
   sendMessage: (question: string) => Promise<void>
   stopStream: (botId?: string) => void
@@ -714,7 +719,10 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     const state = get()
     if (!force && state.loadedSessions[sessionId]) return
     try {
-      const detail = await fetchSessionMessages(sessionId)
+      const [detail, proposals] = await Promise.all([
+        fetchSessionMessages(sessionId),
+        fetchBotProposals(sessionId).catch(() => [] as BotProposalPayload[]),
+      ])
       const fallbackBot = detail.bot_id ?? botId ?? state.selectedBotId
       const restored: LiveMessage[] = detail.messages.map((m, idx) => ({
         id: `${sessionId}-${idx}`,
@@ -723,6 +731,18 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         text: m.content,
         time: formatIsoTime(detail.updated_at),
       }))
+      for (const prop of proposals.slice().reverse()) {
+        if (!restored.some(m => m.kind === 'bot_proposal' && m.proposal?.proposal_id === prop.proposal_id)) {
+          restored.push({
+            id: `prop-${prop.proposal_id}`,
+            kind: 'bot_proposal',
+            botId: prop.source_bot_id ?? fallbackBot,
+            text: prop.title,
+            time: formatIsoTime(prop.updated_at || prop.created_at),
+            proposal: prop,
+          })
+        }
+      }
       set(s => ({
         loadedSessions: { ...s.loadedSessions, [sessionId]: true },
         // 若本地已有正在生成的消息则不覆盖
@@ -799,6 +819,54 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
   permissionMode: 'accept_edits',
   setPermissionMode: (mode) => set({ permissionMode: mode }),
+  resolvingProposalIds: {},
+
+  resolveBotProposal: async (proposalId, action, selectedItemIds) => {
+    if (get().resolvingProposalIds[proposalId]) return
+    set(s => ({ resolvingProposalIds: { ...s.resolvingProposalIds, [proposalId]: true } }))
+    try {
+      const res = await resolveBotProposalApi(proposalId, {
+        action,
+        selected_item_ids: selectedItemIds,
+        auto_dispatch: true,
+      })
+      set(s => {
+        const nextMessages: Record<string, LiveMessage[]> = {}
+        for (const [sid, list] of Object.entries(s.messages)) {
+          nextMessages[sid] = list.map(m =>
+            m.kind === 'bot_proposal' && m.proposal?.proposal_id === proposalId
+              ? { ...m, proposal: res.proposal }
+              : m,
+          )
+        }
+        return { messages: nextMessages }
+      })
+      if (action === 'confirm') {
+        void useBotStore.getState().loadBots()
+        void get().loadSessions()
+      }
+      void useInboxStore.getState().loadInbox()
+    } catch (err) {
+      const msg = (err as Error).message || '建助手提案处理失败'
+      set(s => {
+        const nextMessages: Record<string, LiveMessage[]> = {}
+        for (const [sid, list] of Object.entries(s.messages)) {
+          nextMessages[sid] = list.map(m =>
+            m.kind === 'bot_proposal' && m.proposal?.proposal_id === proposalId && m.proposal
+              ? { ...m, proposal: { ...m.proposal, error_message: msg } }
+              : m,
+          )
+        }
+        return { messages: nextMessages }
+      })
+    } finally {
+      set(s => {
+        const next = { ...s.resolvingProposalIds }
+        delete next[proposalId]
+        return { resolvingProposalIds: next }
+      })
+    }
+  },
 
   resolveApproval: async (approvalId, decision) => {
     // 乐观更新单聊与群聊卡片状态，防止重复点击
@@ -957,6 +1025,55 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         onInboxCreated: () => {
           void useInboxStore.getState().loadInbox()
         },
+        onBotProposal: e => {
+          updateRun(s => {
+            const list = s.messages[sessionId] ?? []
+            const card: LiveMessage = {
+              id: `prop-${e.proposal.proposal_id}`,
+              kind: 'bot_proposal',
+              botId: e.bot_id ?? botId,
+              text: e.proposal.title,
+              time: nowTime(),
+              proposal: e.proposal,
+            }
+            const already = list.some(m => m.kind === 'bot_proposal' && m.proposal?.proposal_id === e.proposal.proposal_id)
+            if (already) {
+              return {
+                messages: {
+                  ...s.messages,
+                  [sessionId]: list.map(m =>
+                    m.kind === 'bot_proposal' && m.proposal?.proposal_id === e.proposal.proposal_id
+                      ? card
+                      : m,
+                  ),
+                },
+              }
+            }
+            const idx = list.findIndex(m => m.id === botMsg.id)
+            const updated = idx >= 0
+              ? [...list.slice(0, idx), card, ...list.slice(idx)]
+              : [...list, card]
+            return { messages: { ...s.messages, [sessionId]: updated } }
+          })
+          void useInboxStore.getState().loadInbox()
+        },
+        onTaskDispatched: e => {
+          updateRun(s => {
+            const list = s.messages[sessionId] ?? []
+            const card: LiveMessage = {
+              id: `disp-${e.item_id}`,
+              kind: 'task_dispatch',
+              botId: e.bot_id,
+              text: e.title,
+              time: nowTime(),
+              dispatchedTask: e,
+            }
+            if (list.some(m => m.id === card.id)) return {}
+            return { messages: { ...s.messages, [sessionId]: [...list, card] } }
+          })
+          void get().loadSessions()
+          void useInboxStore.getState().loadInbox()
+        },
         onDone: e => {
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
           void get().loadSessions()
@@ -1030,4 +1147,8 @@ registerApprovalSyncListener((approvalId, decision) => {
     }
     return { messages: next, groupMessages: nextGroups }
   })
+})
+
+registerSessionsSyncListener(() => {
+  void useChatStreamStore.getState().loadSessions()
 })

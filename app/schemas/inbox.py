@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-InboxKind = Literal["approval", "action", "decision", "result", "mention", "error"]
+InboxKind = Literal["approval", "action", "decision", "result", "mention", "error", "task"]
 InboxStatus = Literal["needs_you", "in_progress", "unread", "done", "archived"]
 InboxPriority = Literal["high", "normal", "low"]
 
@@ -51,6 +51,13 @@ class InboxItemRecord(BaseModel):
     project_name: str | None = None
     session_id: str | None = None
     group_id: str | None = None
+    parent_session_id: str | None = None
+    dispatched_by_bot_id: str | None = None
+    dispatched_by_bot_name: str | None = None
+    proposal_id: str | None = None
+    previous_status: InboxStatus | None = None
+    task_phase_label: str | None = None
+    failed: bool = False
     approval_id: str | None = None
     tool_name: str | None = None
     tool_args: dict[str, Any] = Field(default_factory=dict)
@@ -72,6 +79,7 @@ class InboxCreateRequest(BaseModel):
     project_name: str | None = None
     session_id: str | None = None
     group_id: str | None = None
+    parent_session_id: str | None = None
     options: list[InboxOption] = Field(default_factory=list)
 
     @field_validator("title")
@@ -93,6 +101,19 @@ class InboxResolveRequest(BaseModel):
 
 class InboxPatchRequest(BaseModel):
     status: InboxStatus
+
+
+class InboxReplyRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    resume_bot: bool = True
+
+    @field_validator("message")
+    @classmethod
+    def _validate_message(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("消息内容不能为空")
+        return stripped
 
 
 class InboxListResponse(BaseModel):

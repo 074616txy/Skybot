@@ -87,6 +87,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const permissionMode = useChatStreamStore(s => s.permissionMode)
   const setPermissionMode = useChatStreamStore(s => s.setPermissionMode)
   const resolveApproval = useChatStreamStore(s => s.resolveApproval)
+  const resolvingProposalIds = useChatStreamStore(s => s.resolvingProposalIds)
+  const resolveBotProposal = useChatStreamStore(s => s.resolveBotProposal)
   const sendGroupMessage = useChatStreamStore(s => s.sendGroupMessage)
   const stopGroupStream = useChatStreamStore(s => s.stopGroupStream)
   const openGroupChat = useChatStreamStore(s => s.openGroupChat)
@@ -102,6 +104,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const setActiveView = useStore(s => s.setActiveView)
   const openSettings = useStore(s => s.openSettings)
+  const openInboxItem = useStore(s => s.openInboxItem)
   const inboxItems = useInboxStore(s => s.items)
   const inboxCounts = useInboxStore(s => s.counts)
   const resolvingInboxIds = useInboxStore(s => s.resolvingIds)
@@ -111,6 +114,13 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const activeGroup = groups.find(g => g.id === activeGroupId)
   const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : undefined
+  const activeSessionMeta = sessions.find(s => s.session_id === activeSessionId)
+  const isTaskSubSession = !isGroup && activeSessionMeta?.session_kind === 'task'
+  const dispatchedTasksForSession = isGroup
+    ? []
+    : inboxItems.filter(
+        it => it.kind === 'task' && it.parent_session_id === activeSessionId && it.status !== 'archived',
+      )
   const groupProject = activeGroup?.project_id ? projects.find(p => p.id === activeGroup.project_id) : undefined
   const bannerProject = isGroup ? groupProject : activeProject
   const enabledBotRecords = bots.filter(b => b.enabled)
@@ -299,23 +309,40 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onOpenInbox={() => setActiveView('inbox')}
         onNavigateToInboxSource={handleNavigateFromOutpost}
       />
-      {/* 项目上下文提示条：单聊项目对话与项目群聊均展示归属项目与共享工作目录 */}
-      {bannerProject && (
-        <div className="px-4 pt-[64px] pb-1.5 flex items-center justify-center shrink-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
-            <span className="shrink-0">
-              {isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}`}
-            </span>
-            <span className="text-zinc-600 shrink-0">·</span>
-            {bannerProject.workspace_path ? (
-              <span className="text-zinc-400 font-mono truncate" title={bannerProject.workspace_path}>
-                {bannerProject.workspace_path}
+      {/* 项目上下文提示条 & 助手事项子会话提示条 */}
+      {(bannerProject || isTaskSubSession) && (
+        <div className="px-4 pt-[64px] pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0">
+          {bannerProject && (
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
+              <span className="shrink-0">
+                {isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}`}
               </span>
-            ) : (
-              <span className="text-[#F59E0B] truncate">未绑定本地文件夹（仅聊天模式）</span>
-            )}
-          </div>
+              <span className="text-zinc-600 shrink-0">·</span>
+              {bannerProject.workspace_path ? (
+                <span className="text-zinc-400 font-mono truncate" title={bannerProject.workspace_path}>
+                  {bannerProject.workspace_path}
+                </span>
+              ) : (
+                <span className="text-[#F59E0B] truncate">未绑定本地文件夹（仅聊天模式）</span>
+              )}
+            </div>
+          )}
+          {isTaskSubSession && activeSessionMeta && (
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] text-[#6EE7B7] max-w-[90%]">
+              <span className="font-medium shrink-0">助手事项</span>
+              <span className="text-zinc-300 truncate">{activeSessionMeta.title} · 可随时插话、换模型或调推理强度</span>
+              {activeSessionMeta.inbox_item_id && (
+                <button
+                  type="button"
+                  onClick={() => openInboxItem(activeSessionMeta.inbox_item_id!)}
+                  className="underline text-[#10B981] hover:text-[#34D399] shrink-0 cursor-pointer"
+                >
+                  查看对应事项
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       <MessageStream
@@ -332,7 +359,20 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
         onResolveApproval={(approvalId, decision) => { void resolveApproval(approvalId, decision) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
-        hasTopBanner={!!bannerProject}
+        hasTopBanner={!!bannerProject || isTaskSubSession}
+        resolvingProposalIds={resolvingProposalIds}
+        onResolveProposal={(pid, action, selectedIds) => { void resolveBotProposal(pid, action, selectedIds) }}
+        onCustomProposalReply={handleFillComposer}
+        onJumpToBot={(bid, sid) => {
+          openSingleChat(bid, sid ?? undefined, activeProjectId ?? null)
+          setActiveView('chat')
+        }}
+        dispatchedTasks={dispatchedTasksForSession}
+        onOpenInboxItem={id => openInboxItem(id)}
+        onOpenTaskSession={item => {
+          openSingleChat(item.bot_id ?? selectedBotId, item.session_id ?? undefined, item.project_id ?? null)
+          setActiveView('chat')
+        }}
         welcomeNode={isGroup ? undefined : (
           <WelcomeEmptyState
             bot={bot}

@@ -158,6 +158,11 @@ function TeamBotRow({
               >
                 <MessageCircle size={11} className="shrink-0 text-zinc-600" />
                 <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
+                {item.session_kind === 'task' && (
+                  <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
+                    助手事项
+                  </span>
+                )}
                 <button
                   type="button"
                   title="删除会话"
@@ -194,6 +199,11 @@ function TeamBotRow({
                   >
                     <MessageCircle size={11} className="shrink-0 text-zinc-600" />
                     <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
+                    {item.session_kind === 'task' && (
+                      <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
+                        助手事项
+                      </span>
+                    )}
                     <button
                       type="button"
                       title="删除会话"
@@ -567,6 +577,11 @@ function ProjectFolder({
               >
                 <BotAvatar color={botRecord?.theme_color ?? '#10B981'} size={14} />
                 <span className="text-[12px] flex-1 truncate">{item.title}</span>
+                {item.session_kind === 'task' && (
+                  <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
+                    助手事项
+                  </span>
+                )}
                 <button
                   type="button"
                   title="删除项目单聊"

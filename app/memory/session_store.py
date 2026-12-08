@@ -156,6 +156,21 @@ class SessionStore:
             if isinstance(raw_project_id, str) and raw_project_id.strip()
             else None
         )
+        raw_kind = data.get("session_kind") if isinstance(data, dict) else None
+        session_kind = "task" if raw_kind == "task" else "chat"
+        raw_inbox_id = data.get("inbox_item_id") if isinstance(data, dict) else None
+        inbox_item_id = (
+            str(raw_inbox_id).strip()
+            if isinstance(raw_inbox_id, str) and raw_inbox_id.strip()
+            else None
+        )
+        raw_parent_id = data.get("parent_session_id") if isinstance(data, dict) else None
+        parent_session_id = (
+            str(raw_parent_id).strip()
+            if isinstance(raw_parent_id, str) and raw_parent_id.strip()
+            else None
+        )
+        archived = bool(data.get("archived", False)) if isinstance(data, dict) else False
         title = (
             str(data.get("title")).strip()
             if isinstance(data, dict) and isinstance(data.get("title"), str) and data.get("title").strip()
@@ -173,6 +188,10 @@ class SessionStore:
             "title": title,
             "message_count": len(messages),
             "updated_at": updated_at,
+            "session_kind": session_kind,
+            "inbox_item_id": inbox_item_id,
+            "parent_session_id": parent_session_id,
+            "archived": archived,
             "messages": messages,
         }
 
@@ -181,6 +200,7 @@ class SessionStore:
         bot_id: str | None = None,
         project_id: str | None = None,
         scope: str | None = None,
+        include_archived: bool = False,
     ) -> list[dict]:
         """列出磁盘上的历史会话摘要，按 updated_at 倒序；可选按 bot_id / project_id / scope 过滤。
 
@@ -196,7 +216,9 @@ class SessionStore:
             if not _SESSION_ID_PATTERN.match(sid):
                 continue
             detail = self.load_detail(sid)
-            if detail is None or detail["message_count"] == 0:
+            if detail is None or (detail["message_count"] == 0 and detail.get("session_kind") != "task"):
+                continue
+            if not include_archived and detail.get("archived"):
                 continue
             if bot_id and detail["bot_id"] != bot_id:
                 continue
@@ -214,6 +236,10 @@ class SessionStore:
                     "title": detail["title"],
                     "message_count": detail["message_count"],
                     "updated_at": detail["updated_at"],
+                    "session_kind": detail.get("session_kind", "chat"),
+                    "inbox_item_id": detail.get("inbox_item_id"),
+                    "parent_session_id": detail.get("parent_session_id"),
+                    "archived": bool(detail.get("archived", False)),
                 }
             )
         items.sort(key=lambda item: item["updated_at"], reverse=True)
@@ -255,6 +281,43 @@ class SessionStore:
 
         return self._sanitize(messages, session_id)
 
+    def _atomic_write_payload(self, path: Path, session_id: str, payload: dict) -> bool:
+        tmp_name = None
+        try:
+            self.base_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=self.base_dir,
+                prefix=f".{session_id}.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_name = f.name
+                json.dump(payload, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+
+            for attempt in range(3):
+                try:
+                    os.replace(tmp_name, path)
+                    break
+                except PermissionError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.02 * (attempt + 1))
+            tmp_name = None
+            return True
+        except (OSError, TypeError, ValueError) as e:
+            logger.warning(f"[记忆持久化] 保存会话 {session_id} 失败，本轮只留在内存：{e}")
+            return False
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+
     def save(
         self,
         session_id: str,
@@ -263,6 +326,10 @@ class SessionStore:
         bot_id: str | None = None,
         project_id: str | None = None,
         title: str | None = None,
+        session_kind: str | None = None,
+        inbox_item_id: str | None = None,
+        parent_session_id: str | None = None,
+        archived: bool | None = None,
     ) -> bool:
         """保存会话历史与元信息；成功返回 True，失败返回 False（只记 warning，不抛）。"""
         try:
@@ -270,8 +337,6 @@ class SessionStore:
         except ValueError as e:
             logger.warning(f"[记忆持久化] {e}，本次不落盘")
             return False
-
-        tmp_name = None  # 记录临时文件，失败时清理
 
         with self._lock_for(session_id):
             existing_meta: dict = {}
@@ -299,66 +364,72 @@ class SessionStore:
                 )
                 or self._derive_title(messages, fallback="新对话")
             )
+            resolved_kind = (
+                session_kind
+                if session_kind in ("chat", "task")
+                else ("task" if existing_meta.get("session_kind") == "task" else "chat")
+            )
+            resolved_inbox_id = (
+                inbox_item_id.strip()
+                if isinstance(inbox_item_id, str) and inbox_item_id.strip()
+                else (
+                    existing_meta.get("inbox_item_id").strip()
+                    if isinstance(existing_meta.get("inbox_item_id"), str) and existing_meta.get("inbox_item_id").strip()
+                    else None
+                )
+            )
+            resolved_parent_id = (
+                parent_session_id.strip()
+                if isinstance(parent_session_id, str) and parent_session_id.strip()
+                else (
+                    existing_meta.get("parent_session_id").strip()
+                    if isinstance(existing_meta.get("parent_session_id"), str)
+                    and existing_meta.get("parent_session_id").strip()
+                    else None
+                )
+            )
+            resolved_archived = (
+                bool(archived)
+                if archived is not None
+                else bool(existing_meta.get("archived", False))
+            )
             now = self._utc_now()
             payload = {
                 "session_id": session_id,
                 "bot_id": resolved_bot_id,
                 "project_id": resolved_project_id,
                 "title": resolved_title,
+                "session_kind": resolved_kind,
+                "inbox_item_id": resolved_inbox_id,
+                "parent_session_id": resolved_parent_id,
+                "archived": resolved_archived,
                 "created_at": existing_meta.get("created_at") or now,
                 "updated_at": now,
                 "messages": messages,
             }
-            try:
-                # 目录按需创建：没有会话时不产生空目录
-                self.base_dir.mkdir(parents=True, exist_ok=True)
+            return self._atomic_write_payload(path, session_id, payload)
 
-                # 关键点 1：临时文件必须和目标文件在同一个目录（同一文件系统），
-                #           这样 os.replace 才是原子的；跨盘 replace 会退化成复制。
-                with tempfile.NamedTemporaryFile(
-                    "w",
-                    encoding="utf-8",
-                    dir=self.base_dir,
-                    prefix=f".{session_id}.",
-                    suffix=".tmp",
-                    delete=False,
-                ) as f:
-                    tmp_name = f.name
-                    # ensure_ascii=False：中文按原样存，文件可读、体积更小
-                    json.dump(payload, f, ensure_ascii=False)
-                    f.flush()
-                    # 关键点 2：先让操作系统把数据写到磁盘，再替换，
-                    #           避免断电后"文件存在但内容是空的"。
-                    os.fsync(f.fileno())
+    def set_archived(self, session_id: str, archived: bool) -> bool:
+        """同步归档或恢复子会话可见状态（不清空历史消息）。"""
+        try:
+            path = self._path_for(session_id)
+        except ValueError as e:
+            logger.warning(f"[记忆持久化] {e}，无法更新归档状态")
+            return False
 
-                # 关键点 3：原子替换。读者要么读到旧文件、要么读到新文件，
-                #           永远不会读到写了一半的 JSON。
-                #           Windows 上若别的进程正好打开着目标文件，replace 会短暂报
-                #           WinError 5；重试几次就能过去（跨进程并发只在这个位置兜底）。
-                for attempt in range(3):
-                    try:
-                        os.replace(tmp_name, path)
-                        break
-                    except PermissionError:
-                        if attempt == 2:
-                            raise
-                        time.sleep(0.02 * (attempt + 1))
-                tmp_name = None  # 替换成功后临时文件已不存在，不用清理
-                return True
-
-            except (OSError, TypeError, ValueError) as e:
-                logger.warning(
-                    f"[记忆持久化] 保存会话 {session_id} 失败，本轮只留在内存：{e}"
-                )
+        with self._lock_for(session_id):
+            if not path.exists():
                 return False
-
-            finally:
-                # 任何异常路径都要把临时文件删掉，别在 data/sessions/ 里堆垃圾
-                if tmp_name is not None:
-                    try:
-                        os.unlink(tmp_name)
-                    except OSError:
-                        pass
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                logger.warning(f"[记忆持久化] 读取会话 {session_id} 更新归档状态失败：{e}")
+                return False
+            if not isinstance(raw, dict):
+                raw = {"session_id": session_id, "messages": raw if isinstance(raw, list) else []}
+            raw["archived"] = bool(archived)
+            raw["updated_at"] = self._utc_now()
+            return self._atomic_write_payload(path, session_id, raw)
 
     def delete(self, session_id: str) -> bool:
         """删除某个会话的磁盘文件；文件本来就不存在也算成功。"""

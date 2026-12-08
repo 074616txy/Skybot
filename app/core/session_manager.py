@@ -39,9 +39,13 @@ class SessionManager:
         self.store = store if store is not None else SessionStore()
         # key=session_id, value=Skybot 实例
         self._sessions: "OrderedDict[str, Skybot]" = OrderedDict()
-        # 记录每个会话归属的 bot_id / project_id，供保存回调写入磁盘元信息
+        # 记录每个会话归属的 bot_id / project_id / 任务关联元信息，供保存回调写入磁盘
         self._session_bots: dict[str, str | None] = {}
         self._session_projects: dict[str, str | None] = {}
+        self._session_titles: dict[str, str | None] = {}
+        self._session_kinds: dict[str, str | None] = {}
+        self._session_inbox_items: dict[str, str | None] = {}
+        self._session_parents: dict[str, str | None] = {}
 
     def get_session(
         self,
@@ -70,9 +74,51 @@ class SessionManager:
             evicted_id, _ = self._sessions.popitem(last=False)   # popitem(last=False) 弹队首
             self._session_bots.pop(evicted_id, None)
             self._session_projects.pop(evicted_id, None)
+            self._session_titles.pop(evicted_id, None)
+            self._session_kinds.pop(evicted_id, None)
+            self._session_inbox_items.pop(evicted_id, None)
+            self._session_parents.pop(evicted_id, None)
             # 只淘汰内存实例，磁盘文件保留：下次再来还能恢复（见文件头说明）
             logger.info(f"[会话] LRU 淘汰内存会话 {evicted_id}（磁盘历史保留）")
 
+        return skybot
+
+    def create_task_session(
+        self,
+        session_id: str,
+        *,
+        bot_id: str,
+        project_id: str | None = None,
+        title: str,
+        initial_user_message: str = "",
+        inbox_item_id: str | None = None,
+        parent_session_id: str | None = None,
+        persist_initial_user: bool = False,
+    ) -> Skybot:
+        """为派活任务创建一个独立子会话，写入任务元信息（聊天 ≠ 派活）。"""
+        self._session_bots[session_id] = bot_id
+        self._session_projects[session_id] = project_id
+        self._session_titles[session_id] = title
+        self._session_kinds[session_id] = "task"
+        self._session_inbox_items[session_id] = inbox_item_id
+        self._session_parents[session_id] = parent_session_id
+
+        skybot = self.get_session(session_id, bot_id=bot_id, project_id=project_id)
+        initial_msgs: list[dict] = []
+        if persist_initial_user and initial_user_message.strip():
+            skybot.memory.add_user(initial_user_message.strip())
+            initial_msgs = skybot.memory.get_messages()
+        self.store.save(
+            session_id,
+            initial_msgs,
+            bot_id=bot_id,
+            project_id=project_id,
+            title=title,
+            session_kind="task",
+            inbox_item_id=inbox_item_id,
+            parent_session_id=parent_session_id,
+            archived=False,
+        )
         return skybot
 
     def _build_memory(self, session_id: str) -> SessionMemory:
@@ -88,6 +134,10 @@ class SessionManager:
                 messages,
                 bot_id=self._session_bots.get(sid),
                 project_id=self._session_projects.get(sid),
+                title=self._session_titles.get(sid),
+                session_kind=self._session_kinds.get(sid),
+                inbox_item_id=self._session_inbox_items.get(sid),
+                parent_session_id=self._session_parents.get(sid),
             )
 
         return SessionMemory(
@@ -101,9 +151,18 @@ class SessionManager:
         bot_id: str | None = None,
         project_id: str | None = None,
         scope: str | None = None,
+        include_archived: bool = False,
     ) -> list[dict]:
         """列出磁盘中持久化的历史会话摘要（按更新时间倒序）。"""
-        return self.store.list_sessions(bot_id=bot_id, project_id=project_id, scope=scope)
+        return self.store.list_sessions(
+            bot_id=bot_id,
+            project_id=project_id,
+            scope=scope,
+            include_archived=include_archived,
+        )
+
+    def set_session_archived(self, session_id: str, archived: bool) -> bool:
+        return self.store.set_archived(session_id, archived)
 
     def get_session_detail(self, session_id: str) -> dict:
         """获取单个会话的历史消息（供前端刷新回放）；不存在时返回空消息结构。"""
@@ -115,9 +174,13 @@ class SessionManager:
             "session_id": session_id,
             "bot_id": self._session_bots.get(session_id),
             "project_id": self._session_projects.get(session_id),
-            "title": "新对话",
+            "title": self._session_titles.get(session_id) or "新对话",
             "message_count": 0,
             "updated_at": None,
+            "session_kind": self._session_kinds.get(session_id) or "chat",
+            "inbox_item_id": self._session_inbox_items.get(session_id),
+            "parent_session_id": self._session_parents.get(session_id),
+            "archived": False,
             "messages": [],
         }
 
@@ -126,6 +189,10 @@ class SessionManager:
         self._sessions.pop(session_id, None)
         self._session_bots.pop(session_id, None)
         self._session_projects.pop(session_id, None)
+        self._session_titles.pop(session_id, None)
+        self._session_kinds.pop(session_id, None)
+        self._session_inbox_items.pop(session_id, None)
+        self._session_parents.pop(session_id, None)
 
     # 可选：彻底删除某个会话——内存实例和磁盘文件一起清掉
     def delete_session(self, session_id: str) -> bool:

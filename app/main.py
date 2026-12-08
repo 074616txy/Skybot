@@ -1,6 +1,8 @@
 import logging
+import shutil
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from typing import Any
@@ -27,6 +29,7 @@ from app.bots import (
     InvalidBotIdError,
     VersionConflictError,
 )
+from app.bots.proposals import BotProposalStore
 from app.core import models
 from app.core.approvals import ApprovalDecision, approval_manager
 from app.core.llm import registry as llm_registry
@@ -66,10 +69,18 @@ from app.tools.owner_ask import (
     ASK_OWNER_TOOL_DEFINITION,
     ASK_OWNER_TOOL_NAME,
     AskOwnerArgs,
+    DISPATCH_TASK_TOOL_DEFINITION,
+    DISPATCH_TASK_TOOL_NAME,
+    DispatchTaskArgs,
     PROACTIVE_OWNER_GUIDE_API,
     PROACTIVE_OWNER_GUIDE_CLI,
+    PROPOSE_BOT_TOOL_DEFINITION,
+    PROPOSE_BOT_TOOL_NAME,
+    ProposeBotArgs,
     build_owner_options,
     extract_cli_ask_owner_blocks,
+    extract_cli_bot_proposal_blocks,
+    extract_cli_dispatch_blocks,
 )
 from app.tools.validation import run_with_validation
 from app.tools.workspace import resolve_sandbox_path
@@ -97,7 +108,17 @@ from app.schemas.inbox import (
     InboxItemRecord,
     InboxListResponse,
     InboxPatchRequest,
+    InboxReplyRequest,
     InboxResolveRequest,
+)
+from app.schemas.proposals import (
+    BotProposalCreateRequest,
+    BotProposalListResponse,
+    BotProposalPayload,
+    BotProposalResolveRequest,
+    BotProposalResolveResponse,
+    TaskDispatchRequest,
+    TaskDispatchResponse,
 )
 from app.schemas.projects import (
     PickFolderRequest,
@@ -149,6 +170,9 @@ project_store = ProjectStore()
 
 # 收件箱管理器：data/inbox/items.json（前哨灵动岛 + 行动指挥台共享持久化数据源）
 inbox_store = InboxStore()
+
+# 建助手提案仓库：data/proposals/bot_proposals.json（P1-2 单/多选提案卡片闭环）
+proposal_store = BotProposalStore()
 
 
 def _resolve_bot_name(bot_id: str | None) -> str | None:
@@ -364,6 +388,236 @@ def _create_or_reask_owner_item(
     )
 
 
+def _create_proposal_record(
+    payload: dict[str, Any],
+    *,
+    source_bot_id: str | None = None,
+    source_session_id: str | None = None,
+    project_id: str | None = None,
+    sync_to_inbox: bool = True,
+) -> dict[str, Any]:
+    """统一构造建助手提案并可选写入收件箱 needs_you。"""
+
+    def _recommend_for_role(role: str, channel: str = "all") -> dict[str, Any] | None:
+        clean_ch = channel if channel in ("all", "local_cli", "api") else "all"
+        return model_recommender.recommend(
+            role=role,
+            channel=clean_ch,  # type: ignore[arg-type]
+            limit=1,
+            local_agents_data=detect_local_agents(),
+            bot_store=bot_store,
+            vault=secrets_vault,
+            quota_settings=quota_settings,
+        )
+
+    prop = proposal_store.create_proposal(
+        payload,
+        source_bot_id=source_bot_id,
+        source_session_id=source_session_id,
+        project_id=project_id,
+        recommender_fn=_recommend_for_role,
+    )
+    if sync_to_inbox:
+        source_bot_name = _resolve_bot_name(source_bot_id)
+        project_name = _resolve_project_name(project_id)
+        item_names = "、".join(it["bot_name"] for it in prop.get("items") or []) or prop["bot_name"]
+        rec_item = inbox_store.create_item(
+            kind="decision",
+            status="needs_you",
+            priority="high",
+            title=f"建助手提案：{prop['title']}",
+            body=f"建议创建：{item_names}（{prop.get('reason') or prop.get('tagline') or '可在对话卡片确认或取消'}）",
+            bot_id=source_bot_id,
+            bot_name=source_bot_name,
+            project_id=project_id,
+            project_name=project_name,
+            session_id=source_session_id,
+            proposal_id=prop["proposal_id"],
+            options=[
+                {"id": "confirm", "label": "去对话查看提案", "style": "primary", "recommended": True},
+                {"id": "reject", "label": "先不建", "style": "danger", "recommended": False},
+            ],
+        )
+        prop = proposal_store.bind_inbox_item(prop["proposal_id"], rec_item["id"]) or prop
+    return prop
+
+
+def _validate_proposal_item_channel(item: dict[str, Any]) -> None:
+    """确认建助手前校验推荐通道与模型确实可用，失效时拒绝落盘。"""
+    rec_channel = item.get("recommended_channel") or "local_cli"
+    rec_model = (str(item.get("recommended_model") or "").strip()) or None
+    if rec_channel == "local_cli":
+        local_data = detect_local_agents()
+        agents = local_data.get("agents") or []
+        target_cli = (str(item.get("recommended_cli_agent") or "").strip()) or resolve_effective_default_agent()
+        matched = next((a for a in agents if a.get("id") == target_cli), None)
+        if not target_cli or matched is None or not (
+            matched.get("installed") and matched.get("enabled") and matched.get("chat_supported")
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=f"模型通道不可用：本机订阅 CLI 代理 {target_cli or '默认代理'} 未就绪，请检查本地登录或改选可用通道。",
+            )
+        return
+
+    all_profiles = list(models.registry().values())
+    configured = [
+        p for p in all_profiles
+        if (p.api_key or "").strip() and (p.base_url or "").strip()
+    ]
+    if not configured:
+        raise HTTPException(
+            status_code=400,
+            detail="模型通道不可用：尚未配置可用 API 密钥，请先前往「设置 › 保险库」添加并测试通道。",
+        )
+    if rec_model and rec_model.lower() != "auto":
+        matched = next(
+            (p for p in configured if p.id == rec_model or p.model == rec_model),
+            None,
+        )
+        if matched is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"模型通道不可用：API 模型 {rec_model!r} 尚未配置有效密钥或已下线。",
+            )
+
+
+def _process_cli_orchestration_blocks(
+    ans: str,
+    *,
+    bot_id: str | None,
+    session_id: str,
+    project_id: str | None,
+    meta: dict[str, Any],
+) -> str:
+    """统一提取并落盘 CLI 回复中的 ask_owner / bot_proposal / dispatch 协议块。"""
+    cleaned, ask_blocks = extract_cli_ask_owner_blocks(ans)
+    cleaned, prop_blocks = extract_cli_bot_proposal_blocks(cleaned)
+    cleaned, disp_blocks = extract_cli_dispatch_blocks(cleaned)
+
+    for blk in ask_blocks:
+        rec = _create_or_reask_owner_item(
+            title=blk["title"],
+            context=blk["context"],
+            ask_type=blk.get("ask_type") or "decision",
+            options=blk.get("options"),
+            recommended_index=blk.get("recommended_index", 0),
+            bot_id=bot_id,
+            session_id=session_id,
+            project_id=project_id,
+        )
+        meta["created"].append(rec)
+
+    for p_blk in prop_blocks:
+        prop = _create_proposal_record(
+            p_blk,
+            source_bot_id=bot_id,
+            source_session_id=session_id,
+            project_id=project_id,
+            sync_to_inbox=True,
+        )
+        meta["proposals"].append(prop)
+
+    for d_blk in disp_blocks:
+        try:
+            disp = _dispatch_task_to_bot(
+                target_bot_id=d_blk["target_bot_id"],
+                title=d_blk["title"],
+                task=d_blk["task"],
+                project_id=d_blk.get("project_id") or project_id,
+                parent_session_id=session_id,
+                source_bot_id=bot_id,
+                run_in_background=True,
+            )
+            meta["dispatches"].append(disp)
+        except HTTPException as exc:
+            logger.warning(f"[CLI Dispatch] 派活失败：{exc.detail}")
+
+    return cleaned
+
+
+def _resolve_target_bot_record(target_bot_or_name: str) -> dict[str, Any] | None:
+    key = str(target_bot_or_name or "").strip()
+    if not key:
+        return None
+    try:
+        bot = bot_store.get_bot(key)
+        if bot is not None:
+            return bot
+    except InvalidBotIdError:
+        pass
+    lowered = key.lower()
+    for candidate in bot_store.list_bots():
+        if candidate["id"].lower() == lowered or candidate["name"].strip().lower() == lowered:
+            return candidate
+    return None
+
+
+def _dispatch_task_to_bot(
+    *,
+    target_bot_id: str,
+    title: str,
+    task: str,
+    project_id: str | None = None,
+    parent_session_id: str | None = None,
+    source_bot_id: str | None = None,
+    proposal_id: str | None = None,
+    run_in_background: bool = True,
+) -> dict[str, Any]:
+    """聊天 ≠ 派活：为派出去的活建独立子会话并同步绑定 Inbox 事项。"""
+    bot_rec = _resolve_target_bot_record(target_bot_id)
+    if bot_rec is None:
+        raise HTTPException(status_code=404, detail=f"目标助手 {target_bot_id!r} 不存在")
+
+    resolved_bot_id = str(bot_rec["id"])
+    bot_name = str(bot_rec.get("name") or resolved_bot_id)
+    source_bot_name = _resolve_bot_name(source_bot_id)
+    project_name = _resolve_project_name(project_id)
+    child_session_id = f"task-{resolved_bot_id[:16]}-{uuid.uuid4().hex[:6]}"
+    sessions.store.validate_session_id(child_session_id)
+
+    inbox_item = inbox_store.create_item(
+        kind="task",
+        status="in_progress",
+        priority="normal",
+        title=title.strip(),
+        body=task.strip(),
+        bot_id=resolved_bot_id,
+        bot_name=bot_name,
+        project_id=project_id,
+        project_name=project_name,
+        session_id=child_session_id,
+        parent_session_id=parent_session_id,
+        dispatched_by_bot_id=source_bot_id,
+        dispatched_by_bot_name=source_bot_name,
+        proposal_id=proposal_id,
+        task_phase_label="正在开始执行",
+        failed=False,
+    )
+    sessions.create_task_session(
+        child_session_id,
+        bot_id=resolved_bot_id,
+        project_id=project_id,
+        title=title.strip(),
+        initial_user_message=task.strip(),
+        inbox_item_id=inbox_item["id"],
+        parent_session_id=parent_session_id,
+        persist_initial_user=not run_in_background,
+    )
+    if run_in_background:
+        _spawn_bot_resume_for_inbox_item(inbox_item, task.strip(), raw_passthrough=True)
+
+    return {
+        "item": inbox_item,
+        "session_id": child_session_id,
+        "bot_id": resolved_bot_id,
+        "bot_name": bot_name,
+        "parent_session_id": parent_session_id,
+        "title": inbox_item["title"],
+        "status": inbox_item["status"],
+    }
+
+
 def _make_ask_owner_turn_tool(
     *,
     bot_id: str | None,
@@ -372,60 +626,131 @@ def _make_ask_owner_turn_tool(
     group_id: str | None = None,
     active_inbox_item_id: str | None = None,
     created_items_out: list[dict],
+    created_proposals_out: list[dict] | None = None,
+    created_dispatches_out: list[dict] | None = None,
+    enable_orchestration_tools: bool = False,
 ):
-    """构造单轮作用域下的 local_ask_owner 原生工具定义与执行器。"""
+    """构造单轮作用域下的主动协作工具（请示主人 / 建助手提案 / 正式派活）。"""
 
     def _executor(name: str, raw_args: dict):
-        if name != ASK_OWNER_TOOL_NAME:
-            return None
+        if name == ASK_OWNER_TOOL_NAME:
+            def _ask_handler(
+                title: str,
+                context: str,
+                ask_type: str = "decision",
+                options: list[str] | None = None,
+                recommended_index: int | None = 0,
+            ) -> str:
+                rec = _create_or_reask_owner_item(
+                    title=title,
+                    context=context,
+                    ask_type=ask_type,
+                    options=options,
+                    recommended_index=recommended_index,
+                    bot_id=bot_id,
+                    session_id=session_id,
+                    project_id=project_id,
+                    group_id=group_id,
+                    active_inbox_item_id=active_inbox_item_id,
+                )
+                created_items_out.append(rec)
+                return (
+                    f"已将该{'操作请求' if ask_type == 'action' else '决策'}事项"
+                    f"「{rec['title']}」（ID: {rec['id']}）推送到主人的收件箱与顶部灵动岛。"
+                    "请用一两句简洁的话告知主人你已停在此处等待他回应即可。"
+                )
 
-        def _handler(
-            title: str,
-            context: str,
-            ask_type: str = "decision",
-            options: list[str] | None = None,
-            recommended_index: int | None = 0,
-        ) -> str:
-            rec = _create_or_reask_owner_item(
-                title=title,
-                context=context,
-                ask_type=ask_type,
-                options=options,
-                recommended_index=recommended_index,
-                bot_id=bot_id,
-                session_id=session_id,
-                project_id=project_id,
-                group_id=group_id,
-                active_inbox_item_id=active_inbox_item_id,
+            return run_with_validation(
+                tool_name=ASK_OWNER_TOOL_NAME,
+                model=AskOwnerArgs,
+                handler=_ask_handler,
+                raw_args=raw_args,
             )
-            created_items_out.append(rec)
-            return (
-                f"已将该{'操作请求' if ask_type == 'action' else '决策'}事项"
-                f"「{rec['title']}」（ID: {rec['id']}）推送到主人的收件箱与顶部灵动岛。"
-                "请用一两句简洁的话告知主人你已停在此处等待他回应即可。"
+
+        if enable_orchestration_tools and name == PROPOSE_BOT_TOOL_NAME:
+            def _propose_handler(**kwargs: Any) -> str:
+                prop = _create_proposal_record(
+                    kwargs,
+                    source_bot_id=bot_id,
+                    source_session_id=session_id,
+                    project_id=project_id,
+                    sync_to_inbox=True,
+                )
+                if created_proposals_out is not None:
+                    created_proposals_out.append(prop)
+                return (
+                    f"已生成建助手提案卡片「{prop['title']}」（ID: {prop['proposal_id']}），"
+                    "当前处于待主人确认状态（未创建目录）。请简短提示主人在卡片中确认或取消。"
+                )
+
+            return run_with_validation(
+                tool_name=PROPOSE_BOT_TOOL_NAME,
+                model=ProposeBotArgs,
+                handler=_propose_handler,
+                raw_args=raw_args,
             )
 
-        return run_with_validation(
-            tool_name=ASK_OWNER_TOOL_NAME,
-            model=AskOwnerArgs,
-            handler=_handler,
-            raw_args=raw_args,
-        )
+        if enable_orchestration_tools and name == DISPATCH_TASK_TOOL_NAME:
+            def _dispatch_handler(
+                target_bot_id: str,
+                title: str,
+                task: str,
+                project_id: str | None = None,
+            ) -> str:
+                eff_proj = project_id or _dispatch_project_fallback
+                dispatched = _dispatch_task_to_bot(
+                    target_bot_id=target_bot_id,
+                    title=title,
+                    task=task,
+                    project_id=eff_proj,
+                    parent_session_id=session_id,
+                    source_bot_id=bot_id,
+                    run_in_background=True,
+                )
+                if created_dispatches_out is not None:
+                    created_dispatches_out.append(dispatched)
+                return (
+                    f"已正式把任务「{title}」派给「{dispatched['bot_name']}」，"
+                    f"独立子会话 {dispatched['session_id']} 与事项 {dispatched['item']['id']} 已启动。"
+                )
 
-    return [ASK_OWNER_TOOL_DEFINITION], _executor
+            return run_with_validation(
+                tool_name=DISPATCH_TASK_TOOL_NAME,
+                model=DispatchTaskArgs,
+                handler=_dispatch_handler,
+                raw_args=raw_args,
+            )
+
+        return None
+
+    _dispatch_project_fallback = project_id
+    defs = [ASK_OWNER_TOOL_DEFINITION]
+    if enable_orchestration_tools:
+        defs = [ASK_OWNER_TOOL_DEFINITION, PROPOSE_BOT_TOOL_DEFINITION, DISPATCH_TASK_TOOL_DEFINITION]
+    return defs, _executor
 
 
-def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
-    """在主人回应收件箱/灵动岛后，于后台自动唤醒对应 Bot 或群聊继续推进后续任务。"""
+def _resume_bot_for_inbox_item(
+    item: dict,
+    owner_reply_summary: str,
+    *,
+    raw_passthrough: bool = False,
+) -> None:
+    """在主人回应收件箱/灵动岛或从事项讨论区插话后，于后台唤醒对应 Bot 或群聊推进任务。"""
     item_id = str(item.get("id") or "")
     bot_id = item.get("bot_id")
     group_id = item.get("group_id")
     project_id = item.get("project_id")
+    is_task_item = item.get("kind") == "task"
     resume_prompt = (
-        f"【收件箱事项进展回应】针对你之前提出的事项「{item.get('title') or ''}」：\n"
-        f"主人已回应：{owner_reply_summary}\n"
-        "请基于主人的回应继续推进后续工作。如果推进过程中遇到需要主人继续配合的新阻塞，"
-        "可再次主动发起待确认请求；若已全部完成，请给出清晰简洁的结果说明。"
+        owner_reply_summary
+        if raw_passthrough
+        else (
+            f"【收件箱事项进展回应】针对你之前提出的事项「{item.get('title') or ''}」：\n"
+            f"主人已回应：{owner_reply_summary}\n"
+            "请基于主人的回应继续推进后续工作。如果推进过程中遇到需要主人继续配合的新阻塞，"
+            "可再次主动发起待确认请求；若已全部完成，请给出清晰简洁的结果说明。"
+        )
     )
 
     try:
@@ -637,6 +962,15 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
             reasked = len(reask_items) > 0
 
         if reasked:
+            if is_task_item:
+                inbox_store.append_timeline_entry(
+                    item_id,
+                    actor="system",
+                    actor_name="系统",
+                    text="需要你的确认后继续执行",
+                    task_phase_label="等你回答",
+                    failed=False,
+                )
             return
         if err_msg and not final_answer:
             inbox_store.append_timeline_entry(
@@ -645,6 +979,8 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
                 actor_name="系统",
                 text=f"后台续跑失败：{err_msg}",
                 status_after="unread",
+                task_phase_label=(f"没做完：{err_msg[:80]}" if is_task_item else None),
+                failed=(True if is_task_item else None),
             )
         else:
             inbox_store.append_timeline_entry(
@@ -653,6 +989,8 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
                 actor_name=bot_name,
                 text=(final_answer or "已完成后续推进")[:2000],
                 status_after="unread",
+                task_phase_label=("已完成" if is_task_item else None),
+                failed=(False if is_task_item else None),
             )
     except HTTPException as e:
         inbox_store.append_timeline_entry(
@@ -661,6 +999,8 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
             actor_name="系统",
             text=f"后台续跑受阻：{e.detail}",
             status_after="unread",
+            task_phase_label=(f"没做完：{e.detail}" if is_task_item else None),
+            failed=(True if is_task_item else None),
         )
     except Exception as e:
         logger.warning(f"[InboxResume] 续跑 {item_id} 异常：{type(e).__name__}: {e}")
@@ -670,13 +1010,21 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
             actor_name="系统",
             text=f"后台续跑失败：{type(e).__name__}: {e}",
             status_after="unread",
+            task_phase_label=(f"没做完：{type(e).__name__}" if is_task_item else None),
+            failed=(True if is_task_item else None),
         )
 
 
-def _spawn_bot_resume_for_inbox_item(item: dict, owner_reply_summary: str) -> threading.Thread:
+def _spawn_bot_resume_for_inbox_item(
+    item: dict,
+    owner_reply_summary: str,
+    *,
+    raw_passthrough: bool = False,
+) -> threading.Thread:
     t = threading.Thread(
         target=_resume_bot_for_inbox_item,
         args=(item, owner_reply_summary),
+        kwargs={"raw_passthrough": raw_passthrough},
         daemon=True,
     )
     t.start()
@@ -955,12 +1303,14 @@ def list_sessions(
     bot_id: str | None = None,
     project_id: str | None = None,
     scope: str | None = None,
+    include_archived: bool = False,
 ):
     return {
         "sessions": sessions.list_sessions(
             bot_id=bot_id,
             project_id=project_id,
             scope=scope,
+            include_archived=include_archived,
         )
     }
 
@@ -1652,6 +2002,222 @@ def resolve_approval(approval_id: str, request: ApprovalDecisionRequest):
     return item.to_public_dict()
 
 
+# ---------- P1-2：建助手提案卡与聊天 ≠ 派活接口 ----------
+
+
+@app.get("/api/bots/proposals", response_model=BotProposalListResponse)
+def list_bot_proposals(session_id: str | None = None, status: str | None = None):
+    return {"proposals": proposal_store.list_proposals(session_id=session_id, status=status)}
+
+
+@app.post("/api/bots/proposals", response_model=BotProposalPayload, status_code=201)
+def create_bot_proposal(request: BotProposalCreateRequest):
+    return _create_proposal_record(
+        request.model_dump(exclude={"sync_to_inbox", "source_bot_id", "source_session_id", "project_id"}),
+        source_bot_id=request.source_bot_id,
+        source_session_id=request.source_session_id,
+        project_id=request.project_id,
+        sync_to_inbox=request.sync_to_inbox,
+    )
+
+
+@app.get("/api/bots/proposals/{proposal_id}", response_model=BotProposalPayload)
+def get_bot_proposal(proposal_id: str):
+    prop = proposal_store.get_proposal(proposal_id)
+    if prop is None:
+        raise HTTPException(status_code=404, detail=f"建助手提案 {proposal_id!r} 不存在")
+    return prop
+
+
+@app.post("/api/bots/proposals/{proposal_id}/resolve", response_model=BotProposalResolveResponse)
+def resolve_bot_proposal(proposal_id: str, request: BotProposalResolveRequest):
+    prop = proposal_store.get_proposal(proposal_id)
+    if prop is None:
+        raise HTTPException(status_code=404, detail=f"建助手提案 {proposal_id!r} 不存在")
+
+    if prop["status"] == "created":
+        return {
+            "proposal": prop,
+            "created_bots": prop.get("created_bots") or [],
+            "dispatched_tasks": [],
+        }
+    if prop["status"] == "rejected" and request.action == "reject":
+        return {"proposal": prop, "created_bots": [], "dispatched_tasks": []}
+    if prop["status"] != "pending":
+        raise HTTPException(status_code=409, detail=f"建助手提案 {proposal_id!r} 状态已为 {prop['status']}，不可重复处理")
+
+    if request.action == "reject":
+        rejected = proposal_store.mark_rejected(proposal_id)
+        linked_inbox_id = prop.get("inbox_item_id")
+        if linked_inbox_id:
+            inbox_store.resolve_item(
+                str(linked_inbox_id),
+                option_id="reject",
+                decision="rejected",
+                reply_text="已取消建助手",
+                mark_done=True,
+            )
+        return {"proposal": rejected, "created_bots": [], "dispatched_tasks": []}
+
+    all_items = prop.get("items") or []
+    selected_set = set(request.selected_item_ids) if request.selected_item_ids is not None else None
+    target_items = [
+        it for it in all_items
+        if selected_set is None or it.get("item_id") in selected_set
+    ]
+    if not target_items:
+        msg = "请至少勾选一位要创建的助手。"
+        proposal_store.set_error(proposal_id, msg)
+        raise HTTPException(status_code=400, detail=msg)
+
+    # 1. 事前冲突与通道校验（绝不留下半成品目录）
+    seen_ids: set[str] = set()
+    for it in target_items:
+        explicit_id = (str(it.get("bot_id") or "").strip()) or None
+        if explicit_id:
+            try:
+                bot_store.validate_bot_id(explicit_id)
+            except InvalidBotIdError as exc:
+                proposal_store.set_error(proposal_id, str(exc))
+                raise HTTPException(status_code=400, detail=str(exc))
+            if explicit_id in seen_ids or bot_store.get_bot(explicit_id) is not None:
+                msg = f"Bot ID {explicit_id!r} 已存在冲突，请更换 ID 后重试。"
+                proposal_store.set_error(proposal_id, msg)
+                raise HTTPException(status_code=409, detail=msg)
+            seen_ids.add(explicit_id)
+        try:
+            _validate_proposal_item_channel(it)
+        except HTTPException as exc:
+            proposal_store.set_error(proposal_id, str(exc.detail))
+            raise
+
+    # 2. 原子批量创建；任一项失败立即清理本批新建目录，保证不残留半成品
+    created_ids: list[str] = []
+    created_bots_meta: list[dict[str, Any]] = []
+    dispatched_tasks: list[dict[str, Any]] = []
+    item_updates: dict[str, dict[str, Any]] = {}
+
+    try:
+        for it in target_items:
+            rec = bot_store.create_bot({
+                "id": it.get("bot_id"),
+                "name": it["bot_name"],
+                "role": it.get("role") or "个人助手",
+                "theme_color": it.get("theme_color") or "#10B981",
+                "is_leader": False,
+                "provider": it.get("recommended_provider") or "any",
+                "default_model": it.get("recommended_model"),
+                "cli_agent": (
+                    it.get("recommended_cli_agent")
+                    if it.get("recommended_channel") == "local_cli"
+                    else None
+                ),
+                "permission_mode": it.get("permission_mode") or "accept_edits",
+                "tagline": it.get("tagline") or "",
+                "soul": it.get("soul_draft") or None,
+            })
+            created_ids.append(rec["id"])
+            entry_meta: dict[str, Any] = {
+                "bot_id": rec["id"],
+                "bot_name": rec["name"],
+                "role": rec["role"],
+                "theme_color": rec["theme_color"],
+                "dispatch_item_id": None,
+                "dispatch_session_id": None,
+            }
+            created_bots_meta.append(entry_meta)
+            item_updates[it["item_id"]] = {
+                "created_bot_id": rec["id"],
+                "dispatch_item_id": None,
+                "dispatch_session_id": None,
+            }
+
+        if request.auto_dispatch:
+            for it, meta in zip(target_items, created_bots_meta):
+                task_text = (str(it.get("initial_task") or prop.get("initial_task") or "")).strip()
+                if not task_text:
+                    continue
+                dispatched = _dispatch_task_to_bot(
+                    target_bot_id=meta["bot_id"],
+                    title=f"首项任务 · {meta['bot_name']}",
+                    task=task_text,
+                    project_id=prop.get("project_id"),
+                    parent_session_id=prop.get("source_session_id"),
+                    source_bot_id=prop.get("source_bot_id"),
+                    proposal_id=proposal_id,
+                    run_in_background=True,
+                )
+                meta["dispatch_item_id"] = dispatched["item"]["id"]
+                meta["dispatch_session_id"] = dispatched["session_id"]
+                item_updates[it["item_id"]]["dispatch_item_id"] = dispatched["item"]["id"]
+                item_updates[it["item_id"]]["dispatch_session_id"] = dispatched["session_id"]
+                dispatched_tasks.append(dispatched)
+    except BotAlreadyExistsError as exc:
+        for cid in created_ids:
+            try:
+                bot_store.delete_bot(cid)
+            except Exception:
+                shutil.rmtree(bot_store.base_dir / cid, ignore_errors=True)
+        proposal_store.set_error(proposal_id, str(exc))
+        raise HTTPException(status_code=409, detail=str(exc))
+    except HTTPException as exc:
+        for cid in created_ids:
+            try:
+                bot_store.delete_bot(cid)
+            except Exception:
+                shutil.rmtree(bot_store.base_dir / cid, ignore_errors=True)
+        proposal_store.set_error(proposal_id, str(exc.detail))
+        raise
+    except Exception as exc:
+        for cid in created_ids:
+            try:
+                bot_store.delete_bot(cid)
+            except Exception:
+                shutil.rmtree(bot_store.base_dir / cid, ignore_errors=True)
+        err_detail = f"创建助手失败并已清理残留目录：{type(exc).__name__}: {exc}"
+        proposal_store.set_error(proposal_id, err_detail)
+        raise HTTPException(status_code=500, detail=err_detail)
+
+    updated_prop = proposal_store.mark_created(
+        proposal_id,
+        created_bots=created_bots_meta,
+        item_updates=item_updates,
+    )
+    linked_inbox_id = prop.get("inbox_item_id")
+    if linked_inbox_id:
+        inbox_store.resolve_item(
+            str(linked_inbox_id),
+            option_id="confirm",
+            decision="approved",
+            reply_text="已确认并创建助手",
+            mark_done=True,
+        )
+    return {
+        "proposal": updated_prop,
+        "created_bots": created_bots_meta,
+        "dispatched_tasks": dispatched_tasks,
+    }
+
+
+@app.post("/api/tasks/dispatch", response_model=TaskDispatchResponse, status_code=201)
+def dispatch_task_api(request: TaskDispatchRequest):
+    dispatched = _dispatch_task_to_bot(
+        target_bot_id=request.target_bot_id,
+        title=request.title,
+        task=request.task,
+        project_id=request.project_id,
+        parent_session_id=request.parent_session_id,
+        source_bot_id=request.source_bot_id,
+        run_in_background=request.run_in_background,
+    )
+    return {
+        "item": dispatched["item"],
+        "session_id": dispatched["session_id"],
+        "bot_id": dispatched["bot_id"],
+        "bot_name": dispatched["bot_name"],
+    }
+
+
 # ---------- 收件箱接口（行动指挥台 + 灵动岛前哨联动） ----------
 
 
@@ -1660,8 +2226,14 @@ def list_inbox_items(
     status: str | None = None,
     kind: str | None = None,
     project_id: str | None = None,
+    parent_session_id: str | None = None,
 ):
-    items, counts = inbox_store.list_items(status=status, kind=kind, project_id=project_id)
+    items, counts = inbox_store.list_items(
+        status=status,
+        kind=kind,
+        project_id=project_id,
+        parent_session_id=parent_session_id,
+    )
     return {"items": items, "counts": counts}
 
 
@@ -1680,6 +2252,7 @@ def create_inbox_item(request: InboxCreateRequest):
         project_name=project_name,
         session_id=request.session_id,
         group_id=request.group_id,
+        parent_session_id=request.parent_session_id,
         options=[opt.model_dump() for opt in request.options],
     )
 
@@ -1714,7 +2287,7 @@ def resolve_inbox_item(item_id: str, request: InboxResolveRequest):
             reply_text=request.reply_text,
             mark_done=request.mark_done,
         )
-    elif existing.get("kind") in ("decision", "action") and request.resume_bot and (existing.get("bot_id") or existing.get("group_id")):
+    elif existing.get("kind") in ("decision", "action", "task") and request.resume_bot and (existing.get("bot_id") or existing.get("group_id")):
         updated = inbox_store.resolve_item(
             item_id,
             option_id=request.option_id,
@@ -1753,6 +2326,57 @@ def patch_inbox_item(item_id: str, request: InboxPatchRequest):
     updated = inbox_store.update_status(item_id, request.status)
     if updated is None:
         raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+    sid = updated.get("session_id")
+    if sid and updated.get("kind") == "task":
+        sessions.set_session_archived(str(sid), request.status == "archived")
+    return updated
+
+
+@app.post("/inbox/{item_id}/unarchive", response_model=InboxItemRecord)
+def unarchive_inbox_item(item_id: str):
+    updated = inbox_store.unarchive_item(item_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+    sid = updated.get("session_id")
+    if sid and updated.get("kind") == "task":
+        sessions.set_session_archived(str(sid), False)
+    return updated
+
+
+@app.post("/inbox/{item_id}/reply", response_model=InboxItemRecord)
+def reply_inbox_item_discussion(item_id: str, request: InboxReplyRequest):
+    """在收件箱/助手事项讨论区发消息：直接透传进底层子会话并唤醒继续执行。"""
+    existing = inbox_store.get_item(item_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+
+    msg = request.message.strip()
+    will_resume = bool(request.resume_bot and (existing.get("bot_id") or existing.get("group_id")))
+    updated = inbox_store.append_timeline_entry(
+        item_id,
+        actor="owner",
+        actor_name="主人",
+        text=msg,
+        status_after=("in_progress" if will_resume else None),
+        task_phase_label=("已接收补充指示，继续执行" if existing.get("kind") == "task" and will_resume else None),
+        failed=(False if existing.get("kind") == "task" and will_resume else None),
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+
+    sid = updated.get("session_id")
+    if will_resume:
+        _spawn_bot_resume_for_inbox_item(updated, msg, raw_passthrough=True)
+    elif sid:
+        try:
+            child_bot = sessions.get_session(
+                str(sid),
+                bot_id=updated.get("bot_id"),
+                project_id=updated.get("project_id"),
+            )
+            child_bot.memory.add_user(msg)
+        except Exception:
+            pass
     return updated
 
 
@@ -1853,23 +2477,22 @@ def chat_stream(request: ChatRequest):
             explicit_override=explicit_override,
             bot_id=request.bot_id,
         )
-        cli_turn_meta: dict[str, Any] = {"cleaned_answer": None, "created": []}
+        cli_turn_meta: dict[str, Any] = {
+            "cleaned_answer": None,
+            "created": [],
+            "proposals": [],
+            "dispatches": [],
+        }
 
         def _save_cli_turn(ans: str) -> None:
-            cleaned_ans, blocks = extract_cli_ask_owner_blocks(ans)
+            cleaned_ans = _process_cli_orchestration_blocks(
+                ans,
+                bot_id=request.bot_id,
+                session_id=request.session_id,
+                project_id=request.project_id,
+                meta=cli_turn_meta,
+            )
             cli_turn_meta["cleaned_answer"] = cleaned_ans
-            for blk in blocks:
-                rec = _create_or_reask_owner_item(
-                    title=blk["title"],
-                    context=blk["context"],
-                    ask_type=blk.get("ask_type") or "decision",
-                    options=blk.get("options"),
-                    recommended_index=blk.get("recommended_index", 0),
-                    bot_id=request.bot_id,
-                    session_id=request.session_id,
-                    project_id=request.project_id,
-                )
-                cli_turn_meta["created"].append(rec)
             skybot.memory.add_user(request.question)
             skybot.memory.add_assistant(cleaned_ans)
 
@@ -1902,20 +2525,14 @@ def chat_stream(request: ChatRequest):
                         if cli_turn_meta["cleaned_answer"] is not None:
                             event = {**event, "answer": cli_turn_meta["cleaned_answer"]}
                         else:
-                            cleaned_ans, blocks = extract_cli_ask_owner_blocks(str(event.get("answer") or ""))
+                            cleaned_ans = _process_cli_orchestration_blocks(
+                                str(event.get("answer") or ""),
+                                bot_id=request.bot_id,
+                                session_id=request.session_id,
+                                project_id=request.project_id,
+                                meta=cli_turn_meta,
+                            )
                             event = {**event, "answer": cleaned_ans}
-                            for blk in blocks:
-                                rec = _create_or_reask_owner_item(
-                                    title=blk["title"],
-                                    context=blk["context"],
-                                    ask_type=blk.get("ask_type") or "decision",
-                                    options=blk.get("options"),
-                                    recommended_index=blk.get("recommended_index", 0),
-                                    bot_id=request.bot_id,
-                                    session_id=request.session_id,
-                                    project_id=request.project_id,
-                                )
-                                cli_turn_meta["created"].append(rec)
                         for rec in cli_turn_meta["created"]:
                             yield _sse({
                                 "type": "inbox_created",
@@ -1924,6 +2541,23 @@ def chat_stream(request: ChatRequest):
                                 "title": rec["title"],
                                 "bot_id": request.bot_id,
                             }).encode("utf-8")
+                        for prop in cli_turn_meta["proposals"]:
+                            yield _sse({
+                                "type": "bot_proposal",
+                                "proposal": prop,
+                                "bot_id": request.bot_id,
+                            }).encode("utf-8")
+                        for disp in cli_turn_meta["dispatches"]:
+                            yield _sse({
+                                "type": "task_dispatched",
+                                "item_id": disp["item"]["id"],
+                                "session_id": disp["session_id"],
+                                "parent_session_id": disp.get("parent_session_id"),
+                                "bot_id": disp["bot_id"],
+                                "bot_name": disp["bot_name"],
+                                "title": disp["title"],
+                                "status": disp["status"],
+                            }).encode("utf-8")
                     if event.get("type") in ("done", "error"):
                         _record_stream_inbox_event(
                             event,
@@ -1931,7 +2565,11 @@ def chat_stream(request: ChatRequest):
                             bot_id=request.bot_id,
                             session_id=request.session_id,
                             project_id=request.project_id,
-                            suppress_result=bool(cli_turn_meta["created"]),
+                            suppress_result=bool(
+                                cli_turn_meta["created"]
+                                or cli_turn_meta["proposals"]
+                                or cli_turn_meta["dispatches"]
+                            ),
                         )
                     yield _sse(event).encode("utf-8")
             finally:
@@ -1989,12 +2627,17 @@ def chat_stream(request: ChatRequest):
         bot_id=request.bot_id,
     )
     created_items_out: list[dict] = []
+    created_proposals_out: list[dict] = []
+    created_dispatches_out: list[dict] = []
     if request.bot_id:
         turn_tools, turn_executor = _make_ask_owner_turn_tool(
             bot_id=request.bot_id,
             session_id=request.session_id,
             project_id=request.project_id,
             created_items_out=created_items_out,
+            created_proposals_out=created_proposals_out,
+            created_dispatches_out=created_dispatches_out,
+            enable_orchestration_tools=True,
         )
     else:
         turn_tools, turn_executor = None, None
@@ -2020,6 +2663,8 @@ def chat_stream(request: ChatRequest):
             reasoning_effort=reasoning_effort,
         )
         emitted_inbox_idx = 0
+        emitted_prop_idx = 0
+        emitted_disp_idx = 0
         try:
             while True:
                 event = await run_in_threadpool(_next_event, stream)
@@ -2033,6 +2678,27 @@ def chat_stream(request: ChatRequest):
                         "title": rec["title"],
                         "bot_id": request.bot_id,
                     }).encode("utf-8")
+                while emitted_prop_idx < len(created_proposals_out):
+                    prop = created_proposals_out[emitted_prop_idx]
+                    emitted_prop_idx += 1
+                    yield _sse({
+                        "type": "bot_proposal",
+                        "proposal": prop,
+                        "bot_id": request.bot_id,
+                    }).encode("utf-8")
+                while emitted_disp_idx < len(created_dispatches_out):
+                    disp = created_dispatches_out[emitted_disp_idx]
+                    emitted_disp_idx += 1
+                    yield _sse({
+                        "type": "task_dispatched",
+                        "item_id": disp["item"]["id"],
+                        "session_id": disp["session_id"],
+                        "parent_session_id": disp.get("parent_session_id"),
+                        "bot_id": disp["bot_id"],
+                        "bot_name": disp["bot_name"],
+                        "title": disp["title"],
+                        "status": disp["status"],
+                    }).encode("utf-8")
                 if event is _STREAM_END:
                     break
                 if event.get("type") in ("done", "error"):
@@ -2042,7 +2708,9 @@ def chat_stream(request: ChatRequest):
                         bot_id=request.bot_id,
                         session_id=request.session_id,
                         project_id=request.project_id,
-                        suppress_result=bool(created_items_out),
+                        suppress_result=bool(
+                            created_items_out or created_proposals_out or created_dispatches_out
+                        ),
                     )
                 # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
                 # 中文会乱码，所以统一由 json.dumps(ensure_ascii=False) + 这里的编码处理。

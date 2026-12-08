@@ -23,7 +23,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INBOX_FILE = _PROJECT_ROOT / "data" / "inbox" / "items.json"
 
 _PRIORITY_WEIGHT = {"high": 0, "normal": 1, "low": 2}
-_KIND_WEIGHT = {"approval": 0, "action": 1, "decision": 2, "error": 3, "mention": 4, "result": 5}
+_KIND_WEIGHT = {"approval": 0, "action": 1, "decision": 2, "task": 3, "error": 4, "mention": 5, "result": 6}
 _STATUS_WEIGHT = {"needs_you": 0, "in_progress": 1, "unread": 2, "done": 3, "archived": 4}
 
 
@@ -64,6 +64,7 @@ class InboxStore:
         for item in items:
             if isinstance(item, dict) and item.get("id"):
                 item.setdefault("timeline", [])
+                item.setdefault("failed", False)
                 valid.append(item)
         return valid
 
@@ -134,14 +135,21 @@ class InboxStore:
         status: str | None = None,
         kind: str | None = None,
         project_id: str | None = None,
+        parent_session_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, int]]:
         with self._lock:
             counts = self._compute_counts_locked()
             matched: list[dict[str, Any]] = []
             for item in self._items:
-                if status and status != "all" and item.get("status") != status:
-                    continue
+                if status and status != "all":
+                    if status == "active":
+                        if item.get("status") not in ("needs_you", "in_progress"):
+                            continue
+                    elif item.get("status") != status:
+                        continue
                 if kind and kind != "all" and item.get("kind") != kind:
+                    continue
+                if parent_session_id and item.get("parent_session_id") != parent_session_id:
                     continue
                 if project_id:
                     if project_id == "__personal__":
@@ -203,16 +211,26 @@ class InboxStore:
         project_name: str | None = None,
         session_id: str | None = None,
         group_id: str | None = None,
+        parent_session_id: str | None = None,
+        dispatched_by_bot_id: str | None = None,
+        dispatched_by_bot_name: str | None = None,
+        proposal_id: str | None = None,
+        task_phase_label: str | None = None,
+        failed: bool = False,
         approval_id: str | None = None,
         tool_name: str | None = None,
         tool_args: dict[str, Any] | None = None,
         options: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         now = _utc_now()
-        resolved_status = status or ("needs_you" if kind in ("approval", "action", "decision") else "unread")
+        resolved_status = status or (
+            "in_progress"
+            if kind == "task"
+            else ("needs_you" if kind in ("approval", "action", "decision") else "unread")
+        )
         normalized_options = self._normalize_options(options)
         first_actor = "bot" if bot_id else "system"
-        first_actor_name = bot_name or bot_id or "系统"
+        first_actor_name = dispatched_by_bot_name or bot_name or bot_id or "系统"
         first_text = body.strip() or title.strip()
 
         record: dict[str, Any] = {
@@ -228,6 +246,13 @@ class InboxStore:
             "project_name": project_name,
             "session_id": session_id,
             "group_id": group_id,
+            "parent_session_id": parent_session_id,
+            "dispatched_by_bot_id": dispatched_by_bot_id,
+            "dispatched_by_bot_name": dispatched_by_bot_name,
+            "proposal_id": proposal_id,
+            "previous_status": None,
+            "task_phase_label": task_phase_label,
+            "failed": bool(failed),
             "approval_id": approval_id,
             "tool_name": tool_name,
             "tool_args": dict(tool_args) if isinstance(tool_args, dict) else {},
@@ -257,10 +282,29 @@ class InboxStore:
         with self._lock:
             for item in self._items:
                 if item.get("id") == item_id:
+                    prev = item.get("status")
+                    if status == "archived" and prev != "archived":
+                        item["previous_status"] = prev
+                    elif status != "archived":
+                        item["previous_status"] = None
                     item["status"] = status
                     item["updated_at"] = _utc_now()
                     self._save_locked()
                     return copy.deepcopy(item)
+            return None
+
+    def unarchive_item(self, item_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._items:
+                if item.get("id") != item_id:
+                    continue
+                prev = item.get("previous_status")
+                restored = prev if prev in ("needs_you", "in_progress", "unread", "done") else "done"
+                item["status"] = restored
+                item["previous_status"] = None
+                item["updated_at"] = _utc_now()
+                self._save_locked()
+                return copy.deepcopy(item)
             return None
 
     def mark_all_read(self) -> int:
@@ -340,6 +384,8 @@ class InboxStore:
         title: str | None = None,
         body: str | None = None,
         kind: str | None = None,
+        task_phase_label: str | None = None,
+        failed: bool | None = None,
     ) -> dict[str, Any] | None:
         now = _utc_now()
         with self._lock:
@@ -352,6 +398,10 @@ class InboxStore:
                     item["body"] = body.strip()
                 if kind is not None:
                     item["kind"] = kind
+                if task_phase_label is not None:
+                    item["task_phase_label"] = task_phase_label
+                if failed is not None:
+                    item["failed"] = bool(failed)
                 if options is not None:
                     item["options"] = self._normalize_options(options)
                 if status_after is not None:

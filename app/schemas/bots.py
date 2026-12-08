@@ -79,6 +79,10 @@ class SessionSummary(BaseModel):
     title: str
     message_count: int
     updated_at: str
+    session_kind: Literal["chat", "task"] = "chat"
+    inbox_item_id: Optional[str] = None
+    parent_session_id: Optional[str] = None
+    archived: bool = False
 
 
 class SessionListResponse(BaseModel):
@@ -96,6 +100,10 @@ class SessionMessagesResponse(BaseModel):
     project_id: Optional[str] = None
     title: str
     updated_at: Optional[str] = None
+    session_kind: Literal["chat", "task"] = "chat"
+    inbox_item_id: Optional[str] = None
+    parent_session_id: Optional[str] = None
+    archived: bool = False
     messages: list[SessionMessageItem] = []
 
 
