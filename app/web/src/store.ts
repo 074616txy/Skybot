@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 export { useShallow }
 import { BOTS, CONVS, INITIAL_HISTORY, INITIAL_TASKS, type Bot, type ChatMessage, type Conv, type Tab, type TaskItem } from './data'
 
-export type ActiveView = 'chat' | 'map' | 'search' | 'files' | 'idea' | 'note' | 'setting' | 'wardrobe' | 'book' | 'wip'
+export type ActiveView = 'chat' | 'inbox' | 'map' | 'search' | 'files' | 'idea' | 'note' | 'setting' | 'wardrobe' | 'book' | 'wip'
 
 interface AppState {
   activeView: ActiveView

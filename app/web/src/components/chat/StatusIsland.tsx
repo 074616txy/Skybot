@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity, ChevronDown, Pause, Users, Settings2,
-  PanelRight, MoreHorizontal,
+  PanelRight, MoreHorizontal, Inbox, ArrowUpRight,
 } from 'lucide-react'
 import { TEAM_BOTS, type TeamBot } from './chatData'
 import type { StreamPhase } from '../../stores/chatStreamStore'
+import type { InboxItemRecord, InboxResolvePayload } from '../../types/api'
 
 export interface ChatWorkspaceCallbacks {
   onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
@@ -39,7 +40,7 @@ const ISLAND_STATES = [
   { id: 'handoff',   label: 'HANDOFF',   glow: '#FB7185', sub: '橘栀 → 紫璃' },
   { id: 'approve',   label: 'APPROVE',   glow: '#EF4444', sub: 'Awaiting your approval' },
 ] as const
-type StateId = typeof ISLAND_STATES[number]['id'] | 'error'
+type StateId = typeof ISLAND_STATES[number]['id'] | 'error' | 'needs_you'
 type IslandState = { id: StateId; label: string; glow: string; sub: string }
 
 const LIVE_STATES: Record<StreamPhase, IslandState> = {
@@ -49,6 +50,20 @@ const LIVE_STATES: Record<StreamPhase, IslandState> = {
   responding:   { id: 'chatting', label: 'RESPONDING',   glow: '#22D3EE', sub: '正在输出…' },
   handoff:      { id: 'handoff',  label: 'HANDOFF',      glow: '#FB7185', sub: '任务交接中' },
   error:        { id: 'error',    label: 'ERROR',        glow: '#EF4444', sub: '生成失败' },
+}
+
+const APPROVE_OUTPOST_STATE: IslandState = {
+  id: 'approve',
+  label: 'APPROVE',
+  glow: '#EF4444',
+  sub: '高危操作等待审批',
+}
+
+const NEEDS_YOU_OUTPOST_STATE: IslandState = {
+  id: 'needs_you',
+  label: 'NEEDS YOU',
+  glow: '#F59E0B',
+  sub: '需要你的决策',
 }
 
 // ── 状态图标（纯内联 SVG）────────────────────────────────────────────────────
@@ -114,6 +129,15 @@ function StateIcon({ id, glow }: { id: StateId; glow: string }) {
       <path d="M12 9 L7 9 M9 7 L7 9 L9 11" stroke={glow} strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.9">
         <animate attributeName="opacity" values="0.4;0.9;0.4" dur="1.2s" repeatCount="indefinite" />
       </path>
+    </svg>
+  )
+  if (id === 'needs_you') return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke={glow} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="7" cy="7" r="5" opacity="0.85">
+        <animate attributeName="opacity" values="0.95;0.45;0.95" dur="1.4s" repeatCount="indefinite" />
+      </circle>
+      <path d="M5.6 5.5a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.8.6-.8 1.2" />
+      <circle cx="7" cy="9.9" r="0.6" fill={glow} stroke="none" />
     </svg>
   )
   // approve
@@ -222,12 +246,22 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
-  st, demo, bot, subOverride, onCycleState, onOpenBot, onAbort,
+  st, demo, bot, subOverride, isOutpost, topNeedsYou, needsYouCount = 0, inboxBadgeCount = 0,
+  resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
+  onCycleState, onOpenBot, onAbort,
 }: {
   st: IslandState
   demo: boolean
   bot: TeamBot
   subOverride?: string
+  isOutpost?: boolean
+  topNeedsYou?: InboxItemRecord | null
+  needsYouCount?: number
+  inboxBadgeCount?: number
+  resolvingInboxIds?: Record<string, boolean>
+  onResolveInboxItem?: (item: InboxItemRecord, payload: InboxResolvePayload) => void
+  onOpenInbox?: () => void
+  onNavigateToInboxSource?: (item: InboxItemRecord) => void
   onCycleState: () => void
   onOpenBot: (id: string) => void
   onAbort?: () => void
@@ -314,10 +348,15 @@ function IslandPill({
         </span>
         {/* 中：状态标签 */}
         <span
-          className="relative z-10 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none"
+          className="relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none"
           style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
         >
-          {st.label}
+          <span className="truncate">{st.label}</span>
+          {isOutpost && needsYouCount > 1 && (
+            <span className="text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0">
+              +{needsYouCount - 1}
+            </span>
+          )}
         </span>
         {/* 右：状态图标 */}
         <span className="relative z-10 flex items-center">
@@ -359,7 +398,28 @@ function IslandPill({
               <StateIcon id={st.id} glow={glow} />
             </div>
 
-            {/* Layer 2: A2A 接力链 + 进度条 */}
+            {/* Layer 2: A2A 接力链 + 进度条（Demo）或 收件箱前哨单条摘要卡（Live） */}
+            {!demo && isOutpost && topNeedsYou && (
+              <div className="px-4 pb-2.5 flex flex-col gap-1.5">
+                <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 flex flex-col gap-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {topNeedsYou.tool_name && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#EF4444]/15 border border-[#EF4444]/30 text-[#FCA5A5] shrink-0">
+                        {topNeedsYou.tool_name}
+                      </span>
+                    )}
+                    <span className="text-[12px] font-medium text-zinc-100 truncate">
+                      {topNeedsYou.title}
+                    </span>
+                  </div>
+                  {topNeedsYou.body && (
+                    <div className="text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">
+                      {topNeedsYou.body}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {demo && <div className="px-4 pb-3 flex flex-col gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-mono">
                 <span className="text-[#F5E6C8]">白珑</span>
@@ -384,8 +444,73 @@ function IslandPill({
               </div>
             </div>}
 
-            {/* Layer 3: 操控键 */}
-            {onAbort ? (
+            {/* Layer 3: 前哨 1 秒盲操按钮区 / 终止流控制 */}
+            {!demo && isOutpost && topNeedsYou && onResolveInboxItem ? (
+              <div className="px-4 pb-3 flex flex-wrap items-center justify-center gap-2">
+                {topNeedsYou.kind === 'approval' ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
+                      onClick={() => onResolveInboxItem(topNeedsYou, { decision: 'approved', option_id: 'approved' })}
+                      className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
+                    >
+                      ✓ 允许执行
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
+                      onClick={() => onResolveInboxItem(topNeedsYou, { decision: 'rejected', option_id: 'rejected' })}
+                      className="bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer"
+                    >
+                      ✕ 拒绝
+                    </button>
+                  </>
+                ) : topNeedsYou.options.length > 0 ? (
+                  topNeedsYou.options.slice(0, 3).map(opt => {
+                    const isPrimary = opt.recommended || opt.style === 'primary'
+                    const isDanger = opt.style === 'danger'
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
+                        onClick={() => onResolveInboxItem(topNeedsYou, { option_id: opt.id })}
+                        className={[
+                          'rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border',
+                          isPrimary
+                            ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium'
+                            : isDanger
+                              ? 'bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]'
+                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200',
+                        ].join(' ')}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
+                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'confirm', decision: 'approved' })}
+                      className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
+                    >
+                      ✓ 确认继续
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
+                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'defer', decision: 'rejected' })}
+                      className="bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer"
+                    >
+                      ✕ 暂缓
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : onAbort ? (
               <div className="px-4 pb-3 flex items-center justify-center">
                 <button type="button" onClick={() => { onAbort(); setOpen(false) }} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">✕ 终止</button>
               </div>
@@ -430,6 +555,31 @@ function IslandPill({
                   </button>
                 ))}
               </div>
+              {!demo && (
+                <div className="flex items-center gap-2">
+                  {isOutpost && topNeedsYou && (topNeedsYou.session_id || topNeedsYou.group_id || topNeedsYou.bot_id) && onNavigateToInboxSource && (
+                    <button
+                      type="button"
+                      onClick={() => { onNavigateToInboxSource(topNeedsYou); setOpen(false) }}
+                      className="flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+                      title="跳转到原项目对话"
+                    >
+                      <ArrowUpRight size={11} />
+                      <span>原对话</span>
+                    </button>
+                  )}
+                  {onOpenInbox && (inboxBadgeCount > 0 || isOutpost) && (
+                    <button
+                      type="button"
+                      onClick={() => { onOpenInbox(); setOpen(false) }}
+                      className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] text-zinc-200 transition-colors cursor-pointer"
+                    >
+                      <Inbox size={10} />
+                      <span>收件箱 ({inboxBadgeCount || needsYouCount}) ↗</span>
+                    </button>
+                  )}
+                </div>
+              )}
               {demo && <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono text-zinc-500">4.2s · 3 tools</span>
                 <button
@@ -526,7 +676,12 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 }
 
 // ── TopBar ───────────────────────────────────────────────────────────────────
-export function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer }: {
+export function TopBar({
+  demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
+  onToggleTrace, onToggleHandoff, onOpenRightDrawer,
+  topNeedsYou, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
+  onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
+}: {
   demo: boolean
   bot: TeamBot
   phase: StreamPhase
@@ -536,11 +691,32 @@ export function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, sho
   showTrace: boolean; showHandoff: boolean
   onToggleTrace: () => void; onToggleHandoff: () => void
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
+  topNeedsYou?: InboxItemRecord | null
+  needsYouCount?: number
+  inboxBadgeCount?: number
+  resolvingInboxIds?: Record<string, boolean>
+  onResolveInboxItem?: (item: InboxItemRecord, payload: InboxResolvePayload) => void
+  onOpenInbox?: () => void
+  onNavigateToInboxSource?: (item: InboxItemRecord) => void
 }) {
   const [demoIdx, setDemoIdx] = useState(0)
-  const st = demo ? ISLAND_STATES[demoIdx] : LIVE_STATES[phase]
-  const subOverride = phase === 'tool_running' && toolDetail ? `正在调用 ${toolDetail}`
-    : phase === 'error' ? errorDetail : undefined
+  const isApprovalOutpost = !demo && topNeedsYou?.kind === 'approval'
+  const isDecisionOutpost = !demo && topNeedsYou?.kind === 'decision' && (phase === 'idle' || phase === 'error')
+  const isOutpost = isApprovalOutpost || isDecisionOutpost
+  const st = demo
+    ? ISLAND_STATES[demoIdx]
+    : isApprovalOutpost
+      ? APPROVE_OUTPOST_STATE
+      : isDecisionOutpost
+        ? NEEDS_YOU_OUTPOST_STATE
+        : LIVE_STATES[phase]
+  const subOverride = isOutpost && topNeedsYou
+    ? `${topNeedsYou.project_name || '个人对话'} · ${topNeedsYou.bot_name || bot.name}`
+    : phase === 'tool_running' && toolDetail
+      ? `正在调用 ${toolDetail}`
+      : phase === 'error'
+        ? errorDetail
+        : undefined
   const cycleDemo = () => setDemoIdx(i => (i + 1) % ISLAND_STATES.length)
 
   return (
@@ -574,6 +750,14 @@ export function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, sho
           demo={demo}
           bot={bot}
           subOverride={subOverride}
+          isOutpost={isOutpost}
+          topNeedsYou={topNeedsYou}
+          needsYouCount={needsYouCount}
+          inboxBadgeCount={inboxBadgeCount}
+          resolvingInboxIds={resolvingInboxIds}
+          onResolveInboxItem={onResolveInboxItem}
+          onOpenInbox={onOpenInbox}
+          onNavigateToInboxSource={onNavigateToInboxSource}
           onCycleState={cycleDemo}
           onOpenBot={id => onOpenRightDrawer('bot', id)}
           onAbort={onAbort}

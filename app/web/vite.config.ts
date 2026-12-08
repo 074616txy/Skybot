@@ -20,6 +20,7 @@ export default defineConfig({
       '/projects':  { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/groups':       { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/approvals':    { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/inbox':        { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/local-agents': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },

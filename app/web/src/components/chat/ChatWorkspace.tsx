@@ -6,7 +6,9 @@ import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
-import type { LiveMessage } from '../../types/api'
+import { selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
+import { useStore } from '../../store'
+import type { InboxItemRecord, LiveMessage } from '../../types/api'
 
 const EMPTY_MESSAGES: LiveMessage[] = []
 
@@ -78,6 +80,14 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const resolveApproval = useChatStreamStore(s => s.resolveApproval)
   const sendGroupMessage = useChatStreamStore(s => s.sendGroupMessage)
   const stopGroupStream = useChatStreamStore(s => s.stopGroupStream)
+  const openGroupChat = useChatStreamStore(s => s.openGroupChat)
+
+  const setActiveView = useStore(s => s.setActiveView)
+  const inboxItems = useInboxStore(s => s.items)
+  const inboxCounts = useInboxStore(s => s.counts)
+  const resolvingInboxIds = useInboxStore(s => s.resolvingIds)
+  const resolveInboxItem = useInboxStore(s => s.resolveItem)
+  const topNeedsYou = selectTopNeedsYou(inboxItems)
 
   const activeGroup = groups.find(g => g.id === activeGroupId)
   const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : undefined
@@ -150,12 +160,25 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     setCtxUsed(0)
   }
 
+  function handleNavigateFromOutpost(item: InboxItemRecord) {
+    if (item.group_id) {
+      openGroupChat(item.group_id)
+    } else {
+      openSingleChat(
+        item.bot_id ?? undefined,
+        item.session_id ?? undefined,
+        item.project_id ?? null,
+      )
+    }
+    setActiveView('chat')
+  }
+
   return (
     <section
       aria-label={isGroup ? (activeGroup?.name || '团队主群聊') : `${bot.name} 1v1`}
       className="flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative"
     >
-      {/* 悬浮渐隐顶栏：单聊与群聊均走真实流式状态 */}
+      {/* 悬浮渐隐顶栏：单聊、群聊与收件箱前哨状态联动 */}
       <TopBar
         demo={false}
         bot={bot}
@@ -168,6 +191,13 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleTrace={() => setShowTrace(v => !v)}
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
+        topNeedsYou={topNeedsYou}
+        needsYouCount={inboxCounts.needs_you}
+        inboxBadgeCount={inboxCounts.badge}
+        resolvingInboxIds={resolvingInboxIds}
+        onResolveInboxItem={(item, payload) => { void resolveInboxItem(item, payload) }}
+        onOpenInbox={() => setActiveView('inbox')}
+        onNavigateToInboxSource={handleNavigateFromOutpost}
       />
       {/* 项目专属单聊上下文提示条：明确区分于 Bot 个人主聊天并展示绑定目录 */}
       {!isGroup && activeProject && (

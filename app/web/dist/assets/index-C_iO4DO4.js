@@ -14819,6 +14819,44 @@ async function resolveApprovalApi(approvalId, decision, reason = "") {
   });
   return parseJsonOrThrow(res);
 }
+async function fetchInbox(params) {
+  const qs = new URLSearchParams();
+  const q = qs.toString();
+  const res = await fetch(q ? `/inbox?${q}` : "/inbox");
+  return parseJsonOrThrow(res);
+}
+async function createInboxItemApi(payload) {
+  const res = await fetch("/inbox", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
+async function resolveInboxItemApi(itemId, payload) {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
+async function updateInboxItemStatusApi(itemId, status) {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status })
+  });
+  return parseJsonOrThrow(res);
+}
+async function markAllInboxReadApi() {
+  const res = await fetch("/inbox/mark-all-read", { method: "POST" });
+  return parseJsonOrThrow(res);
+}
+async function deleteInboxItemApi(itemId) {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+  return parseJsonOrThrow(res);
+}
 async function streamChat(req, handlers, signal) {
   var _a;
   let res;
@@ -14907,6 +14945,93 @@ async function streamChat(req, handlers, signal) {
     reader.releaseLock();
   }
 }
+let approvalSyncListener = null;
+function registerApprovalSyncListener(fn) {
+  approvalSyncListener = fn;
+}
+const EMPTY_COUNTS = {
+  total: 0,
+  needs_you: 0,
+  unread: 0,
+  done: 0,
+  archived: 0,
+  badge: 0
+};
+const KIND_RANK = {
+  approval: 0,
+  decision: 1,
+  error: 2,
+  mention: 3,
+  result: 4
+};
+const PRIO_RANK = {
+  high: 0,
+  normal: 1,
+  low: 2
+};
+function selectTopNeedsYou(items) {
+  const pending = items.filter((it) => it.status === "needs_you");
+  if (!pending.length) return null;
+  pending.sort((a, b) => {
+    const kDiff = (KIND_RANK[a.kind] ?? 9) - (KIND_RANK[b.kind] ?? 9);
+    if (kDiff !== 0) return kDiff;
+    const pDiff = (PRIO_RANK[a.priority] ?? 1) - (PRIO_RANK[b.priority] ?? 1);
+    if (pDiff !== 0) return pDiff;
+    return (b.updated_at || "").localeCompare(a.updated_at || "");
+  });
+  return pending[0] ?? null;
+}
+const useInboxStore = create((set, get) => ({
+  items: [],
+  counts: EMPTY_COUNTS,
+  loading: false,
+  resolvingIds: {},
+  error: null,
+  loadInbox: async () => {
+    try {
+      const data = await fetchInbox();
+      set({ items: data.items ?? [], counts: data.counts ?? EMPTY_COUNTS, error: null });
+    } catch (err) {
+      set({ error: err.message || "加载收件箱失败" });
+    }
+  },
+  createItem: async (payload) => {
+    const created = await createInboxItemApi(payload);
+    await get().loadInbox();
+    return created;
+  },
+  resolveItem: async (item, payload) => {
+    if (get().resolvingIds[item.id]) return item;
+    set((s) => ({ resolvingIds: { ...s.resolvingIds, [item.id]: true } }));
+    if (item.approval_id && approvalSyncListener) {
+      const dec = payload.decision ?? (payload.option_id === "rejected" ? "rejected" : "approved");
+      approvalSyncListener(item.approval_id, dec);
+    }
+    try {
+      const updated = await resolveInboxItemApi(item.id, payload);
+      await get().loadInbox();
+      return updated;
+    } finally {
+      set((s) => {
+        const next = { ...s.resolvingIds };
+        delete next[item.id];
+        return { resolvingIds: next };
+      });
+    }
+  },
+  updateStatus: async (itemId, status) => {
+    await updateInboxItemStatusApi(itemId, status);
+    await get().loadInbox();
+  },
+  markAllRead: async () => {
+    await markAllInboxReadApi();
+    await get().loadInbox();
+  },
+  deleteItem: async (itemId) => {
+    await deleteInboxItemApi(itemId);
+    await get().loadInbox();
+  }
+}));
 const DEFAULT_BOT_ID = "bot";
 const DEFAULT_GROUP_ID = "team-main";
 const DEFAULT_PROJECT_ID = "skybot-workspace";
@@ -15286,10 +15411,12 @@ const useChatStreamStore = create((set, get) => ({
             error: { message: e.message, retryable: !!e.retryable }
           }));
           set((s) => s.groupController === ctrl ? { groupPhase: "error" } : s);
+          void useInboxStore.getState().loadInbox();
         },
         onDone: () => {
           finishRun(false);
           void get().loadGroups();
+          void useInboxStore.getState().loadInbox();
         }
       },
       ctrl.signal
@@ -15408,6 +15535,7 @@ const useChatStreamStore = create((set, get) => ({
     });
     try {
       await resolveApprovalApi(approvalId, decision);
+      void useInboxStore.getState().loadInbox();
     } catch {
     }
   },
@@ -15471,43 +15599,53 @@ const useChatStreamStore = create((set, get) => ({
         onTrace: (e) => updateRun((s) => ({
           messages: updateMessage(s, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }))
         })),
-        onApprovalRequired: (e) => updateRun((s) => {
-          const card = {
-            id: `apr-${e.approval_id}`,
-            kind: "approval",
-            botId,
-            text: "",
-            time: nowTime(),
-            approvalId: e.approval_id,
-            approvalTool: e.tool,
-            approvalArgs: e.args,
-            approvalRisk: e.risk,
-            approvalSummary: e.summary,
-            approvalStatus: "pending"
-          };
-          const list = s.messages[sessionId] ?? [];
-          const idx = list.findIndex((m) => m.id === botMsg.id);
-          const updated = idx >= 0 ? [...list.slice(0, idx), card, ...list.slice(idx)] : [...list, card];
-          return {
-            phase: { ...s.phase, [botId]: "tool_running" },
-            toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
-            messages: { ...s.messages, [sessionId]: updated }
-          };
-        }),
-        onApprovalResolved: (e) => updateRun((s) => ({
-          messages: {
-            ...s.messages,
-            [sessionId]: (s.messages[sessionId] ?? []).map(
-              (m) => m.kind === "approval" && m.approvalId === e.approval_id ? { ...m, approvalStatus: e.decision } : m
-            )
-          }
-        })),
+        onApprovalRequired: (e) => {
+          updateRun((s) => {
+            const card = {
+              id: `apr-${e.approval_id}`,
+              kind: "approval",
+              botId,
+              text: "",
+              time: nowTime(),
+              approvalId: e.approval_id,
+              approvalTool: e.tool,
+              approvalArgs: e.args,
+              approvalRisk: e.risk,
+              approvalSummary: e.summary,
+              approvalStatus: "pending"
+            };
+            const list = s.messages[sessionId] ?? [];
+            const idx = list.findIndex((m) => m.id === botMsg.id);
+            const updated = idx >= 0 ? [...list.slice(0, idx), card, ...list.slice(idx)] : [...list, card];
+            return {
+              phase: { ...s.phase, [botId]: "tool_running" },
+              toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
+              messages: { ...s.messages, [sessionId]: updated }
+            };
+          });
+          void useInboxStore.getState().loadInbox();
+        },
+        onApprovalResolved: (e) => {
+          updateRun((s) => ({
+            messages: {
+              ...s.messages,
+              [sessionId]: (s.messages[sessionId] ?? []).map(
+                (m) => m.kind === "approval" && m.approvalId === e.approval_id ? { ...m, approvalStatus: e.decision } : m
+              )
+            }
+          }));
+          void useInboxStore.getState().loadInbox();
+        },
         onDone: (e) => {
           var _a;
           finish({ text: e.answer, ...((_a = e.trace) == null ? void 0 : _a.length) ? { traceSteps: e.trace.map(toTraceStep) } : {} });
           void get().loadSessions();
+          void useInboxStore.getState().loadInbox();
         },
-        onError: (e) => finish({ error: { message: e.message, retryable: !!e.retryable } })
+        onError: (e) => {
+          finish({ error: { message: e.message, retryable: !!e.retryable } });
+          void useInboxStore.getState().loadInbox();
+        }
       },
       ctrl.signal
     );
@@ -15548,6 +15686,17 @@ const useChatStreamStore = create((set, get) => ({
     await sendMessage(question.text);
   }
 }));
+registerApprovalSyncListener((approvalId, decision) => {
+  useChatStreamStore.setState((s) => {
+    const next = {};
+    for (const [sid, list] of Object.entries(s.messages)) {
+      next[sid] = list.map(
+        (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+      );
+    }
+    return { messages: next };
+  });
+});
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15653,7 +15802,7 @@ const createLucideIcon = (iconName, iconNode) => {
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$Z = [
+const __iconNode$_ = [
   [
     "path",
     {
@@ -15662,7 +15811,19 @@ const __iconNode$Z = [
     }
   ]
 ];
-const Activity = createLucideIcon("activity", __iconNode$Z);
+const Activity = createLucideIcon("activity", __iconNode$_);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$Z = [
+  ["path", { d: "M12 22V8", key: "qkxhtm" }],
+  ["path", { d: "M5 12H2a10 10 0 0 0 20 0h-3", key: "1hv3nh" }],
+  ["circle", { cx: "12", cy: "5", r: "3", key: "rqqgnr" }]
+];
+const Anchor = createLucideIcon("anchor", __iconNode$Z);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15670,11 +15831,11 @@ const Activity = createLucideIcon("activity", __iconNode$Z);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$Y = [
-  ["path", { d: "M12 22V8", key: "qkxhtm" }],
-  ["path", { d: "M5 12H2a10 10 0 0 0 20 0h-3", key: "1hv3nh" }],
-  ["circle", { cx: "12", cy: "5", r: "3", key: "rqqgnr" }]
+  ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1", key: "1wp1u1" }],
+  ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8", key: "1s80jp" }],
+  ["path", { d: "M10 12h4", key: "a56b0p" }]
 ];
-const Anchor = createLucideIcon("anchor", __iconNode$Y);
+const Archive = createLucideIcon("archive", __iconNode$Y);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16053,17 +16214,6 @@ const Inbox = createLucideIcon("inbox", __iconNode$x);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$w = [
-  ["path", { d: "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7", key: "132q7q" }],
-  ["rect", { x: "2", y: "4", width: "20", height: "16", rx: "2", key: "izxlao" }]
-];
-const Mail = createLucideIcon("mail", __iconNode$w);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$v = [
   [
     "path",
     {
@@ -16074,7 +16224,17 @@ const __iconNode$v = [
   ["path", { d: "M15 5.764v15", key: "1pn4in" }],
   ["path", { d: "M9 3.236v15", key: "1uimfh" }]
 ];
-const Map$1 = createLucideIcon("map", __iconNode$v);
+const Map$1 = createLucideIcon("map", __iconNode$w);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$v = [
+  ["path", { d: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z", key: "vv11sd" }]
+];
+const MessageCircle = createLucideIcon("message-circle", __iconNode$v);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16082,9 +16242,9 @@ const Map$1 = createLucideIcon("map", __iconNode$v);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$u = [
-  ["path", { d: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z", key: "vv11sd" }]
+  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }]
 ];
-const MessageCircle = createLucideIcon("message-circle", __iconNode$u);
+const MessageSquare = createLucideIcon("message-square", __iconNode$u);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16092,9 +16252,9 @@ const MessageCircle = createLucideIcon("message-circle", __iconNode$u);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$t = [
-  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }]
+  ["path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z", key: "a7tn18" }]
 ];
-const MessageSquare = createLucideIcon("message-square", __iconNode$t);
+const Moon = createLucideIcon("moon", __iconNode$t);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16102,9 +16262,11 @@ const MessageSquare = createLucideIcon("message-square", __iconNode$t);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$s = [
-  ["path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z", key: "a7tn18" }]
+  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
+  ["path", { d: "M9 3v18", key: "fh3hqa" }],
+  ["path", { d: "m16 15-3-3 3-3", key: "14y99z" }]
 ];
-const Moon = createLucideIcon("moon", __iconNode$s);
+const PanelLeftClose = createLucideIcon("panel-left-close", __iconNode$s);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16113,10 +16275,9 @@ const Moon = createLucideIcon("moon", __iconNode$s);
  */
 const __iconNode$r = [
   ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M9 3v18", key: "fh3hqa" }],
-  ["path", { d: "m16 15-3-3 3-3", key: "14y99z" }]
+  ["path", { d: "M15 3v18", key: "14nvp0" }]
 ];
-const PanelLeftClose = createLucideIcon("panel-left-close", __iconNode$r);
+const PanelRight = createLucideIcon("panel-right", __iconNode$r);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16124,17 +16285,6 @@ const PanelLeftClose = createLucideIcon("panel-left-close", __iconNode$r);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$q = [
-  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M15 3v18", key: "14nvp0" }]
-];
-const PanelRight = createLucideIcon("panel-right", __iconNode$q);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$p = [
   [
     "path",
     {
@@ -16143,7 +16293,18 @@ const __iconNode$p = [
     }
   ]
 ];
-const Paperclip = createLucideIcon("paperclip", __iconNode$p);
+const Paperclip = createLucideIcon("paperclip", __iconNode$q);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$p = [
+  ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", key: "zuxfzm" }],
+  ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", key: "1okwgv" }]
+];
+const Pause = createLucideIcon("pause", __iconNode$p);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16151,17 +16312,6 @@ const Paperclip = createLucideIcon("paperclip", __iconNode$p);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$o = [
-  ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", key: "zuxfzm" }],
-  ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", key: "1okwgv" }]
-];
-const Pause = createLucideIcon("pause", __iconNode$o);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$n = [
   [
     "path",
     {
@@ -16171,15 +16321,28 @@ const __iconNode$n = [
   ],
   ["path", { d: "m15 5 4 4", key: "1mk7zo" }]
 ];
-const Pencil = createLucideIcon("pencil", __iconNode$n);
+const Pencil = createLucideIcon("pencil", __iconNode$o);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$m = [["polygon", { points: "6 3 20 12 6 21 6 3", key: "1oa8hb" }]];
-const Play = createLucideIcon("play", __iconNode$m);
+const __iconNode$n = [["polygon", { points: "6 3 20 12 6 21 6 3", key: "1oa8hb" }]];
+const Play = createLucideIcon("play", __iconNode$n);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$m = [
+  ["path", { d: "M12 22v-5", key: "1ega77" }],
+  ["path", { d: "M9 8V2", key: "14iosj" }],
+  ["path", { d: "M15 8V2", key: "18g5xt" }],
+  ["path", { d: "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z", key: "osxo6l" }]
+];
+const Plug = createLucideIcon("plug", __iconNode$m);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16187,12 +16350,10 @@ const Play = createLucideIcon("play", __iconNode$m);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$l = [
-  ["path", { d: "M12 22v-5", key: "1ega77" }],
-  ["path", { d: "M9 8V2", key: "14iosj" }],
-  ["path", { d: "M15 8V2", key: "18g5xt" }],
-  ["path", { d: "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z", key: "osxo6l" }]
+  ["path", { d: "M5 12h14", key: "1ays0h" }],
+  ["path", { d: "M12 5v14", key: "s699le" }]
 ];
-const Plug = createLucideIcon("plug", __iconNode$l);
+const Plus = createLucideIcon("plus", __iconNode$l);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16200,10 +16361,12 @@ const Plug = createLucideIcon("plug", __iconNode$l);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$k = [
-  ["path", { d: "M5 12h14", key: "1ays0h" }],
-  ["path", { d: "M12 5v14", key: "s699le" }]
+  ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
+  ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
+  ["path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", key: "3uifl3" }],
+  ["path", { d: "M8 16H3v5", key: "1cv678" }]
 ];
-const Plus = createLucideIcon("plus", __iconNode$k);
+const RefreshCw = createLucideIcon("refresh-cw", __iconNode$k);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16211,12 +16374,11 @@ const Plus = createLucideIcon("plus", __iconNode$k);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$j = [
-  ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
-  ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
-  ["path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", key: "3uifl3" }],
-  ["path", { d: "M8 16H3v5", key: "1cv678" }]
+  ["path", { d: "M22 18H2a4 4 0 0 0 4 4h12a4 4 0 0 0 4-4Z", key: "1404fh" }],
+  ["path", { d: "M21 14 10 2 3 14h18Z", key: "1nzg7v" }],
+  ["path", { d: "M10 2v16", key: "1labyt" }]
 ];
-const RefreshCw = createLucideIcon("refresh-cw", __iconNode$j);
+const Sailboat = createLucideIcon("sailboat", __iconNode$j);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16224,11 +16386,10 @@ const RefreshCw = createLucideIcon("refresh-cw", __iconNode$j);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$i = [
-  ["path", { d: "M22 18H2a4 4 0 0 0 4 4h12a4 4 0 0 0 4-4Z", key: "1404fh" }],
-  ["path", { d: "M21 14 10 2 3 14h18Z", key: "1nzg7v" }],
-  ["path", { d: "M10 2v16", key: "1labyt" }]
+  ["path", { d: "m21 21-4.34-4.34", key: "14j7rj" }],
+  ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }]
 ];
-const Sailboat = createLucideIcon("sailboat", __iconNode$i);
+const Search = createLucideIcon("search", __iconNode$i);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16236,10 +16397,16 @@ const Sailboat = createLucideIcon("sailboat", __iconNode$i);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$h = [
-  ["path", { d: "m21 21-4.34-4.34", key: "14j7rj" }],
-  ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }]
+  [
+    "path",
+    {
+      d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z",
+      key: "1ffxy3"
+    }
+  ],
+  ["path", { d: "m21.854 2.147-10.94 10.939", key: "12cjpa" }]
 ];
-const Search = createLucideIcon("search", __iconNode$h);
+const Send = createLucideIcon("send", __iconNode$h);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -16812,6 +16979,18 @@ const LIVE_STATES = {
   handoff: { id: "handoff", label: "HANDOFF", glow: "#FB7185", sub: "任务交接中" },
   error: { id: "error", label: "ERROR", glow: "#EF4444", sub: "生成失败" }
 };
+const APPROVE_OUTPOST_STATE = {
+  id: "approve",
+  label: "APPROVE",
+  glow: "#EF4444",
+  sub: "高危操作等待审批"
+};
+const NEEDS_YOU_OUTPOST_STATE = {
+  id: "needs_you",
+  label: "NEEDS YOU",
+  glow: "#F59E0B",
+  sub: "需要你的决策"
+};
 function StateIcon({ id, glow }) {
   if (id === "error") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeLinecap: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5" }),
@@ -16843,6 +17022,11 @@ function StateIcon({ id, glow }) {
   if (id === "handoff") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M2 5 L7 5 M5 3 L7 5 L5 7", stroke: glow, strokeWidth: "1.2", fill: "none", strokeLinecap: "round", strokeLinejoin: "round", opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.9;0.4;0.9", dur: "1.2s", repeatCount: "indefinite" }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M12 9 L7 9 M9 7 L7 9 L9 11", stroke: glow, strokeWidth: "1.2", fill: "none", strokeLinecap: "round", strokeLinejoin: "round", opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.4;0.9;0.4", dur: "1.2s", repeatCount: "indefinite" }) })
+  ] });
+  if (id === "needs_you") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeWidth: "1.2", strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", opacity: "0.85", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.95;0.45;0.95", dur: "1.4s", repeatCount: "indefinite" }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5.6 5.5a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.8.6-.8 1.2" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "9.9", r: "0.6", fill: glow, stroke: "none" })
   ] });
   return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M7 2 L8.5 5.5 L12.5 6 L9.75 8.5 L10.5 12.5 L7 10.5 L3.5 12.5 L4.25 8.5 L1.5 6 L5.5 5.5 Z", fill: "none", stroke: glow, strokeWidth: "1.1", strokeLinejoin: "round", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "1;0.4;1", dur: "1s", repeatCount: "indefinite" }) }) });
 }
@@ -16946,6 +17130,14 @@ function IslandPill({
   demo,
   bot,
   subOverride,
+  isOutpost,
+  topNeedsYou,
+  needsYouCount = 0,
+  inboxBadgeCount = 0,
+  resolvingInboxIds,
+  onResolveInboxItem,
+  onOpenInbox,
+  onNavigateToInboxSource,
   onCycleState,
   onOpenBot,
   onAbort
@@ -17028,12 +17220,18 @@ function IslandPill({
               children: /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: working.color, size: 18 })
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "span",
             {
-              className: "relative z-10 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none",
+              className: "relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none",
               style: { textShadow: "0 1px 3px rgba(0,0,0,0.95)" },
-              children: st.label
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: st.label }),
+                isOutpost && needsYouCount > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0", children: [
+                  "+",
+                  needsYouCount - 1
+                ] })
+              ]
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex items-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow }) })
@@ -17073,6 +17271,13 @@ function IslandPill({
                   ] }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
                 ] }),
+                !demo && isOutpost && topNeedsYou && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-2.5 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 flex flex-col gap-1", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                    topNeedsYou.tool_name && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#EF4444]/15 border border-[#EF4444]/30 text-[#FCA5A5] shrink-0", children: topNeedsYou.tool_name }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-100 truncate", children: topNeedsYou.title })
+                  ] }),
+                  topNeedsYou.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 line-clamp-2 leading-relaxed", children: topNeedsYou.body })
+                ] }) }),
                 demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex flex-col gap-2", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[11px] font-mono", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F5E6C8]", children: "白珑" }),
@@ -17097,7 +17302,66 @@ function IslandPill({
                     }
                   ) })
                 ] }),
-                onAbort ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
+                !demo && isOutpost && topNeedsYou && onResolveInboxItem ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-wrap items-center justify-center gap-2", children: topNeedsYou.kind === "approval" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
+                      onClick: () => onResolveInboxItem(topNeedsYou, { decision: "approved", option_id: "approved" }),
+                      className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
+                      children: "✓ 允许执行"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
+                      onClick: () => onResolveInboxItem(topNeedsYou, { decision: "rejected", option_id: "rejected" }),
+                      className: "bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer",
+                      children: "✕ 拒绝"
+                    }
+                  )
+                ] }) : topNeedsYou.options.length > 0 ? topNeedsYou.options.slice(0, 3).map((opt) => {
+                  const isPrimary = opt.recommended || opt.style === "primary";
+                  const isDanger = opt.style === "danger";
+                  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
+                      onClick: () => onResolveInboxItem(topNeedsYou, { option_id: opt.id }),
+                      className: [
+                        "rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border",
+                        isPrimary ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium" : isDanger ? "bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]" : "bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200"
+                      ].join(" "),
+                      children: opt.label
+                    },
+                    opt.id
+                  );
+                }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
+                      onClick: () => onResolveInboxItem(topNeedsYou, { option_id: "confirm", decision: "approved" }),
+                      className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
+                      children: "✓ 确认继续"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
+                      onClick: () => onResolveInboxItem(topNeedsYou, { option_id: "defer", decision: "rejected" }),
+                      className: "bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer",
+                      children: "✕ 暂缓"
+                    }
+                  )
+                ] }) }) : onAbort ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
                   onAbort();
                   setOpen(false);
                 }, className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "✕ 终止" }) }) : demo && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: st.id === "approve" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -17135,6 +17399,43 @@ function IslandPill({
                     },
                     b.id
                   )) }),
+                  !demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                    isOutpost && topNeedsYou && (topNeedsYou.session_id || topNeedsYou.group_id || topNeedsYou.bot_id) && onNavigateToInboxSource && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          onNavigateToInboxSource(topNeedsYou);
+                          setOpen(false);
+                        },
+                        className: "flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer",
+                        title: "跳转到原项目对话",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 11 }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "原对话" })
+                        ]
+                      }
+                    ),
+                    onOpenInbox && (inboxBadgeCount > 0 || isOutpost) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          onOpenInbox();
+                          setOpen(false);
+                        },
+                        className: "flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 10 }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                            "收件箱 (",
+                            inboxBadgeCount || needsYouCount,
+                            ") ↗"
+                          ] })
+                        ]
+                      }
+                    )
+                  ] }),
                   demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono text-zinc-500", children: "4.2s · 3 tools" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -17278,10 +17579,32 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }) {
     ] })
   ] });
 }
-function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff, onToggleTrace, onToggleHandoff, onOpenRightDrawer }) {
+function TopBar({
+  demo,
+  bot,
+  phase,
+  toolDetail,
+  errorDetail,
+  onAbort,
+  showTrace,
+  showHandoff,
+  onToggleTrace,
+  onToggleHandoff,
+  onOpenRightDrawer,
+  topNeedsYou,
+  needsYouCount = 0,
+  inboxBadgeCount = 0,
+  resolvingInboxIds,
+  onResolveInboxItem,
+  onOpenInbox,
+  onNavigateToInboxSource
+}) {
   const [demoIdx, setDemoIdx] = reactExports.useState(0);
-  const st = demo ? ISLAND_STATES[demoIdx] : LIVE_STATES[phase];
-  const subOverride = phase === "tool_running" && toolDetail ? `正在调用 ${toolDetail}` : phase === "error" ? errorDetail : void 0;
+  const isApprovalOutpost = !demo && (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "approval";
+  const isDecisionOutpost = !demo && (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "decision" && (phase === "idle" || phase === "error");
+  const isOutpost = isApprovalOutpost || isDecisionOutpost;
+  const st = demo ? ISLAND_STATES[demoIdx] : isApprovalOutpost ? APPROVE_OUTPOST_STATE : isDecisionOutpost ? NEEDS_YOU_OUTPOST_STATE : LIVE_STATES[phase];
+  const subOverride = isOutpost && topNeedsYou ? `${topNeedsYou.project_name || "个人对话"} · ${topNeedsYou.bot_name || bot.name}` : phase === "tool_running" && toolDetail ? `正在调用 ${toolDetail}` : phase === "error" ? errorDetail : void 0;
   const cycleDemo = () => setDemoIdx((i) => (i + 1) % ISLAND_STATES.length);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: `
@@ -17311,6 +17634,14 @@ function TopBar({ demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace,
           demo,
           bot,
           subOverride,
+          isOutpost,
+          topNeedsYou,
+          needsYouCount,
+          inboxBadgeCount,
+          resolvingInboxIds,
+          onResolveInboxItem,
+          onOpenInbox,
+          onNavigateToInboxSource,
           onCycleState: cycleDemo,
           onOpenBot: (id) => onOpenRightDrawer("bot", id),
           onAbort
@@ -18499,7 +18830,9 @@ function SecondarySidebar() {
   const loadGroups = useChatStreamStore((s) => s.loadGroups);
   const loadBots = useBotStore((s) => s.loadBots);
   const loaded = useBotStore((s) => s.loaded);
+  const activeView = useStore((s) => s.activeView);
   const setActiveView = useStore((s) => s.setActiveView);
+  const inboxCounts = useInboxStore((s) => s.counts);
   reactExports.useEffect(() => {
     if (!loaded) void loadBots();
     void loadProjects();
@@ -18583,15 +18916,18 @@ function SecondarySidebar() {
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 pt-2.5 pb-1 shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "div",
           {
-            onClick: () => setActiveId("inbox"),
+            onClick: () => {
+              setActiveId("inbox");
+              setActiveView("inbox");
+            },
             className: [
               "flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
-              activeId === "inbox" ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"
+              activeView === "inbox" ? "bg-[#161616] text-zinc-100" : "text-zinc-400 hover:bg-[#161616] hover:text-zinc-100"
             ].join(" "),
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 15, className: "shrink-0" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 15, className: `shrink-0 ${activeView === "inbox" ? "text-[#10B981]" : ""}` }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] flex-1", children: "收件箱" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "bg-[#161616] border border-[#262626] text-[11px] text-zinc-400 px-1.5 py-0.5 rounded-full", children: "2" })
+              inboxCounts.needs_you > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[11px] font-medium text-[#F59E0B] px-1.5 py-0.5 rounded-full", children: inboxCounts.needs_you }) : inboxCounts.unread > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "bg-[#161616] border border-[#262626] text-[11px] text-zinc-300 px-1.5 py-0.5 rounded-full", children: inboxCounts.unread }) : null
             ]
           }
         ) }),
@@ -19577,6 +19913,13 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const resolveApproval = useChatStreamStore((s) => s.resolveApproval);
   const sendGroupMessage = useChatStreamStore((s) => s.sendGroupMessage);
   const stopGroupStream = useChatStreamStore((s) => s.stopGroupStream);
+  const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
+  const setActiveView = useStore((s) => s.setActiveView);
+  const inboxItems = useInboxStore((s) => s.items);
+  const inboxCounts = useInboxStore((s) => s.counts);
+  const resolvingInboxIds = useInboxStore((s) => s.resolvingIds);
+  const resolveInboxItem = useInboxStore((s) => s.resolveItem);
+  const topNeedsYou = selectTopNeedsYou(inboxItems);
   const activeGroup = groups.find((g) => g.id === activeGroupId);
   const activeProject = activeProjectId ? projects.find((p) => p.id === activeProjectId) : void 0;
   const enabledBotRecords = bots.filter((b) => b.enabled);
@@ -19634,6 +19977,18 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     }
     setCtxUsed(0);
   }
+  function handleNavigateFromOutpost(item) {
+    if (item.group_id) {
+      openGroupChat(item.group_id);
+    } else {
+      openSingleChat(
+        item.bot_id ?? void 0,
+        item.session_id ?? void 0,
+        item.project_id ?? null
+      );
+    }
+    setActiveView("chat");
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -19653,7 +20008,16 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             showHandoff,
             onToggleTrace: () => setShowTrace((v) => !v),
             onToggleHandoff: () => setShowHandoff((v) => !v),
-            onOpenRightDrawer
+            onOpenRightDrawer,
+            topNeedsYou,
+            needsYouCount: inboxCounts.needs_you,
+            inboxBadgeCount: inboxCounts.badge,
+            resolvingInboxIds,
+            onResolveInboxItem: (item, payload) => {
+              void resolveInboxItem(item, payload);
+            },
+            onOpenInbox: () => setActiveView("inbox"),
+            onNavigateToInboxSource: handleNavigateFromOutpost
           }
         ),
         !isGroup && activeProject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
@@ -20419,97 +20783,575 @@ function AutomationsPage() {
     )) }) })
   ] });
 }
-const FAKE_INBOX = [
-  { id: "i1", kind: "ask", from: "Bot 甲", fromBot: "b1", title: "需要你处理：确认 API 返回格式", body: "检查了三个接口，发现 /chat/stream 的 error 事件缺少 retryable 字段，是否补上？", origin: "Q4 研究项目", time: "2 分钟前", read: false },
-  { id: "i2", kind: "result", from: "Bot 乙", fromBot: "b2", title: "任务完成：PR #42 代码审核", body: "已审核 12 个文件，发现 2 处类型不安全，1 处潜在性能问题。已在 PR 中留评论。", origin: "网站重设计对话", time: "15 分钟前", read: false },
-  { id: "i3", kind: "mention", from: "Bot 丙", fromBot: "b3", title: "@你 · 资料检索结果", body: "找到 8 篇相关文献，核心结论：当前分块策略导致跨段语义丢失，建议改用滑动窗口。", origin: "数据清洗脚本", time: "1 小时前", read: true },
-  { id: "i4", kind: "ask", from: "Bot 丁", fromBot: "b4", title: "需要你处理：测试环境权限", body: "运行测试套件时遇到文件读取权限不足，需要你在设置里调整权限档位。", origin: "API 重构任务", time: "3 小时前", read: true },
-  { id: "i5", kind: "result", from: "Bot 甲", fromBot: "b1", title: "任务完成：每日任务简报", body: "今日共 6 个待处理事项，2 个已完成，1 个需要你决策。详见右面板任务区。", origin: "Q4 研究项目", time: "今天 09:00", read: true }
-];
 const KIND_META = {
-  ask: { label: "待处理", color: "text-[#fb923c]", bg: "bg-[#fb923c]/10" },
-  result: { label: "已完成", color: "text-[#4ade80]", bg: "bg-[#4ade80]/10" },
-  mention: { label: "提及你", color: "text-[#7c9ef8]", bg: "bg-[#7c9ef8]/10" }
-};
-function InboxPage() {
-  const [items, setItems] = reactExports.useState(FAKE_INBOX);
-  const [filter, setFilter] = reactExports.useState("all");
-  function markRead(id) {
-    setItems((prev) => prev.map((i) => i.id === id ? { ...i, read: true } : i));
+  approval: {
+    label: "高危审批",
+    badgeClass: "bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]",
+    borderAccent: "border-l-2 border-l-[#EF4444]"
+  },
+  decision: {
+    label: "待你决策",
+    badgeClass: "bg-[#F59E0B]/15 border-[#F59E0B]/35 text-[#FCD34D]",
+    borderAccent: "border-l-2 border-l-[#F59E0B]"
+  },
+  error: {
+    label: "执行异常",
+    badgeClass: "bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]",
+    borderAccent: "border-l-2 border-l-[#EF4444]"
+  },
+  result: {
+    label: "任务交付",
+    badgeClass: "bg-[#10B981]/15 border-[#10B981]/35 text-[#6EE7B7]",
+    borderAccent: "border-l-2 border-l-[#10B981]"
+  },
+  mention: {
+    label: "提及你",
+    badgeClass: "bg-sky-500/15 border-sky-500/35 text-sky-300",
+    borderAccent: "border-l-2 border-l-sky-400"
   }
-  const filtered = items.filter((i) => {
-    if (filter === "unread") return !i.read;
-    if (filter === "ask") return i.kind === "ask";
-    return true;
-  });
-  const unreadCount = items.filter((i) => !i.read).length;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 overflow-hidden bg-[#0e0e11]", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#1a1a22]", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[18px] font-semibold text-[#e8e8f0]", children: "收件箱" }),
-        unreadCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-[20px] h-5 flex items-center justify-center rounded-full bg-[#7c9ef8] text-[#0e0e11] text-[11px] font-bold px-1.5", children: unreadCount })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1 bg-[#14141a] border border-[#22222c] rounded-lg p-0.5", children: ["all", "unread", "ask"].map((f) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          onClick: () => setFilter(f),
-          className: `px-3 py-1 text-[12px] rounded-md transition-colors duration-[180ms] ${filter === f ? "bg-[#22222c] text-[#e8e8f0]" : "text-[#5a5a70] hover:text-[#c8c8d8]"}`,
-          children: { all: "全部", unread: "未读", ask: "待处理" }[f]
-        },
-        f
-      )) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto", children: filtered.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center justify-center gap-2 py-16 text-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Mail, { size: 32, strokeWidth: 1, className: "text-[#2e2e3a]" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[13px] text-[#3e3e4e]", children: [
-        "没有",
-        filter === "unread" ? "未读" : filter === "ask" ? "待处理" : "",
-        "消息"
-      ] })
-    ] }) : filtered.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
-      {
-        className: `flex items-start gap-4 px-6 py-4 border-b border-[#1a1a22] transition-colors duration-[180ms] hover:bg-[#14141a] ${!item.read ? "bg-[#14141a]" : ""}`,
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-shrink-0 mt-1.5 w-2 h-2 rounded-full", children: !item.read && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-2 h-2 rounded-full bg-[#7c9ef8]" }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "div",
-            {
-              className: "flex-shrink-0 w-9 h-9 rounded-xl bg-[#22222c] bg-cover bg-center",
-              style: { backgroundImage: "url('/ui/static/dog-avatar.png')" }
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-w-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-2", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-[#e8e8f0]", children: item.from }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[11px] px-1.5 py-0.5 rounded-full font-medium ${KIND_META[item.kind].bg} ${KIND_META[item.kind].color}`, children: KIND_META[item.kind].label })
+};
+function formatRelativeTime(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1e3));
+  if (diffSec < 45) return "刚刚";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mi = String(date.getMinutes()).padStart(2, "0");
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+function InboxPage({ onNavigateToSource }) {
+  const items = useInboxStore((s) => s.items);
+  const counts = useInboxStore((s) => s.counts);
+  const resolvingIds = useInboxStore((s) => s.resolvingIds);
+  const error = useInboxStore((s) => s.error);
+  const loadInbox = useInboxStore((s) => s.loadInbox);
+  const createItem = useInboxStore((s) => s.createItem);
+  const resolveItem = useInboxStore((s) => s.resolveItem);
+  const updateStatus = useInboxStore((s) => s.updateStatus);
+  const markAllRead = useInboxStore((s) => s.markAllRead);
+  const deleteItem = useInboxStore((s) => s.deleteItem);
+  const bots = useBotStore((s) => s.bots);
+  const projects = useChatStreamStore((s) => s.projects);
+  const [tab, setTab] = reactExports.useState("all");
+  const [projectFilter, setProjectFilter] = reactExports.useState("all");
+  const [refreshing, setRefreshing] = reactExports.useState(false);
+  const [replyDrafts, setReplyDrafts] = reactExports.useState({});
+  const [actionErr, setActionErr] = reactExports.useState(null);
+  const [composerOpen, setComposerOpen] = reactExports.useState(false);
+  const [newTitle, setNewTitle] = reactExports.useState("");
+  const [newBody, setNewBody] = reactExports.useState("");
+  const [newBotId, setNewBotId] = reactExports.useState("");
+  const [newProjectId, setNewProjectId] = reactExports.useState("");
+  const [newOptionsText, setNewOptionsText] = reactExports.useState("方案 A, 方案 B");
+  const [creating, setCreating] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    void loadInbox();
+  }, [loadInbox]);
+  const botColorMap = reactExports.useMemo(() => {
+    const map = {};
+    for (const b of bots) map[b.id] = b.theme_color || "#10B981";
+    return map;
+  }, [bots]);
+  const filteredItems = reactExports.useMemo(() => {
+    return items.filter((item) => {
+      if (tab === "needs_you" && item.status !== "needs_you") return false;
+      if (tab === "unread" && item.status !== "unread") return false;
+      if (tab === "archived" && item.status !== "archived") return false;
+      if (tab === "all" && item.status === "archived") return false;
+      if (projectFilter === "__personal__") {
+        if (item.project_id) return false;
+      } else if (projectFilter !== "all") {
+        if (item.project_id !== projectFilter) return false;
+      }
+      return true;
+    });
+  }, [items, tab, projectFilter]);
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await loadInbox();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+  async function handleCreateDecision(e) {
+    e.preventDefault();
+    const title = newTitle.trim();
+    if (!title || creating) return;
+    setCreating(true);
+    setActionErr(null);
+    try {
+      const optionLabels = newOptionsText.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      const options = optionLabels.map((label, idx) => ({
+        id: `opt-${idx + 1}`,
+        label,
+        style: idx === 0 ? "primary" : "default",
+        recommended: idx === 0
+      }));
+      await createItem({
+        kind: "decision",
+        priority: "high",
+        title,
+        body: newBody.trim(),
+        bot_id: newBotId || null,
+        project_id: newProjectId || null,
+        options
+      });
+      setNewTitle("");
+      setNewBody("");
+      setComposerOpen(false);
+      setTab("all");
+    } catch (err) {
+      setActionErr(err.message || "创建决策卡失败");
+    } finally {
+      setCreating(false);
+    }
+  }
+  async function handleResolve(item, payload) {
+    setActionErr(null);
+    try {
+      await resolveItem(item, payload);
+      setReplyDrafts((prev) => {
+        if (!prev[item.id]) return prev;
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    } catch (err) {
+      setActionErr(err.message || "提交处理结果失败");
+    }
+  }
+  async function handleStatusChange(itemId, status) {
+    setActionErr(null);
+    try {
+      await updateStatus(itemId, status);
+    } catch (err) {
+      setActionErr(err.message || "更新状态失败");
+    }
+  }
+  async function handleDelete(itemId) {
+    setActionErr(null);
+    try {
+      await deleteItem(itemId);
+    } catch (err) {
+      setActionErr(err.message || "删除失败");
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 overflow-hidden bg-[#0A0A0A] text-zinc-100", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "flex-shrink-0 px-6 py-4 border-b border-[#262626] flex flex-col gap-3 bg-[#0A0A0A]", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-8 h-8 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center text-[#10B981]", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 16 }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-[16px] font-semibold text-zinc-100", children: "收件箱 · 行动指挥台" }),
+              counts.needs_you > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-2 py-0.5 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#FCD34D] text-[11px] font-medium", children: [
+                counts.needs_you,
+                " 待拍板"
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13px] text-[#c8c8d8] mt-0.5 font-medium truncate", children: item.title }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-[#5a5a70] mt-0.5 line-clamp-2", children: item.body }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 mt-1.5 text-[11px] text-[#3e3e4e]", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 11, strokeWidth: 1.5 }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: item.origin }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "·" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: item.time })
+              counts.unread > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/35 text-[#6EE7B7] text-[11px] font-medium", children: [
+                counts.unread,
+                " 未读"
               ] })
             ] }),
-            !item.read && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[11.5px] text-zinc-500 mt-0.5", children: "与顶部灵动岛协同：灵动岛负责 1 秒盲操最高优阻塞项，这里汇集跨项目全量队列、完整参数与历史归档" })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setComposerOpen((v) => !v),
+              className: "h-8 px-3 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[#6EE7B7] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 14 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建决策卡" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              disabled: counts.unread === 0,
+              onClick: () => {
+                void markAllRead();
+              },
+              className: "h-8 px-3 rounded-lg bg-[#161616] hover:bg-[#1F1F23] disabled:opacity-40 disabled:cursor-not-allowed border border-[#262626] text-zinc-300 text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "全部标已读" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: () => {
+                void handleRefresh();
+              },
+              title: "刷新收件箱",
+              className: "w-8 h-8 rounded-lg bg-[#161616] hover:bg-[#1F1F23] border border-[#262626] text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer",
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 13, className: refreshing ? "animate-spin" : "" })
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1 bg-[#121214] border border-[#262626] rounded-lg p-0.5", children: [
+          { id: "all", label: "全部", count: counts.total - counts.archived },
+          { id: "needs_you", label: "待你处理", count: counts.needs_you },
+          { id: "unread", label: "未读", count: counts.unread },
+          { id: "archived", label: "已归档", count: counts.archived }
+        ].map((t) => {
+          const active = tab === t.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setTab(t.id),
+              className: [
+                "px-3 py-1 rounded-md text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer",
+                active ? "bg-[#222226] text-zinc-100 font-medium" : "text-zinc-500 hover:text-zinc-200"
+              ].join(" "),
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t.label }),
+                t.count > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[10.5px] px-1.5 rounded-full ${active ? "bg-[#10B981]/20 text-[#6EE7B7]" : "bg-[#1a1a1e] text-zinc-400"}`, children: t.count })
+              ]
+            },
+            t.id
+          );
+        }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 13, className: "text-zinc-500" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "select",
+            {
+              "aria-label": "按项目筛选",
+              value: projectFilter,
+              onChange: (e) => setProjectFilter(e.target.value),
+              className: "h-8 px-2.5 rounded-lg bg-[#141416] border border-[#262626] text-[12px] text-zinc-200 focus:outline-none focus:border-[#10B981]/50",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "all", children: "全部项目范围" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "__personal__", children: "仅 Bot 个人主聊天" }),
+                projects.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id))
+              ]
+            }
+          )
+        ] })
+      ] })
+    ] }),
+    composerOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "form",
+      {
+        onSubmit: (e) => {
+          void handleCreateDecision(e);
+        },
+        className: "mx-6 mt-4 p-4 rounded-xl bg-[#121214] border border-[#262626] flex flex-col gap-3 shrink-0",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[13px] font-medium text-zinc-100", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 14, className: "text-[#F59E0B]" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建决策卡（同步点亮顶部灵动岛 NEEDS YOU 前哨）" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
                 type: "button",
-                onClick: () => markRead(item.id),
-                title: "标记已读",
-                className: "flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-[#3e3e4e] hover:bg-[#22222c] hover:text-[#4ade80] transition-colors duration-[180ms]",
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 14, strokeWidth: 2 })
+                onClick: () => setComposerOpen(false),
+                className: "p-1 rounded text-zinc-500 hover:text-zinc-200",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 14 })
               }
             )
-          ] }) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 md:grid-cols-2 gap-2.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "text",
+                value: newTitle,
+                onChange: (e) => setNewTitle(e.target.value),
+                placeholder: "决策标题，例如：选择后端缓存方案？",
+                required: true,
+                className: "px-3 py-2 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "text",
+                value: newOptionsText,
+                onChange: (e) => setNewOptionsText(e.target.value),
+                placeholder: "快捷选项（逗号分隔，前3项将同步到灵动岛）",
+                className: "px-3 py-2 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "textarea",
+            {
+              value: newBody,
+              onChange: (e) => setNewBody(e.target.value),
+              rows: 2,
+              placeholder: "补充背景说明或利弊对比（选填）",
+              className: "px-3 py-2 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981] resize-none"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "select",
+                {
+                  value: newProjectId,
+                  onChange: (e) => setNewProjectId(e.target.value),
+                  className: "h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-300",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "关联项目：无（个人域）" }),
+                    projects.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id))
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "select",
+                {
+                  value: newBotId,
+                  onChange: (e) => setNewBotId(e.target.value),
+                  className: "h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-300",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "发起 Bot：系统" }),
+                    bots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: b.id, children: b.name }, b.id))
+                  ]
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "submit",
+                disabled: !newTitle.trim() || creating,
+                className: "h-8 px-4 rounded-lg bg-[#10B981] hover:bg-[#0ea572] disabled:opacity-40 text-[#04140d] text-[12px] font-semibold transition-colors cursor-pointer",
+                children: creating ? "创建中…" : "发布决策卡"
+              }
+            )
+          ] })
         ]
-      },
-      item.id
-    )) })
+      }
+    ),
+    (error || actionErr) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-6 mt-3 px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/30 text-[12px] text-[#FCA5A5]", children: actionErr || error }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-3", children: filteredItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 flex flex-col items-center justify-center gap-2.5 py-16 text-center", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-12 h-12 rounded-2xl bg-[#161616] border border-[#262626] flex items-center justify-center text-zinc-600", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 22 }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] font-medium text-zinc-300", children: tab === "needs_you" ? "太棒了，当前没有阻塞待办！" : tab === "unread" ? "没有未读消息" : tab === "archived" ? "暂无已归档记录" : "收件箱清爽空置中" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-zinc-500 max-w-md", children: "高危审批阻塞、Bot 异常报错、长时间后台任务交付或手动创建的决策卡都会汇集到这里，重要阻塞项会同步推送到顶部灵动岛。" })
+    ] }) : filteredItems.map((item) => {
+      const meta = KIND_META[item.kind] ?? KIND_META.result;
+      const botColor = item.bot_id && botColorMap[item.bot_id] || "#10B981";
+      const isResolving = !!resolvingIds[item.id];
+      const hasToolArgs = item.tool_args && Object.keys(item.tool_args).length > 0;
+      const canJump = !!(onNavigateToSource && (item.session_id || item.group_id || item.bot_id));
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "article",
+        {
+          className: [
+            "rounded-xl bg-[#121214] border border-[#262626] p-4 flex flex-col gap-2.5 transition-colors",
+            item.status === "needs_you" || item.status === "unread" ? "bg-[#151518]" : "opacity-85",
+            meta.borderAccent
+          ].join(" "),
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 min-w-0 flex-wrap", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: botColor, size: 22 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium text-zinc-200", children: item.bot_name || item.bot_id || "系统" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[11px] px-2 py-0.5 rounded-full border font-medium ${meta.badgeClass}`, children: meta.label }),
+                item.status === "unread" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-2 h-2 rounded-full bg-[#10B981]", title: "未读" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] px-2 py-0.5 rounded-md bg-[#1a1a1e] border border-[#262626] text-zinc-400", children: item.project_name || "个人对话" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500", children: formatRelativeTime(item.updated_at || item.created_at) })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0", children: [
+                canJump && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => onNavigateToSource(item),
+                    className: "h-7 px-2.5 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-[11.5px] text-zinc-300 hover:text-zinc-100 flex items-center gap-1 transition-colors cursor-pointer",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 12 }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "直达原对话" })
+                    ]
+                  }
+                ),
+                item.status === "unread" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => {
+                      void handleStatusChange(item.id, "done");
+                    },
+                    title: "标为已读",
+                    className: "w-7 h-7 rounded-md bg-[#161616] hover:bg-[#10B981]/15 border border-[#262626] text-zinc-400 hover:text-[#6EE7B7] flex items-center justify-center transition-colors cursor-pointer",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13 })
+                  }
+                ),
+                item.status !== "archived" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => {
+                      void handleStatusChange(item.id, "archived");
+                    },
+                    title: "归档",
+                    className: "w-7 h-7 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-zinc-500 hover:text-zinc-200 flex items-center justify-center transition-colors cursor-pointer",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Archive, { size: 13 })
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => {
+                      void handleDelete(item.id);
+                    },
+                    title: "删除",
+                    className: "w-7 h-7 rounded-md bg-[#161616] hover:bg-[#EF4444]/15 border border-[#262626] text-zinc-500 hover:text-[#FCA5A5] flex items-center justify-center transition-colors cursor-pointer",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash2, { size: 13 })
+                  }
+                )
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[13.5px] font-semibold text-zinc-100 flex items-center gap-2", children: [
+                item.kind === "approval" && /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldAlert, { size: 14, className: "text-[#EF4444] shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: item.title })
+              ] }),
+              item.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] text-zinc-400 whitespace-pre-wrap leading-relaxed", children: item.body })
+            ] }),
+            item.tool_name && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-[#0A0A0A] border border-[#262626] p-2.5 flex flex-col gap-1.5", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11px]", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: "受控工具调用" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[#FCA5A5] bg-[#EF4444]/10 border border-[#EF4444]/25 px-1.5 py-0.5 rounded", children: item.tool_name })
+              ] }),
+              hasToolArgs && /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "text-[11px] font-mono text-zinc-300 overflow-x-auto whitespace-pre-wrap break-all", children: JSON.stringify(item.tool_args, null, 2) })
+            ] }),
+            item.status === "needs_you" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "pt-2 border-t border-[#262626]/80 flex flex-col gap-2.5", children: item.kind === "approval" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: isResolving,
+                  onClick: () => {
+                    void handleResolve(item, { decision: "approved", option_id: "approved", reply_text: replyDrafts[item.id] ?? "" });
+                  },
+                  className: "h-8 px-3.5 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 text-[#6EE7B7] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "允许执行" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: isResolving,
+                  onClick: () => {
+                    void handleResolve(item, { decision: "rejected", option_id: "rejected", reply_text: replyDrafts[item.id] ?? "" });
+                  },
+                  className: "h-8 px-3.5 rounded-lg bg-[#161616] hover:bg-[#EF4444]/15 disabled:opacity-50 border border-[#262626] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "拒绝" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "input",
+                {
+                  type: "text",
+                  value: replyDrafts[item.id] ?? "",
+                  onChange: (e) => setReplyDrafts((p) => ({ ...p, [item.id]: e.target.value })),
+                  placeholder: "附言或拒绝理由（选填）",
+                  className: "flex-1 min-w-[180px] h-8 px-3 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+                }
+              )
+            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              item.options.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap items-center gap-2", children: item.options.map((opt) => {
+                const isPrimary = opt.recommended || opt.style === "primary";
+                const isDanger = opt.style === "danger";
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    disabled: isResolving,
+                    onClick: () => {
+                      void handleResolve(item, { option_id: opt.id, reply_text: replyDrafts[item.id] ?? "" });
+                    },
+                    className: [
+                      "h-8 px-3 rounded-lg text-[12px] border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50",
+                      isPrimary ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium" : isDanger ? "bg-[#161616] hover:bg-[#EF4444]/15 border-[#262626] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]" : "bg-[#161616] hover:bg-[#222226] border-[#262626] text-zinc-200"
+                    ].join(" "),
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: opt.label }),
+                      opt.recommended && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] px-1 rounded bg-[#10B981]/20 text-[#6EE7B7]", children: "推荐" })
+                    ]
+                  },
+                  opt.id
+                );
+              }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "input",
+                  {
+                    type: "text",
+                    value: replyDrafts[item.id] ?? "",
+                    onChange: (e) => setReplyDrafts((p) => ({ ...p, [item.id]: e.target.value })),
+                    onKeyDown: (e) => {
+                      if (e.key === "Enter" && (replyDrafts[item.id] ?? "").trim()) {
+                        void handleResolve(item, { reply_text: (replyDrafts[item.id] ?? "").trim() });
+                      }
+                    },
+                    placeholder: "输入自定义决策意见（可直接回车提交）…",
+                    className: "flex-1 h-8 px-3 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    disabled: isResolving || !(replyDrafts[item.id] ?? "").trim(),
+                    onClick: () => {
+                      void handleResolve(item, { reply_text: (replyDrafts[item.id] ?? "").trim() });
+                    },
+                    className: "h-8 px-3 rounded-lg bg-[#161616] hover:bg-[#10B981]/20 disabled:opacity-40 border border-[#262626] hover:border-[#10B981]/45 text-zinc-200 hover:text-[#6EE7B7] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 12 }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "提交决策" })
+                    ]
+                  }
+                )
+              ] })
+            ] }) }),
+            item.resolution && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 rounded-lg bg-[#161616] border border-[#262626] text-[12px] text-zinc-400 flex flex-wrap items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13, className: "text-[#10B981] shrink-0" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-300 font-medium", children: [
+                "已处理：",
+                item.resolution.option_label || (item.resolution.decision === "approved" ? "已批准" : item.resolution.decision === "rejected" ? "已拒绝" : "已答复")
+              ] }),
+              item.resolution.reply_text && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-400", children: [
+                "· ",
+                item.resolution.reply_text
+              ] })
+            ] })
+          ]
+        },
+        item.id
+      );
+    }) })
   ] });
 }
 function buildEntries() {
@@ -22510,6 +23352,26 @@ function App() {
   const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
   const chatMode = useChatStreamStore((s) => s.chatMode);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
+  const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
+  const loadInbox = useInboxStore((s) => s.loadInbox);
+  reactExports.useEffect(() => {
+    void loadInbox();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadInbox();
+      }
+    }, 4e3);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadInbox();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadInbox]);
   const [sidebarW, setSidebarW] = reactExports.useState(() => {
     try {
       const v = localStorage.getItem("secondarySidebarWidth");
@@ -22592,6 +23454,18 @@ function App() {
     setDrawerTab("home");
     setDrawerOpen(true);
   }
+  function handleNavigateFromInbox(item) {
+    if (item.group_id) {
+      openGroupChat(item.group_id);
+    } else {
+      openSingleChat(
+        item.bot_id ?? void 0,
+        item.session_id ?? void 0,
+        item.project_id ?? null
+      );
+    }
+    setActiveView("chat");
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing ? "select-none" : ""}`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(PlacesRail, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { width: sidebarW, flexShrink: 0 }, className: "relative overflow-hidden", children: [
@@ -22610,13 +23484,13 @@ function App() {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-1 flex-col overflow-hidden min-w-[420px]", children: [
       activeView === "chat" && /* @__PURE__ */ jsxRuntimeExports.jsx(ChatWorkspace, { onOpenRightDrawer: handleOpenRightDrawer }),
+      activeView === "inbox" && /* @__PURE__ */ jsxRuntimeExports.jsx(InboxPage, { onNavigateToSource: handleNavigateFromInbox }),
       activeView === "map" && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamMapPage, {}),
       activeView === "setting" && /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsPage, {}),
       activeView === "files" && /* @__PURE__ */ jsxRuntimeExports.jsx(FilesPage, {}),
       activeView === "idea" && /* @__PURE__ */ jsxRuntimeExports.jsx(SkillsPage, {}),
       activeView === "note" && /* @__PURE__ */ jsxRuntimeExports.jsx(AutomationsPage, {}),
-      activeView === "search" && /* @__PURE__ */ jsxRuntimeExports.jsx(InboxPage, {}),
-      activeView !== "chat" && activeView !== "map" && activeView !== "setting" && activeView !== "files" && activeView !== "idea" && activeView !== "note" && activeView !== "search" && /* @__PURE__ */ jsxRuntimeExports.jsx(WipPage, { view: activeView })
+      activeView !== "chat" && activeView !== "inbox" && activeView !== "map" && activeView !== "setting" && activeView !== "files" && activeView !== "idea" && activeView !== "note" && /* @__PURE__ */ jsxRuntimeExports.jsx(WipPage, { view: activeView })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       RightDrawer,

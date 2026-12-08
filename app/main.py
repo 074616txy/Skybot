@@ -1,4 +1,5 @@
 import logging
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -32,6 +33,7 @@ from app.groups import (
     GroupStore,
     InvalidGroupIdError,
 )
+from app.inbox import InboxStore
 from app.orchestration import stream_group_chat
 from app.projects import (
     InvalidProjectIdError,
@@ -67,6 +69,13 @@ from app.schemas.groups import (
     GroupListResponse,
     GroupUpdateRequest,
 )
+from app.schemas.inbox import (
+    InboxCreateRequest,
+    InboxItemRecord,
+    InboxListResponse,
+    InboxPatchRequest,
+    InboxResolveRequest,
+)
 from app.schemas.projects import (
     PickFolderRequest,
     PickFolderResponse,
@@ -98,6 +107,154 @@ group_store = GroupStore()
 
 # 项目空间管理器：data/projects/{project_id}.json（由项目管理 Bot）
 project_store = ProjectStore()
+
+# 收件箱管理器：data/inbox/items.json（前哨灵动岛 + 行动指挥台共享持久化数据源）
+inbox_store = InboxStore()
+
+
+def _resolve_bot_name(bot_id: str | None) -> str | None:
+    if not bot_id:
+        return None
+    try:
+        bot = bot_store.get_bot(bot_id)
+        if bot and bot.get("name"):
+            return str(bot["name"])
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_project_name(project_id: str | None) -> str | None:
+    if not project_id:
+        return None
+    try:
+        proj = project_store.get_project(project_id)
+        if proj and proj.get("name"):
+            return str(proj["name"])
+    except Exception:
+        pass
+    return None
+
+
+def _on_approval_created(pending) -> None:
+    if inbox_store.find_by_approval_id(pending.id) is not None:
+        return
+    inbox_store.create_item(
+        kind="approval",
+        status="needs_you",
+        priority="high",
+        title=f"需要审批：{pending.tool}",
+        body=pending.summary or f"请求执行高危工具 {pending.tool}",
+        bot_id=pending.bot_id,
+        bot_name=_resolve_bot_name(pending.bot_id),
+        project_id=pending.project_id,
+        project_name=_resolve_project_name(pending.project_id),
+        session_id=pending.session_id,
+        approval_id=pending.id,
+        tool_name=pending.tool,
+        tool_args=pending.args,
+        options=[
+            {"id": "approved", "label": "允许执行", "style": "primary", "recommended": True},
+            {"id": "rejected", "label": "拒绝", "style": "danger", "recommended": False},
+        ],
+    )
+
+
+def _on_approval_resolved(pending) -> None:
+    inbox_store.sync_approval_resolved(pending.id, pending.status, pending.reason)
+
+
+approval_manager.add_listener(
+    on_created=_on_approval_created,
+    on_resolved=_on_approval_resolved,
+)
+
+
+def _record_stream_inbox_event(
+    event: dict,
+    *,
+    started_at: float,
+    bot_id: str | None,
+    session_id: str | None = None,
+    project_id: str | None = None,
+    group_id: str | None = None,
+    group_name: str | None = None,
+    summary_text: str | None = None,
+    had_handoff: bool = False,
+) -> None:
+    ev_type = event.get("type")
+    eff_bot_id = event.get("bot_id") or bot_id
+    bot_name = _resolve_bot_name(eff_bot_id)
+    project_name = _resolve_project_name(project_id)
+
+    if ev_type == "error":
+        err_msg = str(event.get("message") or "执行失败").strip()
+        title = (
+            f"群聊「{group_name or group_id}」执行异常"
+            if group_id
+            else f"{bot_name or eff_bot_id or 'Bot'} 执行异常"
+        )
+        inbox_store.create_item(
+            kind="error",
+            status="unread",
+            priority="high",
+            title=title,
+            body=err_msg[:400],
+            bot_id=eff_bot_id,
+            bot_name=bot_name,
+            project_id=project_id,
+            project_name=project_name,
+            session_id=session_id,
+            group_id=group_id,
+        )
+        return
+
+    if ev_type != "done":
+        return
+
+    elapsed = time.perf_counter() - started_at
+    if group_id:
+        turns = int(event.get("turns") or 0)
+        if elapsed >= 8.0 or had_handoff or turns > 1:
+            preview = (summary_text or "").strip()
+            if len(preview) > 220:
+                preview = preview[:217] + "..."
+            inbox_store.create_item(
+                kind="result",
+                status="unread",
+                priority="normal",
+                title=f"群聊交付：{group_name or group_id}（{turns} 轮响应）",
+                body=preview or "群聊编排任务已执行完成",
+                bot_id=eff_bot_id,
+                bot_name=bot_name,
+                project_id=project_id,
+                project_name=project_name,
+                group_id=group_id,
+            )
+        return
+
+    trace = event.get("trace") if isinstance(event.get("trace"), list) else []
+    has_substantive_tool = any(
+        isinstance(t, dict)
+        and t.get("type") == "tool_call"
+        and not str(t.get("name") or "").startswith("local_cli:")
+        for t in trace
+    )
+    if elapsed >= 8.0 or has_substantive_tool:
+        ans = str(event.get("answer") or "").strip()
+        preview = (ans[:217] + "...") if len(ans) > 220 else ans
+        inbox_store.create_item(
+            kind="result",
+            status="unread",
+            priority="normal",
+            title=f"任务交付：{bot_name or eff_bot_id or '助手'}（{round(elapsed, 1)}s）",
+            body=preview or "任务已执行完成",
+            bot_id=eff_bot_id,
+            bot_name=bot_name,
+            project_id=project_id,
+            project_name=project_name,
+            session_id=session_id,
+        )
 
 # 前端静态文件目录（原生 HTML/CSS/JS，无构建步骤）
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -643,6 +800,7 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
             )
 
     group_context = _merge_project_context(group.get("project_id"), request.user_context)
+    group_started = time.perf_counter()
 
     async def events():
         stream = stream_group_chat(
@@ -653,11 +811,31 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
             model_id=request.model_id,
             user_context=group_context,
         )
+        last_bot_answer = ""
+        last_bot_id: str | None = None
+        had_handoff = False
         try:
             while True:
                 event = await run_in_threadpool(_next_event, stream)
                 if event is _STREAM_END:
                     break
+                ev_type = event.get("type")
+                if ev_type == "bot_done":
+                    last_bot_answer = str(event.get("answer") or "")
+                    last_bot_id = event.get("bot_id") or last_bot_id
+                elif ev_type == "handoff":
+                    had_handoff = True
+                if ev_type in ("done", "error"):
+                    _record_stream_inbox_event(
+                        event,
+                        started_at=group_started,
+                        bot_id=last_bot_id,
+                        project_id=group.get("project_id"),
+                        group_id=group_id,
+                        group_name=group.get("name"),
+                        summary_text=last_bot_answer,
+                        had_handoff=had_handoff,
+                    )
                 yield _sse(event).encode("utf-8")
         finally:
             close = getattr(stream, "close", None)
@@ -717,6 +895,98 @@ def resolve_approval(approval_id: str, request: ApprovalDecisionRequest):
     if item is None:
         raise HTTPException(status_code=404, detail=f"审批单 {approval_id!r} 不存在或已过期")
     return item.to_public_dict()
+
+
+# ---------- 收件箱接口（行动指挥台 + 灵动岛前哨联动） ----------
+
+
+@app.get("/inbox", response_model=InboxListResponse)
+def list_inbox_items(
+    status: str | None = None,
+    kind: str | None = None,
+    project_id: str | None = None,
+):
+    items, counts = inbox_store.list_items(status=status, kind=kind, project_id=project_id)
+    return {"items": items, "counts": counts}
+
+
+@app.post("/inbox", response_model=InboxItemRecord, status_code=201)
+def create_inbox_item(request: InboxCreateRequest):
+    bot_name = request.bot_name or _resolve_bot_name(request.bot_id)
+    project_name = request.project_name or _resolve_project_name(request.project_id)
+    return inbox_store.create_item(
+        kind=request.kind,
+        priority=request.priority,
+        title=request.title,
+        body=request.body,
+        bot_id=request.bot_id,
+        bot_name=bot_name,
+        project_id=request.project_id,
+        project_name=project_name,
+        session_id=request.session_id,
+        group_id=request.group_id,
+        options=[opt.model_dump() for opt in request.options],
+    )
+
+
+@app.post("/inbox/mark-all-read")
+def mark_all_inbox_read():
+    changed = inbox_store.mark_all_read()
+    return {"updated": changed}
+
+
+@app.post("/inbox/{item_id}/resolve", response_model=InboxItemRecord)
+def resolve_inbox_item(item_id: str, request: InboxResolveRequest):
+    existing = inbox_store.get_item(item_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+
+    decision = request.decision
+    if decision is None and request.option_id in ("approved", "rejected"):
+        decision = request.option_id  # type: ignore[assignment]
+
+    if existing.get("approval_id"):
+        eff_decision: ApprovalDecision = decision or "approved"
+        approval_manager.resolve(
+            str(existing["approval_id"]),
+            eff_decision,
+            reason=request.reply_text,
+        )
+        updated = inbox_store.resolve_item(
+            item_id,
+            option_id=request.option_id or eff_decision,
+            decision=eff_decision,
+            reply_text=request.reply_text,
+            mark_done=request.mark_done,
+        )
+    else:
+        updated = inbox_store.resolve_item(
+            item_id,
+            option_id=request.option_id,
+            decision=decision,
+            reply_text=request.reply_text,
+            mark_done=request.mark_done,
+        )
+
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+    return updated
+
+
+@app.patch("/inbox/{item_id}", response_model=InboxItemRecord)
+def patch_inbox_item(item_id: str, request: InboxPatchRequest):
+    updated = inbox_store.update_status(item_id, request.status)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+    return updated
+
+
+@app.delete("/inbox/{item_id}")
+def delete_inbox_item(item_id: str):
+    deleted = inbox_store.delete_item(item_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+    return {"deleted": True, "item_id": item_id}
 
 
 # ---------- 流式对话（SSE） ----------
@@ -787,6 +1057,7 @@ def chat_stream(request: ChatRequest):
             skybot.memory.add_assistant(ans)
 
         effective_cli_model = request.model_id or bot_default_model
+        cli_started = time.perf_counter()
 
         async def cli_events():
             stream = stream_local_cli_chat(
@@ -799,6 +1070,9 @@ def chat_stream(request: ChatRequest):
                 workspace_root=workspace_root,
                 permission_mode=permission_mode,
                 model_id=effective_cli_model,
+                approval_manager=approval_manager,
+                session_id=request.session_id,
+                project_id=request.project_id,
                 on_complete=_save_cli_turn,
             )
             try:
@@ -806,6 +1080,14 @@ def chat_stream(request: ChatRequest):
                     event = await run_in_threadpool(_next_event, stream)
                     if event is _STREAM_END:
                         break
+                    if event.get("type") in ("done", "error"):
+                        _record_stream_inbox_event(
+                            event,
+                            started_at=cli_started,
+                            bot_id=request.bot_id,
+                            session_id=request.session_id,
+                            project_id=request.project_id,
+                        )
                     yield _sse(event).encode("utf-8")
             finally:
                 close = getattr(stream, "close", None)
@@ -823,6 +1105,7 @@ def chat_stream(request: ChatRequest):
 
     # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
+    chat_started = time.perf_counter()
 
     async def events():
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
@@ -846,6 +1129,14 @@ def chat_stream(request: ChatRequest):
                 event = await run_in_threadpool(_next_event, stream)
                 if event is _STREAM_END:
                     break
+                if event.get("type") in ("done", "error"):
+                    _record_stream_inbox_event(
+                        event,
+                        started_at=chat_started,
+                        bot_id=request.bot_id,
+                        session_id=request.session_id,
+                        project_id=request.project_id,
+                    )
                 # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
                 # 中文会乱码，所以统一由 json.dumps(ensure_ascii=False) + 这里的编码处理。
                 yield _sse(event).encode("utf-8")

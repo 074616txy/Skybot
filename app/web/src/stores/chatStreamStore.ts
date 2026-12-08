@@ -29,6 +29,7 @@ import {
   streamGroupChat,
   updateGroupApi,
 } from '../api/skybotApi'
+import { registerApprovalSyncListener, useInboxStore } from './inboxStore'
 
 export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'handoff' | 'error'
 export type ChatMode = 'single' | 'group'
@@ -536,10 +537,12 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             error: { message: e.message, retryable: !!e.retryable },
           }))
           set(s => (s.groupController === ctrl ? { groupPhase: 'error' } : s))
+          void useInboxStore.getState().loadInbox()
         },
         onDone: () => {
           finishRun(false)
           void get().loadGroups()
+          void useInboxStore.getState().loadInbox()
         },
       },
       ctrl.signal,
@@ -679,6 +682,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     })
     try {
       await resolveApprovalApi(approvalId, decision)
+      void useInboxStore.getState().loadInbox()
     } catch {
       // 网络失败时由后端超时或用户重试兜底
     }
@@ -749,47 +753,57 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         onTrace: e => updateRun(s => ({
           messages: updateMessage(s, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] })),
         })),
-        onApprovalRequired: e => updateRun(s => {
-          const card: LiveMessage = {
-            id: `apr-${e.approval_id}`,
-            kind: 'approval',
-            botId,
-            text: '',
-            time: nowTime(),
-            approvalId: e.approval_id,
-            approvalTool: e.tool,
-            approvalArgs: e.args,
-            approvalRisk: e.risk,
-            approvalSummary: e.summary,
-            approvalStatus: 'pending',
-          }
-          // 插在当前流式气泡之前，方便用户在回答继续前直观审批
-          const list = s.messages[sessionId] ?? []
-          const idx = list.findIndex(m => m.id === botMsg.id)
-          const updated = idx >= 0
-            ? [...list.slice(0, idx), card, ...list.slice(idx)]
-            : [...list, card]
-          return {
-            phase: { ...s.phase, [botId]: 'tool_running' },
-            toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
-            messages: { ...s.messages, [sessionId]: updated },
-          }
-        }),
-        onApprovalResolved: e => updateRun(s => ({
-          messages: {
-            ...s.messages,
-            [sessionId]: (s.messages[sessionId] ?? []).map(m =>
-              m.kind === 'approval' && m.approvalId === e.approval_id
-                ? { ...m, approvalStatus: e.decision }
-                : m,
-            ),
-          },
-        })),
+        onApprovalRequired: e => {
+          updateRun(s => {
+            const card: LiveMessage = {
+              id: `apr-${e.approval_id}`,
+              kind: 'approval',
+              botId,
+              text: '',
+              time: nowTime(),
+              approvalId: e.approval_id,
+              approvalTool: e.tool,
+              approvalArgs: e.args,
+              approvalRisk: e.risk,
+              approvalSummary: e.summary,
+              approvalStatus: 'pending',
+            }
+            // 插在当前流式气泡之前，方便用户在回答继续前直观审批
+            const list = s.messages[sessionId] ?? []
+            const idx = list.findIndex(m => m.id === botMsg.id)
+            const updated = idx >= 0
+              ? [...list.slice(0, idx), card, ...list.slice(idx)]
+              : [...list, card]
+            return {
+              phase: { ...s.phase, [botId]: 'tool_running' },
+              toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
+              messages: { ...s.messages, [sessionId]: updated },
+            }
+          })
+          void useInboxStore.getState().loadInbox()
+        },
+        onApprovalResolved: e => {
+          updateRun(s => ({
+            messages: {
+              ...s.messages,
+              [sessionId]: (s.messages[sessionId] ?? []).map(m =>
+                m.kind === 'approval' && m.approvalId === e.approval_id
+                  ? { ...m, approvalStatus: e.decision }
+                  : m,
+              ),
+            },
+          }))
+          void useInboxStore.getState().loadInbox()
+        },
         onDone: e => {
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
           void get().loadSessions()
+          void useInboxStore.getState().loadInbox()
         },
-        onError: e => finish({ error: { message: e.message, retryable: !!e.retryable } }),
+        onError: e => {
+          finish({ error: { message: e.message, retryable: !!e.retryable } })
+          void useInboxStore.getState().loadInbox()
+        },
       },
       ctrl.signal,
     )
@@ -833,3 +847,17 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     await sendMessage(question.text)
   },
 }))
+
+registerApprovalSyncListener((approvalId, decision) => {
+  useChatStreamStore.setState(s => {
+    const next: Record<string, LiveMessage[]> = {}
+    for (const [sid, list] of Object.entries(s.messages)) {
+      next[sid] = list.map(m =>
+        m.kind === 'approval' && m.approvalId === approvalId
+          ? { ...m, approvalStatus: decision }
+          : m,
+      )
+    }
+    return { messages: next }
+  })
+})

@@ -8,6 +8,11 @@ import type {
   GroupCreatePayload,
   GroupDetail,
   GroupSummary,
+  InboxCreatePayload,
+  InboxItemRecord,
+  InboxListResponse,
+  InboxResolvePayload,
+  InboxStatus,
   LocalAgentsResponse,
   ModelsResponse,
   ProjectCreatePayload,
@@ -437,6 +442,65 @@ export async function resolveApprovalApi(
     body: JSON.stringify({ decision, reason }),
   })
   return parseJsonOrThrow<{ approval_id: string; status: string }>(res)
+}
+
+// ── 收件箱与灵动岛前哨联动 APIs ──────────────────────────────────────────────
+
+export async function fetchInbox(params?: {
+  status?: string
+  kind?: string
+  project_id?: string
+}): Promise<InboxListResponse> {
+  const qs = new URLSearchParams()
+  if (params?.status) qs.set('status', params.status)
+  if (params?.kind) qs.set('kind', params.kind)
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  const q = qs.toString()
+  const res = await fetch(q ? `/inbox?${q}` : '/inbox')
+  return parseJsonOrThrow<InboxListResponse>(res)
+}
+
+export async function createInboxItemApi(payload: InboxCreatePayload): Promise<InboxItemRecord> {
+  const res = await fetch('/inbox', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<InboxItemRecord>(res)
+}
+
+export async function resolveInboxItemApi(
+  itemId: string,
+  payload: InboxResolvePayload,
+): Promise<InboxItemRecord> {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<InboxItemRecord>(res)
+}
+
+export async function updateInboxItemStatusApi(
+  itemId: string,
+  status: InboxStatus,
+): Promise<InboxItemRecord> {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  })
+  return parseJsonOrThrow<InboxItemRecord>(res)
+}
+
+export async function markAllInboxReadApi(): Promise<{ updated: number }> {
+  const res = await fetch('/inbox/mark-all-read', { method: 'POST' })
+  return parseJsonOrThrow<{ updated: number }>(res)
+}
+
+export async function deleteInboxItemApi(itemId: string): Promise<{ deleted: boolean; item_id: string }> {
+  const res = await fetch(`/inbox/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; item_id: string }>(res)
 }
 
 // ── SSE Streaming Chat ───────────────────────────────────────────────────

@@ -341,3 +341,81 @@ export interface LiveMessage {
   approvalSummary?: string
   approvalStatus?: 'pending' | 'approved' | 'rejected' | 'timeout'
 }
+
+// ── 收件箱与灵动岛前哨联动契约 ──────────────────────────────────────────────
+
+export type InboxKind = 'approval' | 'decision' | 'result' | 'mention' | 'error'
+export type InboxStatus = 'needs_you' | 'unread' | 'done' | 'archived'
+export type InboxPriority = 'high' | 'normal' | 'low'
+
+export interface InboxOption {
+  id: string
+  label: string
+  style?: 'primary' | 'danger' | 'default'
+  recommended?: boolean
+}
+
+export interface InboxResolution {
+  option_id?: string | null
+  option_label?: string | null
+  decision?: 'approved' | 'rejected' | null
+  reply_text: string
+  resolved_at: string
+}
+
+export interface InboxItemRecord {
+  id: string
+  kind: InboxKind
+  status: InboxStatus
+  priority: InboxPriority
+  title: string
+  body: string
+  bot_id?: string | null
+  bot_name?: string | null
+  project_id?: string | null
+  project_name?: string | null
+  session_id?: string | null
+  group_id?: string | null
+  approval_id?: string | null
+  tool_name?: string | null
+  tool_args?: Record<string, unknown>
+  options: InboxOption[]
+  resolution?: InboxResolution | null
+  created_at: string
+  updated_at: string
+}
+
+export interface InboxCounts {
+  total: number
+  needs_you: number
+  unread: number
+  done: number
+  archived: number
+  badge: number
+}
+
+export interface InboxListResponse {
+  items: InboxItemRecord[]
+  counts: InboxCounts
+}
+
+export interface InboxCreatePayload {
+  kind?: InboxKind
+  priority?: InboxPriority
+  title: string
+  body?: string
+  bot_id?: string | null
+  bot_name?: string | null
+  project_id?: string | null
+  project_name?: string | null
+  session_id?: string | null
+  group_id?: string | null
+  options?: InboxOption[]
+}
+
+export interface InboxResolvePayload {
+  option_id?: string | null
+  decision?: 'approved' | 'rejected' | null
+  reply_text?: string
+  mark_done?: boolean
+}

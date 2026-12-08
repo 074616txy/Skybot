@@ -404,6 +404,31 @@ def _format_acp_error(err: Any) -> str:
     return str(err or "Antigravity ACP 执行失败")
 
 
+def _pick_acp_allow_option(options: list[Any], *, allow_any_safe: bool = False) -> str | None:
+    for opt in options:
+        if not isinstance(opt, dict):
+            continue
+        opt_meta = opt.get("_meta") if isinstance(opt.get("_meta"), dict) else {}
+        if opt_meta.get("agy.security.warning"):
+            continue
+        kind = str(opt.get("kind") or "").lower()
+        if kind in ("allow_once", "allow"):
+            oid = str(opt.get("optionId") or "")
+            if oid:
+                return oid
+    if allow_any_safe:
+        for opt in options:
+            if not isinstance(opt, dict):
+                continue
+            kind = str(opt.get("kind") or "").lower()
+            if kind in ("reject_once", "reject", "cancel", "deny"):
+                continue
+            oid = str(opt.get("optionId") or "")
+            if oid:
+                return oid
+    return None
+
+
 def _stream_antigravity_acp_chat(
     *,
     exe: str,
@@ -413,6 +438,9 @@ def _stream_antigravity_acp_chat(
     permission_mode: str | None,
     model_id: str | None,
     meta: dict[str, Any],
+    approval_manager=None,
+    skybot_session_id: str | None = None,
+    project_id: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """通过标准 ACP (Agent Client Protocol) NDJSON JSON-RPC 2.0 驱动本机 `agy acp`。
@@ -461,7 +489,7 @@ def _stream_antigravity_acp_chat(
         next_id += 1
         return next_id
 
-    def _handle_server_request(msg: dict[str, Any]) -> None:
+    def _handle_server_request(msg: dict[str, Any]) -> Generator[dict[str, Any], None, None]:
         req_id = msg.get("id")
         method = str(msg.get("method") or "")
         params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
@@ -472,16 +500,50 @@ def _stream_antigravity_acp_chat(
             # 对齐 Orca antigravity-dialect：interaction_ 问题永不自动放行；有安全警告的不自动放行
             chosen_option_id: str | None = None
             if permission_mode == "full_access" and not tool_call_id.startswith("interaction_"):
-                for opt in options:
-                    if not isinstance(opt, dict):
-                        continue
-                    opt_meta = opt.get("_meta") if isinstance(opt.get("_meta"), dict) else {}
-                    if opt_meta.get("agy.security.warning"):
-                        continue
-                    kind = str(opt.get("kind") or "").lower()
-                    if kind in ("allow_once", "allow"):
-                        chosen_option_id = str(opt.get("optionId") or "")
-                        break
+                chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=False)
+            elif approval_manager is not None and options:
+                tool_title = str(tool_call.get("title") or tool_call.get("name") or "agy:action")
+                raw_input = tool_call.get("rawInput") if isinstance(tool_call.get("rawInput"), dict) else {}
+                risk = "exec" if any(k in tool_title.lower() for k in ("command", "bash", "shell", "exec", "run")) else "write"
+                pending = approval_manager.create(
+                    tool=tool_title,
+                    args=raw_input,
+                    risk=risk,
+                    summary=f"Antigravity 请求权限：{tool_title}",
+                    bot_id=meta.get("bot_id"),
+                    session_id=skybot_session_id,
+                    project_id=project_id,
+                )
+                yield {
+                    "type": "approval_required",
+                    "approval_id": pending.id,
+                    "tool": tool_title,
+                    "args": raw_input,
+                    "risk": pending.risk,
+                    "summary": pending.summary,
+                    **meta,
+                }
+                yield {
+                    "type": "status",
+                    "phase": "tool_running",
+                    "detail": f"等待审批 · {tool_title}",
+                    **meta,
+                }
+                try:
+                    decision = approval_manager.wait(pending.id)
+                except GeneratorExit:
+                    approval_manager.cancel(pending.id)
+                    raise
+                yield {
+                    "type": "approval_resolved",
+                    "approval_id": pending.id,
+                    "decision": decision,
+                    "tool": tool_title,
+                    **meta,
+                }
+                if decision == "approved":
+                    chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=True)
+
             if chosen_option_id:
                 result = {"outcome": {"outcome": "selected", "optionId": chosen_option_id}}
             else:
@@ -507,7 +569,8 @@ def _stream_antigravity_acp_chat(
             if not isinstance(msg, dict):
                 continue
             if "id" in msg and "method" in msg:
-                _handle_server_request(msg)
+                for _ in _handle_server_request(msg):
+                    pass
                 continue
             if msg.get("id") == expected_id:
                 return msg
@@ -656,7 +719,7 @@ def _stream_antigravity_acp_chat(
 
             # 服务端反向请求（如权限询问）
             if "id" in msg and "method" in msg:
-                _handle_server_request(msg)
+                yield from _handle_server_request(msg)
                 continue
 
             # 流式事件通知
@@ -786,6 +849,9 @@ def stream_local_cli_chat(
     workspace_root: str | None = None,
     permission_mode: str | None = None,
     model_id: str | None = None,
+    approval_manager=None,
+    session_id: str | None = None,
+    project_id: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """驱动本机已安装的官方 CLI，将流式输出实时转换为 Skybot 标准 SSE 事件。"""
@@ -836,6 +902,9 @@ def stream_local_cli_chat(
             permission_mode=permission_mode,
             model_id=model_id,
             meta=meta,
+            approval_manager=approval_manager,
+            skybot_session_id=session_id,
+            project_id=project_id,
             on_complete=on_complete,
         )
         return

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useChatStreamStore, DEFAULT_PROJECT_ID } from '../stores/chatStreamStore'
 import { useBotStore, PROVIDER_OPTIONS, toTeamBot } from '../stores/botStore'
+import { useInboxStore } from '../stores/inboxStore'
 import { useStore } from '../store'
 import { fetchLocalAgents, fetchProjectDefaults, pickLocalFolderApi } from '../api/skybotApi'
 import { GroupModal } from './GroupModal'
@@ -661,7 +662,9 @@ export function SecondarySidebar() {
   const loadGroups = useChatStreamStore(s => s.loadGroups)
   const loadBots = useBotStore(s => s.loadBots)
   const loaded = useBotStore(s => s.loaded)
+  const activeView = useStore(s => s.activeView)
   const setActiveView = useStore(s => s.setActiveView)
+  const inboxCounts = useInboxStore(s => s.counts)
 
   useEffect(() => {
     if (!loaded) void loadBots()
@@ -742,15 +745,23 @@ export function SecondarySidebar() {
       {/* 2. 收件箱固定项 */}
       <div className="px-2 pt-2.5 pb-1 shrink-0">
         <div
-          onClick={() => setActiveId('inbox')}
+          onClick={() => { setActiveId('inbox'); setActiveView('inbox') }}
           className={[
             'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-            activeId === 'inbox' ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
+            activeView === 'inbox' ? 'bg-[#161616] text-zinc-100' : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100',
           ].join(' ')}
         >
-          <Inbox size={15} className="shrink-0" />
+          <Inbox size={15} className={`shrink-0 ${activeView === 'inbox' ? 'text-[#10B981]' : ''}`} />
           <span className="text-[13px] flex-1">收件箱</span>
-          <span className="bg-[#161616] border border-[#262626] text-[11px] text-zinc-400 px-1.5 py-0.5 rounded-full">2</span>
+          {inboxCounts.needs_you > 0 ? (
+            <span className="bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[11px] font-medium text-[#F59E0B] px-1.5 py-0.5 rounded-full">
+              {inboxCounts.needs_you}
+            </span>
+          ) : inboxCounts.unread > 0 ? (
+            <span className="bg-[#161616] border border-[#262626] text-[11px] text-zinc-300 px-1.5 py-0.5 rounded-full">
+              {inboxCounts.unread}
+            </span>
+          ) : null}
         </div>
       </div>
 

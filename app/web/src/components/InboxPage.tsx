@@ -1,123 +1,643 @@
-// Source: milind-soni/OpenMausBot src/components/InboxLine.tsx + InboxPanel (类比重做骨架)
-import { useState } from 'react'
-import { Mail, ArrowUpRight, Check } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Archive,
+  ArrowUpRight,
+  Check,
+  Folder,
+  Inbox,
+  Plus,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { DotAvatar } from './chat/StatusIsland'
+import { useBotStore } from '../stores/botStore'
+import { useChatStreamStore } from '../stores/chatStreamStore'
+import { useInboxStore } from '../stores/inboxStore'
+import type { InboxItemRecord, InboxKind, InboxStatus } from '../types/api'
 
-type InboxKind = 'ask' | 'result' | 'mention'
+type FilterTab = 'all' | 'needs_you' | 'unread' | 'archived'
 
-interface InboxItem {
-  id: string
-  kind: InboxKind
-  from: string
-  fromBot: string
-  title: string
-  body: string
-  origin: string
-  time: string
-  read: boolean
+const KIND_META: Record<InboxKind, { label: string; badgeClass: string; borderAccent: string }> = {
+  approval: {
+    label: '高危审批',
+    badgeClass: 'bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]',
+    borderAccent: 'border-l-2 border-l-[#EF4444]',
+  },
+  decision: {
+    label: '待你决策',
+    badgeClass: 'bg-[#F59E0B]/15 border-[#F59E0B]/35 text-[#FCD34D]',
+    borderAccent: 'border-l-2 border-l-[#F59E0B]',
+  },
+  error: {
+    label: '执行异常',
+    badgeClass: 'bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]',
+    borderAccent: 'border-l-2 border-l-[#EF4444]',
+  },
+  result: {
+    label: '任务交付',
+    badgeClass: 'bg-[#10B981]/15 border-[#10B981]/35 text-[#6EE7B7]',
+    borderAccent: 'border-l-2 border-l-[#10B981]',
+  },
+  mention: {
+    label: '提及你',
+    badgeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
+    borderAccent: 'border-l-2 border-l-sky-400',
+  },
 }
 
-const FAKE_INBOX: InboxItem[] = [
-  { id: 'i1', kind: 'ask', from: 'Bot 甲', fromBot: 'b1', title: '需要你处理：确认 API 返回格式', body: '检查了三个接口，发现 /chat/stream 的 error 事件缺少 retryable 字段，是否补上？', origin: 'Q4 研究项目', time: '2 分钟前', read: false },
-  { id: 'i2', kind: 'result', from: 'Bot 乙', fromBot: 'b2', title: '任务完成：PR #42 代码审核', body: '已审核 12 个文件，发现 2 处类型不安全，1 处潜在性能问题。已在 PR 中留评论。', origin: '网站重设计对话', time: '15 分钟前', read: false },
-  { id: 'i3', kind: 'mention', from: 'Bot 丙', fromBot: 'b3', title: '@你 · 资料检索结果', body: '找到 8 篇相关文献，核心结论：当前分块策略导致跨段语义丢失，建议改用滑动窗口。', origin: '数据清洗脚本', time: '1 小时前', read: true },
-  { id: 'i4', kind: 'ask', from: 'Bot 丁', fromBot: 'b4', title: '需要你处理：测试环境权限', body: '运行测试套件时遇到文件读取权限不足，需要你在设置里调整权限档位。', origin: 'API 重构任务', time: '3 小时前', read: true },
-  { id: 'i5', kind: 'result', from: 'Bot 甲', fromBot: 'b1', title: '任务完成：每日任务简报', body: '今日共 6 个待处理事项，2 个已完成，1 个需要你决策。详见右面板任务区。', origin: 'Q4 研究项目', time: '今天 09:00', read: true },
-]
-
-const KIND_META: Record<InboxKind, { label: string; color: string; bg: string }> = {
-  ask:     { label: '待处理', color: 'text-[#fb923c]', bg: 'bg-[#fb923c]/10' },
-  result:  { label: '已完成', color: 'text-[#4ade80]', bg: 'bg-[#4ade80]/10' },
-  mention: { label: '提及你', color: 'text-[#7c9ef8]', bg: 'bg-[#7c9ef8]/10' },
+function formatRelativeTime(iso: string): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
+  if (diffSec < 45) return '刚刚'
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mi = String(date.getMinutes()).padStart(2, '0')
+  return `${mm}-${dd} ${hh}:${mi}`
 }
 
-export function InboxPage() {
-  const [items, setItems] = useState(FAKE_INBOX)
-  const [filter, setFilter] = useState<'all' | 'unread' | 'ask'>('all')
+export interface InboxPageProps {
+  onNavigateToSource?: (item: InboxItemRecord) => void
+}
 
-  function markRead(id: string) {
-    setItems(prev => prev.map(i => i.id === id ? { ...i, read: true } : i))
+export function InboxPage({ onNavigateToSource }: InboxPageProps) {
+  const items = useInboxStore(s => s.items)
+  const counts = useInboxStore(s => s.counts)
+  const resolvingIds = useInboxStore(s => s.resolvingIds)
+  const error = useInboxStore(s => s.error)
+  const loadInbox = useInboxStore(s => s.loadInbox)
+  const createItem = useInboxStore(s => s.createItem)
+  const resolveItem = useInboxStore(s => s.resolveItem)
+  const updateStatus = useInboxStore(s => s.updateStatus)
+  const markAllRead = useInboxStore(s => s.markAllRead)
+  const deleteItem = useInboxStore(s => s.deleteItem)
+
+  const bots = useBotStore(s => s.bots)
+  const projects = useChatStreamStore(s => s.projects)
+
+  const [tab, setTab] = useState<FilterTab>('all')
+  const [projectFilter, setProjectFilter] = useState<string>('all')
+  const [refreshing, setRefreshing] = useState(false)
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
+  const [actionErr, setActionErr] = useState<string | null>(null)
+
+  // 新建决策卡表单状态
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+  const [newBody, setNewBody] = useState('')
+  const [newBotId, setNewBotId] = useState<string>('')
+  const [newProjectId, setNewProjectId] = useState<string>('')
+  const [newOptionsText, setNewOptionsText] = useState('方案 A, 方案 B')
+  const [creating, setCreating] = useState(false)
+
+  useEffect(() => {
+    void loadInbox()
+  }, [loadInbox])
+
+  const botColorMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const b of bots) map[b.id] = b.theme_color || '#10B981'
+    return map
+  }, [bots])
+
+  const filteredItems = useMemo(() => {
+    return items.filter(item => {
+      if (tab === 'needs_you' && item.status !== 'needs_you') return false
+      if (tab === 'unread' && item.status !== 'unread') return false
+      if (tab === 'archived' && item.status !== 'archived') return false
+      if (tab === 'all' && item.status === 'archived') return false
+
+      if (projectFilter === '__personal__') {
+        if (item.project_id) return false
+      } else if (projectFilter !== 'all') {
+        if (item.project_id !== projectFilter) return false
+      }
+      return true
+    })
+  }, [items, tab, projectFilter])
+
+  async function handleRefresh() {
+    setRefreshing(true)
+    try {
+      await loadInbox()
+    } finally {
+      setRefreshing(false)
+    }
   }
 
-  const filtered = items.filter(i => {
-    if (filter === 'unread') return !i.read
-    if (filter === 'ask') return i.kind === 'ask'
-    return true
-  })
+  async function handleCreateDecision(e: React.FormEvent) {
+    e.preventDefault()
+    const title = newTitle.trim()
+    if (!title || creating) return
+    setCreating(true)
+    setActionErr(null)
+    try {
+      const optionLabels = newOptionsText
+        .split(/[,，\n]/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .slice(0, 6)
+      const options = optionLabels.map((label, idx) => ({
+        id: `opt-${idx + 1}`,
+        label,
+        style: (idx === 0 ? 'primary' : 'default') as 'primary' | 'default',
+        recommended: idx === 0,
+      }))
+      await createItem({
+        kind: 'decision',
+        priority: 'high',
+        title,
+        body: newBody.trim(),
+        bot_id: newBotId || null,
+        project_id: newProjectId || null,
+        options,
+      })
+      setNewTitle('')
+      setNewBody('')
+      setComposerOpen(false)
+      setTab('all')
+    } catch (err) {
+      setActionErr((err as Error).message || '创建决策卡失败')
+    } finally {
+      setCreating(false)
+    }
+  }
 
-  const unreadCount = items.filter(i => !i.read).length
+  async function handleResolve(
+    item: InboxItemRecord,
+    payload: { option_id?: string | null; decision?: 'approved' | 'rejected' | null; reply_text?: string },
+  ) {
+    setActionErr(null)
+    try {
+      await resolveItem(item, payload)
+      setReplyDrafts(prev => {
+        if (!prev[item.id]) return prev
+        const next = { ...prev }
+        delete next[item.id]
+        return next
+      })
+    } catch (err) {
+      setActionErr((err as Error).message || '提交处理结果失败')
+    }
+  }
+
+  async function handleStatusChange(itemId: string, status: InboxStatus) {
+    setActionErr(null)
+    try {
+      await updateStatus(itemId, status)
+    } catch (err) {
+      setActionErr((err as Error).message || '更新状态失败')
+    }
+  }
+
+  async function handleDelete(itemId: string) {
+    setActionErr(null)
+    try {
+      await deleteItem(itemId)
+    } catch (err) {
+      setActionErr((err as Error).message || '删除失败')
+    }
+  }
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden bg-[#0e0e11]">
-      {/* Header */}
-      <header className="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#1a1a22]">
-        <div className="flex items-center gap-2">
-          <div className="text-[18px] font-semibold text-[#e8e8f0]">收件箱</div>
-          {unreadCount > 0 && (
-            <span className="min-w-[20px] h-5 flex items-center justify-center rounded-full bg-[#7c9ef8] text-[#0e0e11] text-[11px] font-bold px-1.5">
-              {unreadCount}
-            </span>
-          )}
-        </div>
-        {/* Filter tabs */}
-        <div className="flex items-center gap-1 bg-[#14141a] border border-[#22222c] rounded-lg p-0.5">
-          {(['all', 'unread', 'ask'] as const).map(f => (
-            <button key={f} type="button" onClick={() => setFilter(f)}
-              className={`px-3 py-1 text-[12px] rounded-md transition-colors duration-[180ms] ${filter === f ? 'bg-[#22222c] text-[#e8e8f0]' : 'text-[#5a5a70] hover:text-[#c8c8d8]'}`}>
-              {{ all: '全部', unread: '未读', ask: '待处理' }[f]}
+    <div className="flex flex-col flex-1 overflow-hidden bg-[#0A0A0A] text-zinc-100">
+      {/* 顶部指挥栏 */}
+      <header className="flex-shrink-0 px-6 py-4 border-b border-[#262626] flex flex-col gap-3 bg-[#0A0A0A]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center text-[#10B981]">
+              <Inbox size={16} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-[16px] font-semibold text-zinc-100">收件箱 · 行动指挥台</h1>
+                {counts.needs_you > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#FCD34D] text-[11px] font-medium">
+                    {counts.needs_you} 待拍板
+                  </span>
+                )}
+                {counts.unread > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/35 text-[#6EE7B7] text-[11px] font-medium">
+                    {counts.unread} 未读
+                  </span>
+                )}
+              </div>
+              <p className="text-[11.5px] text-zinc-500 mt-0.5">
+                与顶部灵动岛协同：灵动岛负责 1 秒盲操最高优阻塞项，这里汇集跨项目全量队列、完整参数与历史归档
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setComposerOpen(v => !v)}
+              className="h-8 px-3 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[#6EE7B7] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus size={14} />
+              <span>新建决策卡</span>
             </button>
-          ))}
+            <button
+              type="button"
+              disabled={counts.unread === 0}
+              onClick={() => { void markAllRead() }}
+              className="h-8 px-3 rounded-lg bg-[#161616] hover:bg-[#1F1F23] disabled:opacity-40 disabled:cursor-not-allowed border border-[#262626] text-zinc-300 text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Check size={13} />
+              <span>全部标已读</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { void handleRefresh() }}
+              title="刷新收件箱"
+              className="w-8 h-8 rounded-lg bg-[#161616] hover:bg-[#1F1F23] border border-[#262626] text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+            </button>
+          </div>
+        </div>
+
+        {/* 筛选栏：状态 Tab + 项目下拉 */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 bg-[#121214] border border-[#262626] rounded-lg p-0.5">
+            {([
+              { id: 'all', label: '全部', count: counts.total - counts.archived },
+              { id: 'needs_you', label: '待你处理', count: counts.needs_you },
+              { id: 'unread', label: '未读', count: counts.unread },
+              { id: 'archived', label: '已归档', count: counts.archived },
+            ] as { id: FilterTab; label: string; count: number }[]).map(t => {
+              const active = tab === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={[
+                    'px-3 py-1 rounded-md text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer',
+                    active ? 'bg-[#222226] text-zinc-100 font-medium' : 'text-zinc-500 hover:text-zinc-200',
+                  ].join(' ')}
+                >
+                  <span>{t.label}</span>
+                  {t.count > 0 && (
+                    <span className={`text-[10.5px] px-1.5 rounded-full ${active ? 'bg-[#10B981]/20 text-[#6EE7B7]' : 'bg-[#1a1a1e] text-zinc-400'}`}>
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Folder size={13} className="text-zinc-500" />
+            <select
+              aria-label="按项目筛选"
+              value={projectFilter}
+              onChange={e => setProjectFilter(e.target.value)}
+              className="h-8 px-2.5 rounded-lg bg-[#141416] border border-[#262626] text-[12px] text-zinc-200 focus:outline-none focus:border-[#10B981]/50"
+            >
+              <option value="all">全部项目范围</option>
+              <option value="__personal__">仅 Bot 个人主聊天</option>
+              {projects.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </header>
 
-      {/* List */}
-      <div className="flex-1 overflow-y-auto">
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-            <Mail size={32} strokeWidth={1} className="text-[#2e2e3a]" />
-            <div className="text-[13px] text-[#3e3e4e]">没有{filter === 'unread' ? '未读' : filter === 'ask' ? '待处理' : ''}消息</div>
-          </div>
-        ) : filtered.map(item => (
-          <div key={item.id}
-            className={`flex items-start gap-4 px-6 py-4 border-b border-[#1a1a22] transition-colors duration-[180ms] hover:bg-[#14141a] ${!item.read ? 'bg-[#14141a]' : ''}`}>
-            {/* Unread dot */}
-            <div className="flex-shrink-0 mt-1.5 w-2 h-2 rounded-full">
-              {!item.read && <div className="w-2 h-2 rounded-full bg-[#7c9ef8]" />}
+      {/* 内联新建决策卡表单 */}
+      {composerOpen && (
+        <form
+          onSubmit={e => { void handleCreateDecision(e) }}
+          className="mx-6 mt-4 p-4 rounded-xl bg-[#121214] border border-[#262626] flex flex-col gap-3 shrink-0"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-100">
+              <Sparkles size={14} className="text-[#F59E0B]" />
+              <span>新建决策卡（同步点亮顶部灵动岛 NEEDS YOU 前哨）</span>
             </div>
+            <button
+              type="button"
+              onClick={() => setComposerOpen(false)}
+              className="p-1 rounded text-zinc-500 hover:text-zinc-200"
+            >
+              <X size={14} />
+            </button>
+          </div>
 
-            {/* Avatar */}
-            <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-[#22222c] bg-cover bg-center"
-              style={{ backgroundImage: "url('/ui/static/dog-avatar.png')" }} />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              value={newTitle}
+              onChange={e => setNewTitle(e.target.value)}
+              placeholder="决策标题，例如：选择后端缓存方案？"
+              required
+              className="px-3 py-2 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+            />
+            <input
+              type="text"
+              value={newOptionsText}
+              onChange={e => setNewOptionsText(e.target.value)}
+              placeholder="快捷选项（逗号分隔，前3项将同步到灵动岛）"
+              className="px-3 py-2 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+            />
+          </div>
 
-            {/* Content */}
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[13px] font-medium text-[#e8e8f0]">{item.from}</span>
-                    <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-medium ${KIND_META[item.kind].bg} ${KIND_META[item.kind].color}`}>
-                      {KIND_META[item.kind].label}
+          <textarea
+            value={newBody}
+            onChange={e => setNewBody(e.target.value)}
+            rows={2}
+            placeholder="补充背景说明或利弊对比（选填）"
+            className="px-3 py-2 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981] resize-none"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={newProjectId}
+                onChange={e => setNewProjectId(e.target.value)}
+                className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-300"
+              >
+                <option value="">关联项目：无（个人域）</option>
+                {projects.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+              <select
+                value={newBotId}
+                onChange={e => setNewBotId(e.target.value)}
+                className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-300"
+              >
+                <option value="">发起 Bot：系统</option>
+                {bots.map(b => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={!newTitle.trim() || creating}
+              className="h-8 px-4 rounded-lg bg-[#10B981] hover:bg-[#0ea572] disabled:opacity-40 text-[#04140d] text-[12px] font-semibold transition-colors cursor-pointer"
+            >
+              {creating ? '创建中…' : '发布决策卡'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {(error || actionErr) && (
+        <div className="mx-6 mt-3 px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/30 text-[12px] text-[#FCA5A5]">
+          {actionErr || error}
+        </div>
+      )}
+
+      {/* 列表主区 */}
+      <div className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-3">
+        {filteredItems.length === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-2.5 py-16 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-[#161616] border border-[#262626] flex items-center justify-center text-zinc-600">
+              <Inbox size={22} />
+            </div>
+            <div className="text-[13.5px] font-medium text-zinc-300">
+              {tab === 'needs_you'
+                ? '太棒了，当前没有阻塞待办！'
+                : tab === 'unread'
+                  ? '没有未读消息'
+                  : tab === 'archived'
+                    ? '暂无已归档记录'
+                    : '收件箱清爽空置中'}
+            </div>
+            <p className="text-[12px] text-zinc-500 max-w-md">
+              高危审批阻塞、Bot 异常报错、长时间后台任务交付或手动创建的决策卡都会汇集到这里，重要阻塞项会同步推送到顶部灵动岛。
+            </p>
+          </div>
+        ) : (
+          filteredItems.map(item => {
+            const meta = KIND_META[item.kind] ?? KIND_META.result
+            const botColor = (item.bot_id && botColorMap[item.bot_id]) || '#10B981'
+            const isResolving = !!resolvingIds[item.id]
+            const hasToolArgs = item.tool_args && Object.keys(item.tool_args).length > 0
+            const canJump = !!(onNavigateToSource && (item.session_id || item.group_id || item.bot_id))
+
+            return (
+              <article
+                key={item.id}
+                className={[
+                  'rounded-xl bg-[#121214] border border-[#262626] p-4 flex flex-col gap-2.5 transition-colors',
+                  item.status === 'needs_you' || item.status === 'unread' ? 'bg-[#151518]' : 'opacity-85',
+                  meta.borderAccent,
+                ].join(' ')}
+              >
+                {/* 头部元信息 */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                    <DotAvatar color={botColor} size={22} />
+                    <span className="text-[12.5px] font-medium text-zinc-200">
+                      {item.bot_name || item.bot_id || '系统'}
+                    </span>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${meta.badgeClass}`}>
+                      {meta.label}
+                    </span>
+                    {item.status === 'unread' && (
+                      <span className="w-2 h-2 rounded-full bg-[#10B981]" title="未读" />
+                    )}
+                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#1a1a1e] border border-[#262626] text-zinc-400">
+                      {item.project_name || '个人对话'}
+                    </span>
+                    <span className="text-[11px] text-zinc-500">
+                      {formatRelativeTime(item.updated_at || item.created_at)}
                     </span>
                   </div>
-                  <div className="text-[13px] text-[#c8c8d8] mt-0.5 font-medium truncate">{item.title}</div>
-                  <div className="text-[12px] text-[#5a5a70] mt-0.5 line-clamp-2">{item.body}</div>
-                  <div className="flex items-center gap-2 mt-1.5 text-[11px] text-[#3e3e4e]">
-                    <ArrowUpRight size={11} strokeWidth={1.5} />
-                    <span>{item.origin}</span>
-                    <span>·</span>
-                    <span>{item.time}</span>
+
+                  {/* 右上角快捷操作 */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {canJump && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToSource!(item)}
+                        className="h-7 px-2.5 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-[11.5px] text-zinc-300 hover:text-zinc-100 flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <ArrowUpRight size={12} />
+                        <span>直达原对话</span>
+                      </button>
+                    )}
+                    {item.status === 'unread' && (
+                      <button
+                        type="button"
+                        onClick={() => { void handleStatusChange(item.id, 'done') }}
+                        title="标为已读"
+                        className="w-7 h-7 rounded-md bg-[#161616] hover:bg-[#10B981]/15 border border-[#262626] text-zinc-400 hover:text-[#6EE7B7] flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Check size={13} />
+                      </button>
+                    )}
+                    {item.status !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => { void handleStatusChange(item.id, 'archived') }}
+                        title="归档"
+                        className="w-7 h-7 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-zinc-500 hover:text-zinc-200 flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Archive size={13} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { void handleDelete(item.id) }}
+                      title="删除"
+                      className="w-7 h-7 rounded-md bg-[#161616] hover:bg-[#EF4444]/15 border border-[#262626] text-zinc-500 hover:text-[#FCA5A5] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
-                {/* Mark read */}
-                {!item.read && (
-                  <button type="button" onClick={() => markRead(item.id)} title="标记已读"
-                    className="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-[#3e3e4e] hover:bg-[#22222c] hover:text-[#4ade80] transition-colors duration-[180ms]">
-                    <Check size={14} strokeWidth={2} />
-                  </button>
+
+                {/* 标题与正文 */}
+                <div className="flex flex-col gap-1">
+                  <div className="text-[13.5px] font-semibold text-zinc-100 flex items-center gap-2">
+                    {item.kind === 'approval' && <ShieldAlert size={14} className="text-[#EF4444] shrink-0" />}
+                    <span>{item.title}</span>
+                  </div>
+                  {item.body && (
+                    <div className="text-[12.5px] text-zinc-400 whitespace-pre-wrap leading-relaxed">
+                      {item.body}
+                    </div>
+                  )}
+                </div>
+
+                {/* 审批工具详情 JSON（安全文本渲染） */}
+                {item.tool_name && (
+                  <div className="rounded-lg bg-[#0A0A0A] border border-[#262626] p-2.5 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-500">受控工具调用</span>
+                      <span className="font-mono text-[#FCA5A5] bg-[#EF4444]/10 border border-[#EF4444]/25 px-1.5 py-0.5 rounded">
+                        {item.tool_name}
+                      </span>
+                    </div>
+                    {hasToolArgs && (
+                      <pre className="text-[11px] font-mono text-zinc-300 overflow-x-auto whitespace-pre-wrap break-all">
+                        {JSON.stringify(item.tool_args, null, 2)}
+                      </pre>
+                    )}
+                  </div>
                 )}
-              </div>
-            </div>
-          </div>
-        ))}
+
+                {/* 待你处理交互区 */}
+                {item.status === 'needs_you' && (
+                  <div className="pt-2 border-t border-[#262626]/80 flex flex-col gap-2.5">
+                    {item.kind === 'approval' ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isResolving}
+                          onClick={() => { void handleResolve(item, { decision: 'approved', option_id: 'approved', reply_text: replyDrafts[item.id] ?? '' }) }}
+                          className="h-8 px-3.5 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 text-[#6EE7B7] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Check size={13} />
+                          <span>允许执行</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isResolving}
+                          onClick={() => { void handleResolve(item, { decision: 'rejected', option_id: 'rejected', reply_text: replyDrafts[item.id] ?? '' }) }}
+                          className="h-8 px-3.5 rounded-lg bg-[#161616] hover:bg-[#EF4444]/15 disabled:opacity-50 border border-[#262626] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <X size={13} />
+                          <span>拒绝</span>
+                        </button>
+                        <input
+                          type="text"
+                          value={replyDrafts[item.id] ?? ''}
+                          onChange={e => setReplyDrafts(p => ({ ...p, [item.id]: e.target.value }))}
+                          placeholder="附言或拒绝理由（选填）"
+                          className="flex-1 min-w-[180px] h-8 px-3 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        {item.options.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {item.options.map(opt => {
+                              const isPrimary = opt.recommended || opt.style === 'primary'
+                              const isDanger = opt.style === 'danger'
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  disabled={isResolving}
+                                  onClick={() => { void handleResolve(item, { option_id: opt.id, reply_text: replyDrafts[item.id] ?? '' }) }}
+                                  className={[
+                                    'h-8 px-3 rounded-lg text-[12px] border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50',
+                                    isPrimary
+                                      ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium'
+                                      : isDanger
+                                        ? 'bg-[#161616] hover:bg-[#EF4444]/15 border-[#262626] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]'
+                                        : 'bg-[#161616] hover:bg-[#222226] border-[#262626] text-zinc-200',
+                                  ].join(' ')}
+                                >
+                                  <span>{opt.label}</span>
+                                  {opt.recommended && (
+                                    <span className="text-[10px] px-1 rounded bg-[#10B981]/20 text-[#6EE7B7]">推荐</span>
+                                  )}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={replyDrafts[item.id] ?? ''}
+                            onChange={e => setReplyDrafts(p => ({ ...p, [item.id]: e.target.value }))}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' && (replyDrafts[item.id] ?? '').trim()) {
+                                void handleResolve(item, { reply_text: (replyDrafts[item.id] ?? '').trim() })
+                              }
+                            }}
+                            placeholder="输入自定义决策意见（可直接回车提交）…"
+                            className="flex-1 h-8 px-3 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
+                          />
+                          <button
+                            type="button"
+                            disabled={isResolving || !(replyDrafts[item.id] ?? '').trim()}
+                            onClick={() => { void handleResolve(item, { reply_text: (replyDrafts[item.id] ?? '').trim() }) }}
+                            className="h-8 px-3 rounded-lg bg-[#161616] hover:bg-[#10B981]/20 disabled:opacity-40 border border-[#262626] hover:border-[#10B981]/45 text-zinc-200 hover:text-[#6EE7B7] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Send size={12} />
+                            <span>提交决策</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* 已解决决策反馈条 */}
+                {item.resolution && (
+                  <div className="px-3 py-2 rounded-lg bg-[#161616] border border-[#262626] text-[12px] text-zinc-400 flex flex-wrap items-center gap-2">
+                    <Check size={13} className="text-[#10B981] shrink-0" />
+                    <span className="text-zinc-300 font-medium">
+                      已处理：{item.resolution.option_label || (item.resolution.decision === 'approved' ? '已批准' : item.resolution.decision === 'rejected' ? '已拒绝' : '已答复')}
+                    </span>
+                    {item.resolution.reply_text && (
+                      <span className="text-zinc-400">· {item.resolution.reply_text}</span>
+                    )}
+                  </div>
+                )}
+              </article>
+            )
+          })
+        )}
       </div>
     </div>
   )

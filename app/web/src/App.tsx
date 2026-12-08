@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store'
 import { useChatStreamStore } from './stores/chatStreamStore'
+import { useInboxStore } from './stores/inboxStore'
+import type { InboxItemRecord } from './types/api'
 import { PlacesRail } from './components/NavRail'
 import { SecondarySidebar } from './components/SecondarySidebar'
 import { ChatWorkspace } from './components/chat/ChatWorkspace'
@@ -35,6 +37,28 @@ export function App() {
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
+  const openGroupChat = useChatStreamStore(s => s.openGroupChat)
+  const loadInbox = useInboxStore(s => s.loadInbox)
+
+  // 全局收件箱启动加载 + 4 秒轻量轮询 + 切回前台即时刷新
+  useEffect(() => {
+    void loadInbox()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadInbox()
+      }
+    }, 4000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadInbox()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [loadInbox])
 
   // ── SecondarySidebar 可拖拽调宽 ──────────────────────────────────────
   const [sidebarW, setSidebarW] = useState(() => {
@@ -114,6 +138,19 @@ export function App() {
     setDrawerOpen(true)
   }
 
+  function handleNavigateFromInbox(item: InboxItemRecord) {
+    if (item.group_id) {
+      openGroupChat(item.group_id)
+    } else {
+      openSingleChat(
+        item.bot_id ?? undefined,
+        item.session_id ?? undefined,
+        item.project_id ?? null,
+      )
+    }
+    setActiveView('chat')
+  }
+
   return (
     <div className={`flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing ? 'select-none' : ''}`}>
       <PlacesRail />
@@ -136,15 +173,14 @@ export function App() {
       {/* ── 中栏 flex-1 min-w-[420px] ────────────────────────────────── */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-[420px]">
         {activeView === 'chat'    && <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />}
+        {activeView === 'inbox'   && <InboxPage onNavigateToSource={handleNavigateFromInbox} />}
         {activeView === 'map'     && <TeamMapPage />}
         {activeView === 'setting' && <SettingsPage />}
         {activeView === 'files'   && <FilesPage />}
         {activeView === 'idea'    && <SkillsPage />}
         {activeView === 'note'    && <AutomationsPage />}
-        {activeView === 'search'  && <InboxPage />}
-        {activeView !== 'chat' && activeView !== 'map' && activeView !== 'setting'
-          && activeView !== 'files' && activeView !== 'idea' && activeView !== 'note'
-          && activeView !== 'search' && <WipPage view={activeView} />}
+        {activeView !== 'chat' && activeView !== 'inbox' && activeView !== 'map' && activeView !== 'setting'
+          && activeView !== 'files' && activeView !== 'idea' && activeView !== 'note' && <WipPage view={activeView} />}
       </div>
 
       {/* ── 嵌入式可拖拽右抽屉 ──────────────────────────────────────── */}

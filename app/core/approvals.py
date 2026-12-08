@@ -19,7 +19,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from app.tools.workspace import ToolRisk, get_tool_risk, is_workspace_tool
 
@@ -86,6 +86,28 @@ class ApprovalManager:
         self.default_timeout = default_timeout
         self._items: dict[str, PendingApproval] = {}
         self._lock = threading.Lock()
+        self._created_listeners: list[Callable[[PendingApproval], None]] = []
+        self._resolved_listeners: list[Callable[[PendingApproval], None]] = []
+
+    def add_listener(
+        self,
+        *,
+        on_created: Callable[[PendingApproval], None] | None = None,
+        on_resolved: Callable[[PendingApproval], None] | None = None,
+    ) -> None:
+        with self._lock:
+            if on_created is not None:
+                self._created_listeners.append(on_created)
+            if on_resolved is not None:
+                self._resolved_listeners.append(on_resolved)
+
+    def _emit(self, listeners: list[Callable[[PendingApproval], None]], item: PendingApproval) -> None:
+        for cb in listeners:
+            try:
+                cb(item)
+            except Exception:
+                # 监听器异常绝不阻断主审批线程
+                pass
 
     def create(
         self,
@@ -110,6 +132,8 @@ class ApprovalManager:
         )
         with self._lock:
             self._items[item.id] = item
+            listeners = list(self._created_listeners)
+        self._emit(listeners, item)
         return item
 
     def wait(self, approval_id: str, timeout: float | None = None) -> ApprovalStatus:
@@ -120,11 +144,18 @@ class ApprovalManager:
 
         wait_sec = self.default_timeout if timeout is None else timeout
         signaled = item._event.wait(timeout=wait_sec)
+        listeners: list[Callable[[PendingApproval], None]] = []
+        timed_out = False
         with self._lock:
             if not signaled and item.status == "pending":
                 item.status = "timeout"
                 item.reason = "审批超时，已自动拒绝"
-            return item.status
+                timed_out = True
+                listeners = list(self._resolved_listeners)
+            status = item.status
+        if timed_out:
+            self._emit(listeners, item)
+        return status
 
     def resolve(
         self,
@@ -132,6 +163,8 @@ class ApprovalManager:
         decision: ApprovalDecision,
         reason: str = "",
     ) -> PendingApproval | None:
+        listeners: list[Callable[[PendingApproval], None]] = []
+        changed = False
         with self._lock:
             item = self._items.get(approval_id)
             if item is None:
@@ -140,15 +173,26 @@ class ApprovalManager:
                 item.status = decision
                 item.reason = reason.strip()
                 item._event.set()
-            return item
+                changed = True
+                listeners = list(self._resolved_listeners)
+        if changed:
+            self._emit(listeners, item)
+        return item
 
     def cancel(self, approval_id: str, reason: str = "连接已断开，审批已取消") -> None:
+        listeners: list[Callable[[PendingApproval], None]] = []
+        changed = False
+        item: PendingApproval | None = None
         with self._lock:
             item = self._items.get(approval_id)
             if item is not None and item.status == "pending":
                 item.status = "rejected"
                 item.reason = reason
                 item._event.set()
+                changed = True
+                listeners = list(self._resolved_listeners)
+        if changed and item is not None:
+            self._emit(listeners, item)
 
     def list_pending(self) -> list[dict[str, Any]]:
         with self._lock:
