@@ -128,8 +128,8 @@ function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }: {
 // ── Live User Bubble ──────────────────────────────────────────────────────
 function LiveUserBubble({ msg }: { msg: LiveMessage }) {
   return (
-    <div className="flex justify-end gap-3 max-w-[640px] self-end">
-      <div className="bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed">
+    <div className="flex justify-end w-full">
+      <div className="bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words">
         {msg.text}
       </div>
     </div>

@@ -371,9 +371,9 @@ function IslandPill({
   const dockBots = demo
     ? TEAM_BOTS
     : effectiveGroupMembers ?? (teamBots && teamBots.length > 0 ? teamBots : [bot])
-  const extraGroupDots = !demo && isGroup && !isOutpost && effectiveGroupMembers
-    ? effectiveGroupMembers.filter(m => m.id !== working.id).slice(0, 2)
-    : []
+  const MAX_VISIBLE_MEMBERS = 6
+  const visibleDockBots = dockBots.slice(0, MAX_VISIBLE_MEMBERS)
+  const hiddenDockCount = Math.max(0, dockBots.length - MAX_VISIBLE_MEMBERS)
   const pillLabel = !demo && isGroup && !isOutpost && !isWorkingOutpost && st.id === 'ready'
     ? `TEAM · ${effectiveGroupMembers?.length ?? dockBots.length}`
     : st.label
@@ -417,24 +417,12 @@ function IslandPill({
         className="relative z-40 flex items-center justify-between px-3 cursor-pointer select-none"
       >
         <StarField dimmed={false} glow={glow} />
-        {/* 左：3D 活体豆豆眼 IP（单聊绑定当前 Bot，群聊附带成员微缩队列点） */}
+        {/* 左：单焦点 3D 活体豆豆眼 IP（单聊绑定当前 Bot，群聊聚焦 Leader / 当前发言者 / 审批发起者，绝不遮挡） */}
         <span
           onClick={e => { e.stopPropagation(); onOpenBot(working.id) }}
           className="relative z-10 flex items-center"
         >
           <OrbAvatar3D color={working.color} size={20} mood={st.id} interactive title={working.name} />
-          {extraGroupDots.length > 0 && (
-            <span className="flex items-center -ml-1">
-              {extraGroupDots.map(m => (
-                <span
-                  key={m.id}
-                  title={m.name}
-                  className="w-2.5 h-2.5 rounded-full border border-[#020205] -ml-0.5 shrink-0"
-                  style={{ backgroundColor: m.color, opacity: 0.88 }}
-                />
-              ))}
-            </span>
-          )}
         </span>
         {/* 中：状态标签 */}
         <span
@@ -604,7 +592,7 @@ function IslandPill({
                       <span className="text-zinc-500 shrink-0">{groupName || '团队群聊'}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {dockBots.map(m => (
+                      {visibleDockBots.map(m => (
                         <button
                           key={m.id}
                           type="button"
@@ -616,6 +604,16 @@ function IslandPill({
                           {m.isLeader && <span className="text-[9px] text-[#F59E0B]">★</span>}
                         </button>
                       ))}
+                      {hiddenDockCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => { onManageGroupMembers?.(); setOpen(false) }}
+                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                          title={`还有 ${hiddenDockCount} 位群成员，点击查看全部`}
+                        >
+                          +{hiddenDockCount}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -761,7 +759,7 @@ function IslandPill({
             {/* Layer 4: Dock 底栏 */}
             <div className="border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                {dockBots.map(b => (
+                {visibleDockBots.map(b => (
                   <button
                     key={b.id}
                     type="button"
@@ -778,6 +776,16 @@ function IslandPill({
                     )}
                   </button>
                 ))}
+                {hiddenDockCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { onManageGroupMembers?.(); setOpen(false) }}
+                    className="h-4 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[9.5px] font-mono text-zinc-300 flex items-center justify-center transition-colors cursor-pointer"
+                    title={`还有 ${hiddenDockCount} 位成员`}
+                  >
+                    +{hiddenDockCount}
+                  </button>
+                )}
               </div>
               {!demo && (
                 <div className="flex items-center gap-2">

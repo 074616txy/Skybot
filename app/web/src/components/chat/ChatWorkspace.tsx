@@ -108,6 +108,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const singleBotRecord = bots.find(b => b.id === selectedBotId) ?? bots[0]
   const activeGroupBotRecord =
     (groupActiveBotId ? bots.find(b => b.id === groupActiveBotId) : undefined)
+    ?? groupMemberRecords.find(b => b.is_leader)
     ?? groupMemberRecords[0]
     ?? singleBotRecord
 
@@ -230,7 +231,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       />
       {/* 项目上下文提示条：单聊项目对话与项目群聊均展示归属项目与共享工作目录 */}
       {bannerProject && (
-        <div className="px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0">
+        <div className="px-4 pt-[64px] pb-1.5 flex items-center justify-center shrink-0">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
             <span className="shrink-0">

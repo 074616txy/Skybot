@@ -17635,7 +17635,9 @@ function IslandPill({
   const working = demo ? TEAM_BOTS.find((b) => b.status === "running") ?? TEAM_BOTS[1] : avatarBot ?? bot;
   const effectiveGroupMembers = isGroup && groupMembers && groupMembers.length > 0 ? groupMembers : void 0;
   const dockBots = demo ? TEAM_BOTS : effectiveGroupMembers ?? (teamBots && teamBots.length > 0 ? teamBots : [bot]);
-  const extraGroupDots = !demo && isGroup && !isOutpost && effectiveGroupMembers ? effectiveGroupMembers.filter((m) => m.id !== working.id).slice(0, 2) : [];
+  const MAX_VISIBLE_MEMBERS = 6;
+  const visibleDockBots = dockBots.slice(0, MAX_VISIBLE_MEMBERS);
+  const hiddenDockCount = Math.max(0, dockBots.length - MAX_VISIBLE_MEMBERS);
   const pillLabel = !demo && isGroup && !isOutpost && !isWorkingOutpost && st.id === "ready" ? `TEAM · ${(effectiveGroupMembers == null ? void 0 : effectiveGroupMembers.length) ?? dockBots.length}` : st.label;
   const memberById = new Map(dockBots.map((m) => [m.id, m]));
   const activeRelayChain = !demo && isGroup && groupRelayChain && groupRelayChain.length > 0 ? groupRelayChain : null;
@@ -17678,7 +17680,7 @@ function IslandPill({
         className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: false, glow }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
             "span",
             {
               onClick: (e) => {
@@ -17686,18 +17688,7 @@ function IslandPill({
                 onOpenBot(working.id);
               },
               className: "relative z-10 flex items-center",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name }),
-                extraGroupDots.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex items-center -ml-1", children: extraGroupDots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "span",
-                  {
-                    title: m.name,
-                    className: "w-2.5 h-2.5 rounded-full border border-[#020205] -ml-0.5 shrink-0",
-                    style: { backgroundColor: m.color, opacity: 0.88 }
-                  },
-                  m.id
-                )) })
-              ]
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name })
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -17834,23 +17825,41 @@ function IslandPill({
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: projectName ? `项目：${projectName}` : "项目群聊" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: groupName || "团队群聊" })
                   ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap items-center gap-1.5", children: dockBots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      onClick: () => {
-                        onOpenBot(m.id);
-                        setOpen(false);
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-1.5", children: [
+                    visibleDockBots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          onOpenBot(m.id);
+                          setOpen(false);
+                        },
+                        className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0", style: { backgroundColor: m.color } }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.name }),
+                          m.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[9px] text-[#F59E0B]", children: "★" })
+                        ]
                       },
-                      className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0", style: { backgroundColor: m.color } }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.name }),
-                        m.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[9px] text-[#F59E0B]", children: "★" })
-                      ]
-                    },
-                    m.id
-                  )) })
+                      m.id
+                    )),
+                    hiddenDockCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          onManageGroupMembers == null ? void 0 : onManageGroupMembers();
+                          setOpen(false);
+                        },
+                        className: "inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer",
+                        title: `还有 ${hiddenDockCount} 位群成员，点击查看全部`,
+                        children: [
+                          "+",
+                          hiddenDockCount
+                        ]
+                      }
+                    )
+                  ] })
                 ] }) }),
                 demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex flex-col gap-2", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[11px] font-mono", children: [
@@ -17975,29 +17984,47 @@ function IslandPill({
                   /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setOpen(false), className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 终止" })
                 ] }) }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      onClick: () => {
-                        onOpenBot(b.id);
-                        setOpen(false);
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
+                    visibleDockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          onOpenBot(b.id);
+                          setOpen(false);
+                        },
+                        className: "relative",
+                        title: b.name,
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
+                          (demo ? b.status === "running" : b.status === "running" || b.id === working.id && !!onAbort) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            "span",
+                            {
+                              className: "absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]",
+                              style: { backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }
+                            }
+                          )
+                        ]
                       },
-                      className: "relative",
-                      title: b.name,
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
-                        (demo ? b.status === "running" : b.status === "running" || b.id === working.id && !!onAbort) && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          "span",
-                          {
-                            className: "absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]",
-                            style: { backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }
-                          }
-                        )
-                      ]
-                    },
-                    b.id
-                  )) }),
+                      b.id
+                    )),
+                    hiddenDockCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          onManageGroupMembers == null ? void 0 : onManageGroupMembers();
+                          setOpen(false);
+                        },
+                        className: "h-4 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[9.5px] font-mono text-zinc-300 flex items-center justify-center transition-colors cursor-pointer",
+                        title: `还有 ${hiddenDockCount} 位成员`,
+                        children: [
+                          "+",
+                          hiddenDockCount
+                        ]
+                      }
+                    )
+                  ] }),
                   !demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
                     (isOutpost ? topNeedsYou : isWorkingOutpost ? topInProgress : null) && onNavigateToInboxSource && (() => {
                       const targetItem = isOutpost ? topNeedsYou : topInProgress;
@@ -19777,7 +19804,7 @@ function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }) {
   ] });
 }
 function LiveUserBubble({ msg }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end gap-3 max-w-[640px] self-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed", children: msg.text }) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end w-full", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words", children: msg.text }) });
 }
 function LiveHandoffStrip({ msg, bots }) {
   var _a, _b;
@@ -20564,7 +20591,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     (b) => toTeamBot(b, groupRunning && groupActiveBotId === b.id)
   );
   const singleBotRecord = bots.find((b) => b.id === selectedBotId) ?? bots[0];
-  const activeGroupBotRecord = (groupActiveBotId ? bots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupMemberRecords[0] ?? singleBotRecord;
+  const activeGroupBotRecord = (groupActiveBotId ? bots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupMemberRecords.find((b) => b.is_leader) ?? groupMemberRecords[0] ?? singleBotRecord;
   const displayBotRecord = isGroup ? activeGroupBotRecord : singleBotRecord;
   const running = isGroup ? groupRunning : singleRunning;
   const phase = isGroup ? groupPhase : singlePhase;
@@ -20673,7 +20700,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             onNavigateToInboxSource: handleNavigateFromOutpost
           }
         ),
-        bannerProject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
+        bannerProject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pt-[64px] pb-1.5 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? "bg-[#10B981]" : "bg-[#F59E0B]"}` }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "shrink-0", children: isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}` }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600 shrink-0", children: "·" }),
