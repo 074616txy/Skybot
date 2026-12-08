@@ -3,7 +3,7 @@ import { type ActiveView, useStore, useShallow } from '../store'
 import {
   MessageSquare, Search, BookOpen, Blocks, Map,
   Terminal, FileCode, Sparkles, Database, Globe, Workflow,
-  Plus,
+  Plus, Settings,
 } from 'lucide-react'
 import ipImg from '../assets/ip.png'
 
@@ -123,11 +123,28 @@ export function PlacesRail() {
           </button>
         </div>
 
-        {/* 底部用户头像（原样保留） */}
-        <div
-          className="w-7 h-7 rounded-full bg-[#22222c] bg-cover bg-center border-2 border-[#2e2e3a] cursor-pointer hover:border-[#7c9ef8] transition-colors duration-[180ms] flex-shrink-0"
-          style={{ backgroundImage: "url('/ui/static/dog-avatar.png')" }}
-        />
+        {/* 底部设置按钮 + 用户头像 */}
+        <div className="flex flex-col items-center gap-2 shrink-0">
+          <button
+            type="button"
+            aria-label="设置"
+            onClick={() => setActiveView('setting')}
+            onMouseEnter={e => showTooltip(e, '设置')}
+            onMouseLeave={hideTooltip}
+            className={activeView === 'setting' ? ICON_ACTIVE : ICON_BASE}
+          >
+            <Settings size={17} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            aria-label="账号与设置"
+            onClick={() => setActiveView('setting')}
+            onMouseEnter={e => showTooltip(e, '账号与设置')}
+            onMouseLeave={hideTooltip}
+            className="w-7 h-7 rounded-full bg-[#22222c] bg-cover bg-center border-2 border-[#2e2e3a] cursor-pointer hover:border-[#10B981] transition-colors duration-[180ms] flex-shrink-0"
+            style={{ backgroundImage: "url('/ui/static/dog-avatar.png')" }}
+          />
+        </div>
       </aside>
 
       {/* Tooltip：fixed 定位，逃出 overflow-hidden */}

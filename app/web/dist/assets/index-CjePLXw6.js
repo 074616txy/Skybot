@@ -16586,13 +16586,32 @@ function PlacesRail() {
               }
             )
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "div",
-            {
-              className: "w-7 h-7 rounded-full bg-[#22222c] bg-cover bg-center border-2 border-[#2e2e3a] cursor-pointer hover:border-[#7c9ef8] transition-colors duration-[180ms] flex-shrink-0",
-              style: { backgroundImage: "url('/ui/static/dog-avatar.png')" }
-            }
-          )
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center gap-2 shrink-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                "aria-label": "设置",
+                onClick: () => setActiveView("setting"),
+                onMouseEnter: (e) => showTooltip(e, "设置"),
+                onMouseLeave: hideTooltip,
+                className: activeView === "setting" ? ICON_ACTIVE : ICON_BASE,
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 17, strokeWidth: 1.75 })
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                "aria-label": "账号与设置",
+                onClick: () => setActiveView("setting"),
+                onMouseEnter: (e) => showTooltip(e, "账号与设置"),
+                onMouseLeave: hideTooltip,
+                className: "w-7 h-7 rounded-full bg-[#22222c] bg-cover bg-center border-2 border-[#2e2e3a] cursor-pointer hover:border-[#10B981] transition-colors duration-[180ms] flex-shrink-0",
+                style: { backgroundImage: "url('/ui/static/dog-avatar.png')" }
+              }
+            )
+          ] })
         ]
       }
     ),

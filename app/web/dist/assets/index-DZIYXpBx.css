@@ -2829,6 +2829,10 @@
       border-color: #7c9ef8;
     }
 
+    .hover\:border-\[\#10B981\]:hover {
+      border-color: #10b981;
+    }
+
     .hover\:border-\[\#10B981\]\/50:hover {
       border-color: oklab(69.5873% -.142158 .0448781 / .5);
     }
