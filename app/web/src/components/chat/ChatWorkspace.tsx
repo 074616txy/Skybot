@@ -116,6 +116,22 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const bot: TeamBot = displayBotRecord ? toTeamBot(displayBotRecord, running) : FALLBACK_BOT
   const lastMessage = messages[messages.length - 1]
 
+  // 真实注册 Bot 列表 & 前哨来源 Bot 绑定（用于灵动岛 3D 豆豆眼 IP、Dock 栏与右键菜单）
+  const registeredTeamBots: TeamBot[] = enabledBotRecords.map(b =>
+    toTeamBot(b, running && displayBotRecord?.id === b.id),
+  )
+  const isApprovalOutpost = topNeedsYou?.kind === 'approval'
+  const isDecisionOutpost =
+    (topNeedsYou?.kind === 'decision' || topNeedsYou?.kind === 'action') &&
+    (phase === 'idle' || phase === 'error')
+  const outpostBotId = (isApprovalOutpost || isDecisionOutpost)
+    ? topNeedsYou?.bot_id
+    : (phase === 'idle' || phase === 'error')
+      ? topInProgress?.bot_id
+      : undefined
+  const outpostBotRecord = outpostBotId ? bots.find(b => b.id === outpostBotId) : undefined
+  const avatarBot: TeamBot = outpostBotRecord ? toTeamBot(outpostBotRecord, false) : bot
+
   // 启动时加载真实 Bot、会话与群聊列表
   useEffect(() => {
     let active = true
@@ -183,6 +199,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       <TopBar
         demo={false}
         bot={bot}
+        avatarBot={avatarBot}
+        teamBots={registeredTeamBots}
         phase={phase}
         toolDetail={toolDetail}
         errorDetail={lastMessage?.error?.message}

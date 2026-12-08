@@ -410,6 +410,10 @@
     inset: 0;
   }
 
+  .inset-\[-15\%\] {
+    inset: -15%;
+  }
+
   .inset-x-0 {
     inset-inline: 0;
   }
@@ -524,6 +528,10 @@
 
   .z-20 {
     z-index: 20;
+  }
+
+  .z-30 {
+    z-index: 30;
   }
 
   .z-40 {
@@ -2368,6 +2376,10 @@
 
   .pt-2\.5 {
     padding-top: calc(var(--spacing) * 2.5);
+  }
+
+  .pt-3\.5 {
+    padding-top: calc(var(--spacing) * 3.5);
   }
 
   .pt-4 {

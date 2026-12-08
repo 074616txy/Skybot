@@ -6,6 +6,10 @@ import {
 import { TEAM_BOTS, type TeamBot } from './chatData'
 import type { StreamPhase } from '../../stores/chatStreamStore'
 import type { InboxItemRecord, InboxResolvePayload } from '../../types/api'
+import { OrbAvatar3D } from './OrbAvatar3D'
+
+// 记录已自动弹出的阻塞事项 key（id:updated_at），防止轮询时对用户手动暂存收起的事项反复打扰
+const AUTO_POPPED_KEYS = new Set<string>()
 
 export interface ChatWorkspaceCallbacks {
   onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
@@ -253,13 +257,15 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
-  st, demo, bot, subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
+  st, demo, bot, avatarBot, teamBots, subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
   resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
   onCycleState, onOpenBot, onAbort,
 }: {
   st: IslandState
   demo: boolean
   bot: TeamBot
+  avatarBot?: TeamBot
+  teamBots?: TeamBot[]
   subOverride?: string
   isOutpost?: boolean
   isWorkingOutpost?: boolean
@@ -276,26 +282,63 @@ function IslandPill({
   onAbort?: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const [rendered, setRendered] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [pressing, setPressing] = useState(false)
   const [ctxOpen, setCtxOpen] = useState(false)
   const [botMenuOpen, setBotMenuOpen] = useState(false)
   const [innerVisible, setInnerVisible] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
   const ctxRef  = useRef<HTMLDivElement>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const renderedRef = useRef(rendered)
+  renderedRef.current = rendered
 
   const { glow } = st
 
-  // 展开内容淡入：展开后 110ms 再显示
+  // 新待你处理事项到达时自动弹窗一次（被手动收起后保持状态不打扰，更新后会再次提醒）
+  const outpostPopKey = !demo && isOutpost && topNeedsYou
+    ? `${topNeedsYou.id}:${topNeedsYou.updated_at || ''}`
+    : null
   useEffect(() => {
+    if (!outpostPopKey) return
+    if (!AUTO_POPPED_KEYS.has(outpostPopKey)) {
+      AUTO_POPPED_KEYS.add(outpostPopKey)
+      setCtxOpen(false)
+      setOpen(true)
+    }
+  }, [outpostPopKey])
+
+  // 展开与退场双阶段动画控制
+  useEffect(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
     if (open) {
-      const t = setTimeout(() => setInnerVisible(true), 110)
-      return () => clearTimeout(t)
-    } else {
-      setInnerVisible(false)
+      setClosing(false)
+      setRendered(true)
+      const t = window.setTimeout(() => setInnerVisible(true), 95)
+      return () => window.clearTimeout(t)
+    }
+    setInnerVisible(false)
+    if (renderedRef.current) {
+      setClosing(true)
+      closeTimerRef.current = window.setTimeout(() => {
+        setRendered(false)
+        setClosing(false)
+        closeTimerRef.current = null
+      }, 200)
+      return () => {
+        if (closeTimerRef.current !== null) {
+          window.clearTimeout(closeTimerRef.current)
+          closeTimerRef.current = null
+        }
+      }
     }
   }, [open])
 
-  // 点击空白关闭
+  // 点击空白暂存收起（未回应条目仍保持 APPROVE / NEEDS YOU 状态，点击小药丸可再唤醒）
   useEffect(() => {
     function close(e: MouseEvent) {
       if (cardRef.current && !cardRef.current.contains(e.target as Node)) setOpen(false)
@@ -308,13 +351,19 @@ function IslandPill({
   const pillShadow = [
     'inset 0 1px 0.5px rgba(255,255,255,0.22)',
     'inset 0 -2px 4px rgba(0,0,0,0.9)',
-    `0 0 0 1px ${glow}aa`,
-    `0 0 18px ${glow}5a`,
+    `0 0 0 1px ${open ? `${glow}dd` : `${glow}aa`}`,
+    `0 0 ${open ? '24px' : '18px'} ${open ? `${glow}78` : `${glow}5a`}`,
     '0 14px 32px rgba(0,0,0,0.92)',
   ].join(', ')
 
   const isRunning = st.id === 'coding' || st.id === 'chatting' || st.id === 'thinking' || st.id === 'searching' || st.id === 'handoff'
-  const working = demo ? TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1] : bot
+  const working = demo ? TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1] : (avatarBot ?? bot)
+  const dockBots = demo ? TEAM_BOTS : (teamBots && teamBots.length > 0 ? teamBots : [bot])
+
+  function handleQuickResolve(item: InboxItemRecord, payload: InboxResolvePayload) {
+    onResolveInboxItem?.(item, payload)
+    setOpen(false)
+  }
 
   // 小岛尺寸：clamp 用内联 style
   const pillW = 'clamp(188px, 18.5%, 244px)'
@@ -322,13 +371,13 @@ function IslandPill({
   const cardW = 'clamp(340px, 36%, 440px)'
 
   return (
-    <div ref={cardRef} className="relative pointer-events-auto flex flex-col items-center">
-      {/* ── 收起态 3D 药丸 ── */}
+    <div ref={cardRef} style={{ perspective: '900px' }} className="relative pointer-events-auto flex flex-col items-center">
+      {/* ── 收起态 3D 药丸（始终保留在顶部，不被大灵动岛覆盖） ── */}
       <button
         type="button"
         title={subOverride ?? st.sub}
         aria-expanded={open}
-        onClick={() => { setPressing(false); setOpen(o => !o) }}
+        onClick={() => { setPressing(false); setCtxOpen(false); setOpen(o => !o) }}
         onMouseDown={() => setPressing(true)}
         onMouseUp={() => setPressing(false)}
         onContextMenu={e => { e.preventDefault(); setCtxOpen(o => !o); setOpen(false) }}
@@ -340,20 +389,20 @@ function IslandPill({
           borderRadius: 999,
           transform: pressing ? 'scale(0.97)' : 'scale(1)',
           transition: pressing
-            ? 'transform 60ms ease'
-            : 'transform 460ms cubic-bezier(0.34,1.26,0.64,1)',
+            ? 'transform 60ms ease, box-shadow 240ms ease'
+            : 'transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 260ms ease',
           position: 'relative',
           overflow: 'hidden',
         }}
-        className="flex items-center justify-between px-3 cursor-pointer select-none"
+        className="relative z-40 flex items-center justify-between px-3 cursor-pointer select-none"
       >
         <StarField dimmed={false} glow={glow} />
-        {/* 左：豆豆眼 */}
+        {/* 左：3D 活体豆豆眼 IP（绑定注册 Bot 头像色） */}
         <span
           onClick={e => { e.stopPropagation(); onOpenBot(working.id) }}
           className="relative z-10 flex items-center"
         >
-          <DotAvatar color={working.color} size={18} />
+          <OrbAvatar3D color={working.color} size={20} mood={st.id} interactive title={working.name} />
         </span>
         {/* 中：状态标签 */}
         <span
@@ -373,18 +422,37 @@ function IslandPill({
         </span>
       </button>
 
-      {/* ── 展开态大岛 ── */}
-      {open && (
+      {/* 小药丸与大灵动岛之间的星光能量桥 */}
+      {rendered && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute z-30"
+          style={{
+            top: 38,
+            width: 24,
+            height: 9,
+            opacity: closing ? 0 : 0.85,
+            transition: 'opacity 180ms ease',
+            background: `radial-gradient(ellipse at center, ${glow}88 0%, transparent 75%)`,
+          }}
+        />
+      )}
+
+      {/* ── 展开态大岛（从顶部小药丸正下方 top:46px 液态下拉，绝不遮挡小药丸） ── */}
+      {rendered && (
         <div
           style={{
             width: cardW,
             background: '#020205',
             boxShadow: pillShadow,
-            borderRadius: 26,
+            borderRadius: 24,
             overflow: 'hidden',
             position: 'absolute',
-            top: 0,
-            animation: 'islandExpand 460ms cubic-bezier(0.34,1.26,0.64,1) forwards',
+            top: 46,
+            transformOrigin: 'top center',
+            animation: closing
+              ? 'islandDropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards'
+              : 'islandDropIn 420ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards',
           }}
           className="z-50 flex flex-col"
         >
@@ -393,13 +461,20 @@ function IslandPill({
           <div
             className="relative z-10 flex flex-col"
             style={{
-              opacity: innerVisible ? 1 : 0,
-              transition: 'opacity 200ms ease',
+              opacity: innerVisible && !closing ? 1 : 0,
+              transform: innerVisible && !closing ? 'translateY(0)' : 'translateY(-4px)',
+              transition: 'opacity 200ms ease, transform 220ms ease',
             }}
           >
             {/* Layer 1: 顶部主视窗 */}
-            <div className="flex items-center gap-2 px-4 pt-4 pb-3">
-              <DotAvatar color={working.color} size={22} />
+            <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2.5">
+              <span
+                onClick={() => { onOpenBot(working.id); setOpen(false) }}
+                className="cursor-pointer flex items-center"
+                title={`查看 ${working.name} 配置`}
+              >
+                <OrbAvatar3D color={working.color} size={26} mood={st.id} interactive title={working.name} />
+              </span>
               <div className="flex flex-col flex-1 min-w-0">
                 <span className="text-[12px] font-mono tracking-widest text-zinc-100">{st.label}</span>
                 <span className="text-[10px] text-zinc-400 truncate">{subOverride ?? st.sub}</span>
@@ -478,7 +553,7 @@ function IslandPill({
                     <button
                       type="button"
                       disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => onResolveInboxItem(topNeedsYou, { decision: 'approved', option_id: 'approved' })}
+                      onClick={() => handleQuickResolve(topNeedsYou, { decision: 'approved', option_id: 'approved' })}
                       className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
                     >
                       ✓ 允许执行
@@ -486,7 +561,7 @@ function IslandPill({
                     <button
                       type="button"
                       disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => onResolveInboxItem(topNeedsYou, { decision: 'rejected', option_id: 'rejected' })}
+                      onClick={() => handleQuickResolve(topNeedsYou, { decision: 'rejected', option_id: 'rejected' })}
                       className="bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer"
                     >
                       ✕ 拒绝
@@ -501,7 +576,7 @@ function IslandPill({
                         key={opt.id}
                         type="button"
                         disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                        onClick={() => onResolveInboxItem(topNeedsYou, { option_id: opt.id, resume_bot: true })}
+                        onClick={() => handleQuickResolve(topNeedsYou, { option_id: opt.id, resume_bot: true })}
                         className={[
                           'rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border',
                           isPrimary
@@ -520,7 +595,7 @@ function IslandPill({
                     <button
                       type="button"
                       disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'confirm', decision: 'approved', resume_bot: true })}
+                      onClick={() => handleQuickResolve(topNeedsYou, { option_id: 'confirm', decision: 'approved', resume_bot: true })}
                       className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
                     >
                       ✓ 确认继续
@@ -528,7 +603,7 @@ function IslandPill({
                     <button
                       type="button"
                       disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'defer', decision: 'rejected', resume_bot: false })}
+                      onClick={() => handleQuickResolve(topNeedsYou, { option_id: 'defer', decision: 'rejected', resume_bot: false })}
                       className="bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer"
                     >
                       ✕ 暂缓
@@ -563,7 +638,7 @@ function IslandPill({
             {/* Layer 4: Dock 底栏 */}
             <div className="border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                {(demo ? TEAM_BOTS : [bot]).map(b => (
+                {dockBots.map(b => (
                   <button
                     key={b.id}
                     type="button"
@@ -572,7 +647,7 @@ function IslandPill({
                     title={b.name}
                   >
                     <DotAvatar color={b.color} size={16} />
-                    {(demo ? b.status === 'running' : !!onAbort) && (
+                    {(demo ? b.status === 'running' : (b.status === 'running' || (b.id === working.id && !!onAbort))) && (
                       <span
                         className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]"
                         style={{ backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }}
@@ -637,7 +712,7 @@ function IslandPill({
             </button>
             {botMenuOpen && (
               <div className="absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10">
-                {TEAM_BOTS.map(b => (
+                {dockBots.map(b => (
                   <button key={b.id} type="button"
                     onClick={() => { onOpenBot(b.id); setCtxOpen(false); setBotMenuOpen(false) }}
                     className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
@@ -707,13 +782,15 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 
 // ── TopBar ───────────────────────────────────────────────────────────────────
 export function TopBar({
-  demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
+  demo, bot, avatarBot, teamBots, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
   onToggleTrace, onToggleHandoff, onOpenRightDrawer,
   topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
   onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
 }: {
   demo: boolean
   bot: TeamBot
+  avatarBot?: TeamBot
+  teamBots?: TeamBot[]
   phase: StreamPhase
   toolDetail?: string
   errorDetail?: string
@@ -747,8 +824,9 @@ export function TopBar({
         : isWorkingOutpost
           ? WORKING_OUTPOST_STATE
           : LIVE_STATES[phase]
+  const activeAvatarBot = avatarBot ?? bot
   const subOverride = isOutpost && topNeedsYou
-    ? `${topNeedsYou.project_name || '个人对话'} · ${topNeedsYou.bot_name || bot.name}`
+    ? `${topNeedsYou.project_name || '个人对话'} · ${topNeedsYou.bot_name || activeAvatarBot.name}`
     : isWorkingOutpost && topInProgress
       ? `正在推进：${topInProgress.title}`
       : phase === 'tool_running' && toolDetail
@@ -765,7 +843,14 @@ export function TopBar({
         @keyframes starDrift1 { from { background-position: 0 0, 20px 15px; } to { background-position: -370px -290px, -610px -530px; } }
         @keyframes starDrift2 { from { background-position: 10px 8px; } to { background-position: -520px -410px; } }
         @keyframes meteorSlide { 0% { transform: rotate(-25deg) translateX(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: rotate(-25deg) translateX(120px); opacity: 0; } }
-        @keyframes islandExpand { from { clip-path: inset(0 0 calc(100% - 38px) 0 round 999px); opacity: 0.6; } to { clip-path: inset(0 0 0 0 round 26px); opacity: 1; } }
+        @keyframes islandDropIn {
+          0%   { opacity: 0; transform: translateY(-10px) scale(0.92) rotateX(-8deg); }
+          100% { opacity: 1; transform: translateY(0) scale(1) rotateX(0deg); }
+        }
+        @keyframes islandDropOut {
+          0%   { opacity: 1; transform: translateY(0) scale(1) rotateX(0deg); }
+          100% { opacity: 0; transform: translateY(-8px) scale(0.94) rotateX(-6deg); }
+        }
         @keyframes progressPulse { 0%,100% { opacity: 0.8; } 50% { opacity: 1; } }
         @keyframes keycapBreath4 {
           0%   { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(45,212,191,0.28), 0 0 18px rgba(45,212,191,0.32); }
@@ -784,10 +869,12 @@ export function TopBar({
         <TraceMenu showTrace={showTrace} showHandoff={showHandoff} onToggleTrace={onToggleTrace} onToggleHandoff={onToggleHandoff} />
 
         <IslandPill
-          key={demo ? 'group' : bot.id}
+          key={demo ? 'demo' : 'live'}
           st={st}
           demo={demo}
           bot={bot}
+          avatarBot={activeAvatarBot}
+          teamBots={teamBots}
           subOverride={subOverride}
           isOutpost={isOutpost}
           isWorkingOutpost={isWorkingOutpost}

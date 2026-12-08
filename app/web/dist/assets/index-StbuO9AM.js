@@ -16969,6 +16969,301 @@ const STATUS_COLOR = {
   running: "#F59E0B",
   idle: "#52525B"
 };
+function OrbAvatar3D({
+  color,
+  size = 22,
+  mood = "ready",
+  avatarUrl = null,
+  interactive = true,
+  dim = false,
+  title
+}) {
+  const rootRef = reactExports.useRef(null);
+  const sphereRef = reactExports.useRef(null);
+  const highlightRef = reactExports.useRef(null);
+  const eyesGroupRef = reactExports.useRef(null);
+  const leftEyeRef = reactExports.useRef(null);
+  const rightEyeRef = reactExports.useRef(null);
+  const moodRef = reactExports.useRef(mood);
+  moodRef.current = mood;
+  const interactiveRef = reactExports.useRef(interactive);
+  interactiveRef.current = interactive;
+  const stateRef = reactExports.useRef({
+    gx: 0,
+    gy: 0,
+    nearX: 0,
+    nearY: 0,
+    lastNearTs: 0,
+    idleX: 0,
+    idleY: 0,
+    blinkScale: 1,
+    blinkTarget: 1
+  });
+  reactExports.useEffect(() => {
+    const timers = /* @__PURE__ */ new Set();
+    let rafId = 0;
+    let disposed = false;
+    const scheduleTimer = (fn, ms) => {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
+        if (!disposed) fn();
+      }, ms);
+      timers.add(id);
+      return id;
+    };
+    function onPointerMove(e) {
+      if (!interactiveRef.current || !rootRef.current) return;
+      const rect = rootRef.current.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 220) {
+        const norm = Math.max(48, Math.min(220, dist));
+        const nx = Math.max(-1, Math.min(1, dx / 130));
+        const ny = Math.max(-1, Math.min(1, dy / 130));
+        const weight = norm > 0 ? 1 : 0;
+        stateRef.current.nearX = nx * weight;
+        stateRef.current.nearY = ny * weight;
+        stateRef.current.lastNearTs = performance.now();
+      }
+    }
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    function triggerBlink() {
+      stateRef.current.blinkTarget = 0.08;
+      scheduleTimer(() => {
+        stateRef.current.blinkTarget = 1;
+        if (Math.random() < 0.25) {
+          scheduleTimer(() => {
+            stateRef.current.blinkTarget = 0.08;
+            scheduleTimer(() => {
+              stateRef.current.blinkTarget = 1;
+              scheduleNextBlink();
+            }, 90);
+          }, 145);
+        } else {
+          scheduleNextBlink();
+        }
+      }, 95);
+    }
+    function scheduleNextBlink() {
+      scheduleTimer(triggerBlink, 2800 + Math.random() * 3e3);
+    }
+    scheduleTimer(triggerBlink, 1200 + Math.random() * 1400);
+    function triggerIdleGlance() {
+      const now2 = performance.now();
+      if (now2 - stateRef.current.lastNearTs > 2200) {
+        const roll = Math.random();
+        if (roll < 0.72) {
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          stateRef.current.idleX = 0.62 * dir;
+          stateRef.current.idleY = -0.1;
+          scheduleTimer(() => {
+            stateRef.current.idleX = -0.58 * dir;
+            stateRef.current.idleY = -0.05;
+            scheduleTimer(() => {
+              stateRef.current.idleX = 0;
+              stateRef.current.idleY = 0;
+            }, 680);
+          }, 640);
+        } else {
+          stateRef.current.idleX = (Math.random() - 0.5) * 0.35;
+          stateRef.current.idleY = -0.42;
+          scheduleTimer(() => {
+            stateRef.current.idleX = 0;
+            stateRef.current.idleY = 0;
+          }, 820);
+        }
+      }
+      scheduleTimer(triggerIdleGlance, 3500 + Math.random() * 2700);
+    }
+    scheduleTimer(triggerIdleGlance, 2200 + Math.random() * 1600);
+    function tick() {
+      if (disposed) return;
+      const st = stateRef.current;
+      const curMood = moodRef.current;
+      const now2 = performance.now();
+      const trackingPointer = interactiveRef.current && now2 - st.lastNearTs < 2200;
+      let tx = trackingPointer ? st.nearX : st.idleX;
+      let ty = trackingPointer ? st.nearY : st.idleY;
+      if (!trackingPointer) {
+        if (curMood === "thinking") {
+          ty = Math.min(ty, -0.34);
+        } else if (curMood === "searching") {
+          tx = Math.sin(now2 * 4e-3) * 0.65;
+          ty = -0.08;
+        }
+      }
+      st.gx += (tx - st.gx) * 0.16;
+      st.gy += (ty - st.gy) * 0.16;
+      st.blinkScale += (st.blinkTarget - st.blinkScale) * 0.42;
+      if (sphereRef.current) {
+        sphereRef.current.style.transform = `rotateY(${(st.gx * 22).toFixed(2)}deg) rotateX(${(-st.gy * 18).toFixed(2)}deg)`;
+      }
+      if (highlightRef.current) {
+        highlightRef.current.style.transform = `translate3d(${(-st.gx * 2.2).toFixed(2)}px, ${(-st.gy * 2.2).toFixed(2)}px, 0)`;
+      }
+      if (eyesGroupRef.current) {
+        const ox = st.gx * size * 0.19;
+        const oy = st.gy * size * 0.15;
+        eyesGroupRef.current.style.transform = `translate3d(${ox.toFixed(2)}px, ${oy.toFixed(2)}px, 4px)`;
+      }
+      const focus = curMood === "approve" || curMood === "needs_you" ? 1.12 : 1;
+      const leftScaleX = (1 - Math.max(0, -st.gx) * 0.28) * focus;
+      const rightScaleX = (1 - Math.max(0, st.gx) * 0.28) * focus;
+      const scaleY = st.blinkScale * focus;
+      if (leftEyeRef.current) {
+        leftEyeRef.current.style.transform = `scale(${leftScaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
+      }
+      if (rightEyeRef.current) {
+        rightEyeRef.current.style.transform = `scale(${rightScaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    }
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("pointermove", onPointerMove);
+      for (const id of timers) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, [size]);
+  const eyeW = Math.max(2.6, Number((size * 0.145).toFixed(2)));
+  const eyeH = Math.max(3.8, Number((size * 0.22).toFixed(2)));
+  const eyeGap = Math.max(2.5, Number((size * 0.14).toFixed(2)));
+  const glintSize = Math.max(1.2, Number((eyeW * 0.42).toFixed(2)));
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "div",
+    {
+      ref: rootRef,
+      title,
+      style: {
+        width: size,
+        height: size,
+        perspective: "140px",
+        opacity: dim ? 0.45 : 1
+      },
+      className: "relative shrink-0 select-none transition-opacity",
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          ref: sphereRef,
+          style: {
+            width: "100%",
+            height: "100%",
+            borderRadius: "50%",
+            position: "relative",
+            overflow: "hidden",
+            transformStyle: "preserve-3d",
+            willChange: "transform",
+            background: avatarUrl ? color : `radial-gradient(circle at 65% 78%, rgba(0,0,0,0.42) 0%, transparent 62%), ${color}`,
+            boxShadow: "inset 0 1.5px 2px rgba(255,255,255,0.55), inset 0 -2px 4px rgba(0,0,0,0.52), 0 2px 6px rgba(0,0,0,0.45)"
+          },
+          className: "flex items-center justify-center",
+          children: [
+            avatarUrl ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "img",
+              {
+                src: avatarUrl,
+                alt: title ?? "Bot avatar",
+                className: "w-full h-full object-cover rounded-full",
+                draggable: false
+              }
+            ) : mood === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: eyesGroupRef, className: "flex items-center justify-center pointer-events-none", "aria-hidden": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: size * 0.68, height: size * 0.38, viewBox: "0 0 20 11", fill: "none", stroke: "#180d07", strokeWidth: "1.9", strokeLinecap: "round", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M2.5 2.5 L6.8 6.8 M6.8 2.5 L2.5 6.8" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M13.2 2.5 L17.5 6.8 M17.5 2.5 L13.2 6.8" })
+            ] }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "div",
+              {
+                ref: eyesGroupRef,
+                style: { gap: eyeGap, willChange: "transform" },
+                className: "flex items-center justify-center pointer-events-none",
+                "aria-hidden": true,
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "div",
+                    {
+                      ref: leftEyeRef,
+                      style: {
+                        width: eyeW,
+                        height: eyeH,
+                        backgroundColor: "#160d07",
+                        borderRadius: 999,
+                        position: "relative",
+                        transformOrigin: "center center",
+                        willChange: "transform"
+                      },
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          style: {
+                            width: glintSize,
+                            height: glintSize,
+                            borderRadius: "50%",
+                            backgroundColor: "rgba(255,255,255,0.88)",
+                            position: "absolute",
+                            top: Math.max(0.5, eyeH * 0.14),
+                            left: Math.max(0.4, eyeW * 0.18)
+                          }
+                        }
+                      )
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "div",
+                    {
+                      ref: rightEyeRef,
+                      style: {
+                        width: eyeW,
+                        height: eyeH,
+                        backgroundColor: "#160d07",
+                        borderRadius: 999,
+                        position: "relative",
+                        transformOrigin: "center center",
+                        willChange: "transform"
+                      },
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          style: {
+                            width: glintSize,
+                            height: glintSize,
+                            borderRadius: "50%",
+                            backgroundColor: "rgba(255,255,255,0.88)",
+                            position: "absolute",
+                            top: Math.max(0.5, eyeH * 0.14),
+                            left: Math.max(0.4, eyeW * 0.18)
+                          }
+                        }
+                      )
+                    }
+                  )
+                ]
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "div",
+              {
+                ref: highlightRef,
+                "aria-hidden": true,
+                className: "absolute inset-[-15%] pointer-events-none rounded-full",
+                style: {
+                  willChange: "transform",
+                  background: "radial-gradient(circle at 32% 26%, rgba(255,255,255,0.44) 0%, rgba(255,255,255,0.12) 26%, transparent 56%)"
+                }
+              }
+            )
+          ]
+        }
+      )
+    }
+  );
+}
+const AUTO_POPPED_KEYS = /* @__PURE__ */ new Set();
 function DotAvatar({ color, size = 22, dim = false }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
@@ -17155,6 +17450,8 @@ function IslandPill({
   st,
   demo,
   bot,
+  avatarBot,
+  teamBots,
   subOverride,
   isOutpost,
   isWorkingOutpost,
@@ -17171,19 +17468,52 @@ function IslandPill({
   onAbort
 }) {
   const [open, setOpen] = reactExports.useState(false);
+  const [rendered, setRendered] = reactExports.useState(false);
+  const [closing, setClosing] = reactExports.useState(false);
   const [pressing, setPressing] = reactExports.useState(false);
   const [ctxOpen, setCtxOpen] = reactExports.useState(false);
   const [botMenuOpen, setBotMenuOpen] = reactExports.useState(false);
   const [innerVisible, setInnerVisible] = reactExports.useState(false);
   const cardRef = reactExports.useRef(null);
   const ctxRef = reactExports.useRef(null);
+  const closeTimerRef = reactExports.useRef(null);
+  const renderedRef = reactExports.useRef(rendered);
+  renderedRef.current = rendered;
   const { glow } = st;
+  const outpostPopKey = !demo && isOutpost && topNeedsYou ? `${topNeedsYou.id}:${topNeedsYou.updated_at || ""}` : null;
   reactExports.useEffect(() => {
+    if (!outpostPopKey) return;
+    if (!AUTO_POPPED_KEYS.has(outpostPopKey)) {
+      AUTO_POPPED_KEYS.add(outpostPopKey);
+      setCtxOpen(false);
+      setOpen(true);
+    }
+  }, [outpostPopKey]);
+  reactExports.useEffect(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     if (open) {
-      const t = setTimeout(() => setInnerVisible(true), 110);
-      return () => clearTimeout(t);
-    } else {
-      setInnerVisible(false);
+      setClosing(false);
+      setRendered(true);
+      const t = window.setTimeout(() => setInnerVisible(true), 95);
+      return () => window.clearTimeout(t);
+    }
+    setInnerVisible(false);
+    if (renderedRef.current) {
+      setClosing(true);
+      closeTimerRef.current = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+        closeTimerRef.current = null;
+      }, 200);
+      return () => {
+        if (closeTimerRef.current !== null) {
+          window.clearTimeout(closeTimerRef.current);
+          closeTimerRef.current = null;
+        }
+      };
     }
   }, [open]);
   reactExports.useEffect(() => {
@@ -17197,15 +17527,20 @@ function IslandPill({
   const pillShadow = [
     "inset 0 1px 0.5px rgba(255,255,255,0.22)",
     "inset 0 -2px 4px rgba(0,0,0,0.9)",
-    `0 0 0 1px ${glow}aa`,
-    `0 0 18px ${glow}5a`,
+    `0 0 0 1px ${open ? `${glow}dd` : `${glow}aa`}`,
+    `0 0 ${open ? "24px" : "18px"} ${open ? `${glow}78` : `${glow}5a`}`,
     "0 14px 32px rgba(0,0,0,0.92)"
   ].join(", ");
   const isRunning = st.id === "coding" || st.id === "chatting" || st.id === "thinking" || st.id === "searching" || st.id === "handoff";
-  const working = demo ? TEAM_BOTS.find((b) => b.status === "running") ?? TEAM_BOTS[1] : bot;
+  const working = demo ? TEAM_BOTS.find((b) => b.status === "running") ?? TEAM_BOTS[1] : avatarBot ?? bot;
+  const dockBots = demo ? TEAM_BOTS : teamBots && teamBots.length > 0 ? teamBots : [bot];
+  function handleQuickResolve(item, payload) {
+    onResolveInboxItem == null ? void 0 : onResolveInboxItem(item, payload);
+    setOpen(false);
+  }
   const pillW = "clamp(188px, 18.5%, 244px)";
   const cardW = "clamp(340px, 36%, 440px)";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: cardRef, className: "relative pointer-events-auto flex flex-col items-center", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: cardRef, style: { perspective: "900px" }, className: "relative pointer-events-auto flex flex-col items-center", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "button",
       {
@@ -17214,6 +17549,7 @@ function IslandPill({
         "aria-expanded": open,
         onClick: () => {
           setPressing(false);
+          setCtxOpen(false);
           setOpen((o) => !o);
         },
         onMouseDown: () => setPressing(true),
@@ -17230,11 +17566,11 @@ function IslandPill({
           boxShadow: pillShadow,
           borderRadius: 999,
           transform: pressing ? "scale(0.97)" : "scale(1)",
-          transition: pressing ? "transform 60ms ease" : "transform 460ms cubic-bezier(0.34,1.26,0.64,1)",
+          transition: pressing ? "transform 60ms ease, box-shadow 240ms ease" : "transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 260ms ease",
           position: "relative",
           overflow: "hidden"
         },
-        className: "flex items-center justify-between px-3 cursor-pointer select-none",
+        className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: false, glow }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -17245,7 +17581,7 @@ function IslandPill({
                 onOpenBot(working.id);
               },
               className: "relative z-10 flex items-center",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: working.color, size: 18 })
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name })
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -17266,18 +17602,34 @@ function IslandPill({
         ]
       }
     ),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    rendered && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "div",
+      {
+        "aria-hidden": true,
+        className: "pointer-events-none absolute z-30",
+        style: {
+          top: 38,
+          width: 24,
+          height: 9,
+          opacity: closing ? 0 : 0.85,
+          transition: "opacity 180ms ease",
+          background: `radial-gradient(ellipse at center, ${glow}88 0%, transparent 75%)`
+        }
+      }
+    ),
+    rendered && /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
         style: {
           width: cardW,
           background: "#020205",
           boxShadow: pillShadow,
-          borderRadius: 26,
+          borderRadius: 24,
           overflow: "hidden",
           position: "absolute",
-          top: 0,
-          animation: "islandExpand 460ms cubic-bezier(0.34,1.26,0.64,1) forwards"
+          top: 46,
+          transformOrigin: "top center",
+          animation: closing ? "islandDropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards" : "islandDropIn 420ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards"
         },
         className: "z-50 flex flex-col",
         children: [
@@ -17287,12 +17639,24 @@ function IslandPill({
             {
               className: "relative z-10 flex flex-col",
               style: {
-                opacity: innerVisible ? 1 : 0,
-                transition: "opacity 200ms ease"
+                opacity: innerVisible && !closing ? 1 : 0,
+                transform: innerVisible && !closing ? "translateY(0)" : "translateY(-4px)",
+                transition: "opacity 200ms ease, transform 220ms ease"
               },
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 px-4 pt-4 pb-3", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: working.color, size: 22 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 px-4 pt-3.5 pb-2.5", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "span",
+                    {
+                      onClick: () => {
+                        onOpenBot(working.id);
+                        setOpen(false);
+                      },
+                      className: "cursor-pointer flex items-center",
+                      title: `查看 ${working.name} 配置`,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 26, mood: st.id, interactive: true, title: working.name })
+                    }
+                  ),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 min-w-0", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono tracking-widest text-zinc-100", children: st.label }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-400 truncate", children: subOverride ?? st.sub })
@@ -17341,7 +17705,7 @@ function IslandPill({
                     {
                       type: "button",
                       disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => onResolveInboxItem(topNeedsYou, { decision: "approved", option_id: "approved" }),
+                      onClick: () => handleQuickResolve(topNeedsYou, { decision: "approved", option_id: "approved" }),
                       className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
                       children: "✓ 允许执行"
                     }
@@ -17351,7 +17715,7 @@ function IslandPill({
                     {
                       type: "button",
                       disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => onResolveInboxItem(topNeedsYou, { decision: "rejected", option_id: "rejected" }),
+                      onClick: () => handleQuickResolve(topNeedsYou, { decision: "rejected", option_id: "rejected" }),
                       className: "bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer",
                       children: "✕ 拒绝"
                     }
@@ -17364,7 +17728,7 @@ function IslandPill({
                     {
                       type: "button",
                       disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => onResolveInboxItem(topNeedsYou, { option_id: opt.id, resume_bot: true }),
+                      onClick: () => handleQuickResolve(topNeedsYou, { option_id: opt.id, resume_bot: true }),
                       className: [
                         "rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border",
                         isPrimary ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium" : isDanger ? "bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]" : "bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200"
@@ -17379,7 +17743,7 @@ function IslandPill({
                     {
                       type: "button",
                       disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => onResolveInboxItem(topNeedsYou, { option_id: "confirm", decision: "approved", resume_bot: true }),
+                      onClick: () => handleQuickResolve(topNeedsYou, { option_id: "confirm", decision: "approved", resume_bot: true }),
                       className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
                       children: "✓ 确认继续"
                     }
@@ -17389,7 +17753,7 @@ function IslandPill({
                     {
                       type: "button",
                       disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => onResolveInboxItem(topNeedsYou, { option_id: "defer", decision: "rejected", resume_bot: false }),
+                      onClick: () => handleQuickResolve(topNeedsYou, { option_id: "defer", decision: "rejected", resume_bot: false }),
                       className: "bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer",
                       children: "✕ 暂缓"
                     }
@@ -17409,7 +17773,7 @@ function IslandPill({
                   /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setOpen(false), className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 终止" })
                 ] }) }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5", children: (demo ? TEAM_BOTS : [bot]).map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
                     "button",
                     {
                       type: "button",
@@ -17421,7 +17785,7 @@ function IslandPill({
                       title: b.name,
                       children: [
                         /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
-                        (demo ? b.status === "running" : !!onAbort) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        (demo ? b.status === "running" : b.status === "running" || b.id === working.id && !!onAbort) && /* @__PURE__ */ jsxRuntimeExports.jsx(
                           "span",
                           {
                             className: "absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]",
@@ -17510,7 +17874,7 @@ function IslandPill({
             ]
           }
         ),
-        botMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: TEAM_BOTS.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        botMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
@@ -17619,6 +17983,8 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }) {
 function TopBar({
   demo,
   bot,
+  avatarBot,
+  teamBots,
   phase,
   toolDetail,
   errorDetail,
@@ -17643,14 +18009,22 @@ function TopBar({
   const isOutpost = isApprovalOutpost || isDecisionOutpost;
   const isWorkingOutpost = !demo && !isOutpost && (phase === "idle" || phase === "error") && !!topInProgress;
   const st = demo ? ISLAND_STATES[demoIdx] : isApprovalOutpost ? APPROVE_OUTPOST_STATE : isDecisionOutpost ? NEEDS_YOU_OUTPOST_STATE : isWorkingOutpost ? WORKING_OUTPOST_STATE : LIVE_STATES[phase];
-  const subOverride = isOutpost && topNeedsYou ? `${topNeedsYou.project_name || "个人对话"} · ${topNeedsYou.bot_name || bot.name}` : isWorkingOutpost && topInProgress ? `正在推进：${topInProgress.title}` : phase === "tool_running" && toolDetail ? `正在调用 ${toolDetail}` : phase === "error" ? errorDetail : void 0;
+  const activeAvatarBot = avatarBot ?? bot;
+  const subOverride = isOutpost && topNeedsYou ? `${topNeedsYou.project_name || "个人对话"} · ${topNeedsYou.bot_name || activeAvatarBot.name}` : isWorkingOutpost && topInProgress ? `正在推进：${topInProgress.title}` : phase === "tool_running" && toolDetail ? `正在调用 ${toolDetail}` : phase === "error" ? errorDetail : void 0;
   const cycleDemo = () => setDemoIdx((i) => (i + 1) % ISLAND_STATES.length);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: `
         @keyframes starDrift1 { from { background-position: 0 0, 20px 15px; } to { background-position: -370px -290px, -610px -530px; } }
         @keyframes starDrift2 { from { background-position: 10px 8px; } to { background-position: -520px -410px; } }
         @keyframes meteorSlide { 0% { transform: rotate(-25deg) translateX(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: rotate(-25deg) translateX(120px); opacity: 0; } }
-        @keyframes islandExpand { from { clip-path: inset(0 0 calc(100% - 38px) 0 round 999px); opacity: 0.6; } to { clip-path: inset(0 0 0 0 round 26px); opacity: 1; } }
+        @keyframes islandDropIn {
+          0%   { opacity: 0; transform: translateY(-10px) scale(0.92) rotateX(-8deg); }
+          100% { opacity: 1; transform: translateY(0) scale(1) rotateX(0deg); }
+        }
+        @keyframes islandDropOut {
+          0%   { opacity: 1; transform: translateY(0) scale(1) rotateX(0deg); }
+          100% { opacity: 0; transform: translateY(-8px) scale(0.94) rotateX(-6deg); }
+        }
         @keyframes progressPulse { 0%,100% { opacity: 0.8; } 50% { opacity: 1; } }
         @keyframes keycapBreath4 {
           0%   { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 0 #0C0C0E, 0 6px 14px rgba(45,212,191,0.28), 0 0 18px rgba(45,212,191,0.32); }
@@ -17672,6 +18046,8 @@ function TopBar({
           st,
           demo,
           bot,
+          avatarBot: activeAvatarBot,
+          teamBots,
           subOverride,
           isOutpost,
           isWorkingOutpost,
@@ -17687,7 +18063,7 @@ function TopBar({
           onOpenBot: (id) => onOpenRightDrawer("bot", id),
           onAbort
         },
-        demo ? "group" : bot.id
+        demo ? "demo" : "live"
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 pointer-events-auto", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -19978,6 +20354,14 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const messages = isGroup ? groupMessages : singleMessages;
   const bot = displayBotRecord ? toTeamBot(displayBotRecord, running) : FALLBACK_BOT;
   const lastMessage = messages[messages.length - 1];
+  const registeredTeamBots = enabledBotRecords.map(
+    (b) => toTeamBot(b, running && (displayBotRecord == null ? void 0 : displayBotRecord.id) === b.id)
+  );
+  const isApprovalOutpost = (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "approval";
+  const isDecisionOutpost = ((topNeedsYou == null ? void 0 : topNeedsYou.kind) === "decision" || (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "action") && (phase === "idle" || phase === "error");
+  const outpostBotId = isApprovalOutpost || isDecisionOutpost ? topNeedsYou == null ? void 0 : topNeedsYou.bot_id : phase === "idle" || phase === "error" ? topInProgress == null ? void 0 : topInProgress.bot_id : void 0;
+  const outpostBotRecord = outpostBotId ? bots.find((b) => b.id === outpostBotId) : void 0;
+  const avatarBot = outpostBotRecord ? toTeamBot(outpostBotRecord, false) : bot;
   reactExports.useEffect(() => {
     let active = true;
     void (async () => {
@@ -20042,6 +20426,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
           {
             demo: false,
             bot,
+            avatarBot,
+            teamBots: registeredTeamBots,
             phase,
             toolDetail,
             errorDetail: (_b = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _b.message,
