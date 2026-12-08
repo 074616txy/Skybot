@@ -621,8 +621,8 @@ function ProjectFolder({
         open={createModalOpen}
         mode="create"
         onClose={() => setCreateModalOpen(false)}
-        onSubmit={async ({ name, memberIds }) => {
-          const created = await createGroup(name, memberIds, project.id)
+        onSubmit={async ({ name, memberIds, leaderId }) => {
+          const created = await createGroup(name, memberIds, project.id, leaderId)
           setActiveId(`grp-${created.id}`)
           setActiveView('chat')
         }}
@@ -633,10 +633,11 @@ function ProjectFolder({
         mode="edit"
         initialName={editingGroup?.name ?? ''}
         initialMemberIds={editingGroup?.member_ids ?? []}
+        initialLeaderId={editingGroup?.leader_id ?? null}
         onClose={() => setEditingGroup(null)}
-        onSubmit={async ({ name, memberIds }) => {
+        onSubmit={async ({ name, memberIds, leaderId }) => {
           if (!editingGroup) return
-          await updateGroup(editingGroup.id, { name, member_ids: memberIds })
+          await updateGroup(editingGroup.id, { name, member_ids: memberIds, leader_id: leaderId })
         }}
       />
     </div>

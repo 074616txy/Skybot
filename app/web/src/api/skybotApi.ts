@@ -288,7 +288,7 @@ export async function fetchGroupDetail(groupId: string): Promise<GroupDetail> {
 
 export async function updateGroupApi(
   groupId: string,
-  patch: { name?: string; member_ids?: string[] },
+  patch: { name?: string; member_ids?: string[]; leader_id?: string | null },
 ): Promise<GroupDetail> {
   const res = await fetch(`/groups/${encodeURIComponent(groupId)}`, {
     method: 'PATCH',

@@ -101,15 +101,26 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         .map(mid => enabledBotRecords.find(b => b.id === mid))
         .filter((b): b is NonNullable<typeof b> => !!b)
     : enabledBotRecords
-  const groupMembers: TeamBot[] = groupMemberRecords.map(b =>
-    toTeamBot(b, groupRunning && groupActiveBotId === b.id)
-  )
-
-  const singleBotRecord = bots.find(b => b.id === selectedBotId) ?? bots[0]
-  const activeGroupBotRecord =
-    (groupActiveBotId ? bots.find(b => b.id === groupActiveBotId) : undefined)
+  const groupLeaderRecord =
+    (activeGroup?.leader_id
+      ? groupMemberRecords.find(b => b.id === activeGroup.leader_id)
+      : undefined)
     ?? groupMemberRecords.find(b => b.is_leader)
     ?? groupMemberRecords[0]
+  const effectiveGroupLeaderId = groupLeaderRecord?.id ?? null
+
+  const groupMembers: TeamBot[] = groupMemberRecords.map(b => ({
+    ...toTeamBot(b, groupRunning && groupActiveBotId === b.id),
+    isLeader: b.id === effectiveGroupLeaderId,
+  }))
+
+  const singleBotRecord = bots.find(b => b.id === selectedBotId) ?? bots[0]
+  // 群聊待命时灵动岛常规焦点锁定为当前群主（Leader），运行中自动跟随当前发言 Bot
+  const activeGroupBotRecord =
+    (groupRunning && groupActiveBotId
+      ? bots.find(b => b.id === groupActiveBotId)
+      : undefined)
+    ?? groupLeaderRecord
     ?? singleBotRecord
 
   const displayBotRecord = isGroup ? activeGroupBotRecord : singleBotRecord
@@ -220,6 +231,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
+        onChangeGroupLeader={isGroup && activeGroup ? (leaderId => { void updateGroup(activeGroup.id, { leader_id: leaderId }) }) : undefined}
         topNeedsYou={topNeedsYou}
         topInProgress={topInProgress}
         needsYouCount={inboxCounts.needs_you}
@@ -297,10 +309,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         mode="edit"
         initialName={activeGroup?.name ?? ''}
         initialMemberIds={activeGroup?.member_ids ?? []}
+        initialLeaderId={effectiveGroupLeaderId}
         onClose={() => setEditMembersOpen(false)}
-        onSubmit={async ({ name, memberIds }) => {
+        onSubmit={async ({ name, memberIds, leaderId }) => {
           if (!activeGroup) return
-          await updateGroup(activeGroup.id, { name, member_ids: memberIds })
+          await updateGroup(activeGroup.id, { name, member_ids: memberIds, leader_id: leaderId })
         }}
       />
     </section>

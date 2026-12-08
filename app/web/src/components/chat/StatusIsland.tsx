@@ -260,7 +260,7 @@ function IslandPill({
   st, demo, bot, avatarBot, teamBots, isGroup = false, groupName, projectName, groupMembers, groupRelayChain,
   subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
   resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
-  onManageGroupMembers, onOpenProjectFiles,
+  onManageGroupMembers, onChangeGroupLeader, onOpenProjectFiles,
   onCycleState, onOpenBot, onAbort,
 }: {
   st: IslandState
@@ -285,6 +285,7 @@ function IslandPill({
   onOpenInbox?: () => void
   onNavigateToInboxSource?: (item: InboxItemRecord) => void
   onManageGroupMembers?: () => void
+  onChangeGroupLeader?: (leaderId: string) => void
   onOpenProjectFiles?: () => void
   onCycleState: () => void
   onOpenBot: (id: string) => void
@@ -296,6 +297,7 @@ function IslandPill({
   const [pressing, setPressing] = useState(false)
   const [ctxOpen, setCtxOpen] = useState(false)
   const [botMenuOpen, setBotMenuOpen] = useState(false)
+  const [leaderMenuOpen, setLeaderMenuOpen] = useState(false)
   const [innerVisible, setInnerVisible] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
   const ctxRef  = useRef<HTMLDivElement>(null)
@@ -836,7 +838,7 @@ function IslandPill({
       {ctxOpen && (
         <div ref={ctxRef} className="absolute left-1/2 -translate-x-1/2 top-12 w-48 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
           <div className="relative">
-            <button type="button" onClick={() => setBotMenuOpen(o => !o)}
+            <button type="button" onClick={() => { setBotMenuOpen(o => !o); setLeaderMenuOpen(false) }}
               className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
               <span className="flex items-center gap-2"><Settings2 size={13} strokeWidth={1.75} className="text-zinc-500" />配置 Bot</span>
               <ChevronDown size={11} strokeWidth={1.75} className="text-zinc-600" />
@@ -853,10 +855,30 @@ function IslandPill({
               </div>
             )}
           </div>
-          <button type="button"
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
-            <Users size={13} strokeWidth={1.75} className="text-zinc-500" />切换 Leader
-          </button>
+          {isGroup && onChangeGroupLeader && (
+            <div className="relative">
+              <button type="button" onClick={() => { setLeaderMenuOpen(o => !o); setBotMenuOpen(false) }}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
+                <span className="flex items-center gap-2"><Users size={13} strokeWidth={1.75} className="text-zinc-500" />切换 Leader</span>
+                <ChevronDown size={11} strokeWidth={1.75} className="text-zinc-600" />
+              </button>
+              {leaderMenuOpen && (
+                <div className="absolute left-2 top-0 translate-x-full ml-1 w-40 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10">
+                  {dockBots.map(b => (
+                    <button key={b.id} type="button"
+                      onClick={() => { onChangeGroupLeader(b.id); setCtxOpen(false); setLeaderMenuOpen(false) }}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <DotAvatar color={b.color} size={16} />
+                        <span className="truncate">{b.name}</span>
+                      </span>
+                      {b.isLeader && <span className="text-[10px] text-[#F59E0B] shrink-0">★</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="border-t border-[#262626] my-1 mx-1.5" />
           <button type="button"
             onClick={() => { onAbort?.(); setCtxOpen(false) }}
@@ -915,7 +937,7 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 export function TopBar({
   demo, bot, avatarBot, teamBots, isGroup = false, groupName, projectName, groupMembers, groupRelayChain,
   phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
-  onToggleTrace, onToggleHandoff, onOpenRightDrawer, onManageGroupMembers,
+  onToggleTrace, onToggleHandoff, onOpenRightDrawer, onManageGroupMembers, onChangeGroupLeader,
   topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
   onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
 }: {
@@ -936,6 +958,7 @@ export function TopBar({
   onToggleTrace: () => void; onToggleHandoff: () => void
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
   onManageGroupMembers?: () => void
+  onChangeGroupLeader?: (leaderId: string) => void
   topNeedsYou?: InboxItemRecord | null
   topInProgress?: InboxItemRecord | null
   needsYouCount?: number
@@ -1036,6 +1059,7 @@ export function TopBar({
           onOpenInbox={onOpenInbox}
           onNavigateToInboxSource={onNavigateToInboxSource}
           onManageGroupMembers={onManageGroupMembers}
+          onChangeGroupLeader={onChangeGroupLeader}
           onOpenProjectFiles={() => onOpenRightDrawer('files')}
           onCycleState={cycleDemo}
           onOpenBot={id => onOpenRightDrawer('bot', id)}

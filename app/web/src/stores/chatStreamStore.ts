@@ -175,8 +175,8 @@ interface ChatStreamState {
   loadGroups: () => Promise<GroupSummary[]>
   openGroupChat: (groupId?: string) => void
   loadGroupMessages: (groupId: string, force?: boolean) => Promise<void>
-  createGroup: (name: string, memberIds: string[], projectId?: string) => Promise<GroupSummary>
-  updateGroup: (groupId: string, patch: { name?: string; member_ids?: string[] }) => Promise<GroupSummary>
+  createGroup: (name: string, memberIds: string[], projectId?: string, leaderId?: string | null) => Promise<GroupSummary>
+  updateGroup: (groupId: string, patch: { name?: string; member_ids?: string[]; leader_id?: string | null }) => Promise<GroupSummary>
   deleteGroup: (groupId: string) => Promise<void>
   clearGroupMessages: (groupId?: string) => Promise<void>
   sendGroupMessage: (question: string) => Promise<void>
@@ -360,8 +360,13 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     } catch {}
   },
 
-  createGroup: async (name, memberIds, projectId = DEFAULT_PROJECT_ID) => {
-    const created = await createGroupApi({ name, member_ids: memberIds, project_id: projectId })
+  createGroup: async (name, memberIds, projectId = DEFAULT_PROJECT_ID, leaderId = null) => {
+    const created = await createGroupApi({
+      name,
+      member_ids: memberIds,
+      project_id: projectId,
+      leader_id: leaderId ?? (memberIds[0] ?? null),
+    })
     await get().loadGroups()
     set(s => ({
       activeGroupId: created.id,

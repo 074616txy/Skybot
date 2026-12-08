@@ -9,8 +9,9 @@ export interface GroupModalProps {
   mode?: 'create' | 'edit'
   initialName?: string
   initialMemberIds?: string[]
+  initialLeaderId?: string | null
   onClose: () => void
-  onSubmit: (payload: { name: string; memberIds: string[] }) => Promise<void>
+  onSubmit: (payload: { name: string; memberIds: string[]; leaderId: string | null }) => Promise<void>
 }
 
 /** 叠放群头像预览：实时展示已选前 2 位 Bot 的豆豆眼头像 */
@@ -46,6 +47,7 @@ export function GroupModal({
   mode = 'create',
   initialName = '',
   initialMemberIds,
+  initialLeaderId = null,
   onClose,
   onSubmit,
 }: GroupModalProps) {
@@ -53,6 +55,7 @@ export function GroupModal({
   const loadBots = useBotStore(s => s.loadBots)
   const [name, setName] = useState(initialName)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [leaderId, setLeaderId] = useState<string | null>(initialLeaderId)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -61,15 +64,21 @@ export function GroupModal({
     if (bots.length === 0) void loadBots()
     setName(initialName)
     setError(null)
+    let nextIds: string[] = []
     if (initialMemberIds && initialMemberIds.length > 0) {
-      setSelectedIds(initialMemberIds)
+      nextIds = initialMemberIds
     } else if (mode === 'edit') {
       // 编辑已有全员群（member_ids=[]）时默认勾选当前全部启用 Bot，方便增删
-      setSelectedIds(bots.filter(b => b.enabled).map(b => b.id))
-    } else {
-      setSelectedIds([])
+      nextIds = bots.filter(b => b.enabled).map(b => b.id)
     }
-  }, [open, mode, initialName, initialMemberIds, bots.length, loadBots])
+    setSelectedIds(nextIds)
+    if (initialLeaderId && nextIds.includes(initialLeaderId)) {
+      setLeaderId(initialLeaderId)
+    } else {
+      const globalLeader = nextIds.find(id => bots.find(b => b.id === id)?.is_leader)
+      setLeaderId(globalLeader ?? nextIds[0] ?? null)
+    }
+  }, [open, mode, initialName, initialMemberIds, initialLeaderId, bots, loadBots])
 
   useEffect(() => {
     if (!open) return
@@ -94,14 +103,25 @@ export function GroupModal({
   }, [selectedBots])
 
   function toggleMember(botId: string) {
-    setSelectedIds(prev =>
-      prev.includes(botId) ? prev.filter(id => id !== botId) : [...prev, botId],
-    )
+    setSelectedIds(prev => {
+      const next = prev.includes(botId) ? prev.filter(id => id !== botId) : [...prev, botId]
+      // 自动维护有效群主：若原群主不在已选列表中，优先全局 Leader 否则首位成员
+      setLeaderId(cur => {
+        if (cur && next.includes(cur)) return cur
+        const globalLeader = next.find(id => bots.find(b => b.id === id)?.is_leader)
+        return globalLeader ?? next[0] ?? null
+      })
+      return next
+    })
   }
 
   function applySuggestion() {
     if (suggestedName) setName(suggestedName)
   }
+
+  const effectiveLeaderId = leaderId && selectedIds.includes(leaderId)
+    ? leaderId
+    : (selectedIds[0] ?? null)
 
   const canSubmit = name.trim().length > 0 && selectedIds.length > 0 && !submitting
 
@@ -111,7 +131,7 @@ export function GroupModal({
     setSubmitting(true)
     setError(null)
     try {
-      await onSubmit({ name: name.trim(), memberIds: selectedIds })
+      await onSubmit({ name: name.trim(), memberIds: selectedIds, leaderId: effectiveLeaderId })
       onClose()
     } catch (err) {
       setError((err as Error).message || '保存失败，请重试')
@@ -207,20 +227,39 @@ export function GroupModal({
               </div>
             ) : bots.map(bot => {
               const checked = selectedIds.includes(bot.id)
+              const isGroupLeader = checked && effectiveLeaderId === bot.id
               const subtitle = bot.tagline?.trim() || `${bot.role} · ${bot.provider === 'any' ? '全部可用模型' : bot.provider}`
               return (
-                <button
+                <div
                   key={bot.id}
-                  type="button"
                   onClick={() => toggleMember(bot.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMember(bot.id) } }}
                   aria-pressed={checked}
-                  className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-white/[0.03] transition-colors focus:outline-none"
+                  className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer focus:outline-none"
                 >
                   <DotAvatar color={bot.theme_color} size={32} />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[13.5px] font-medium text-zinc-100 truncate">{bot.name}</div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[13.5px] font-medium text-zinc-100 truncate">{bot.name}</span>
+                      {isGroupLeader && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#FCD34D] shrink-0">
+                          ★ 群主
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[12px] text-zinc-500 truncate mt-0.5">{subtitle}</div>
                   </div>
+                  {checked && !isGroupLeader && (
+                    <button
+                      type="button"
+                      onClick={e => { e.stopPropagation(); setLeaderId(bot.id) }}
+                      className="px-2 py-1 rounded-md text-[11px] text-zinc-400 hover:text-[#FCD34D] hover:bg-[#F59E0B]/10 border border-transparent hover:border-[#F59E0B]/30 transition-colors shrink-0 cursor-pointer"
+                    >
+                      设为群主
+                    </button>
+                  )}
                   <span
                     className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors shrink-0 ${
                       checked
@@ -230,7 +269,7 @@ export function GroupModal({
                   >
                     {checked && <Check size={13} strokeWidth={2.75} />}
                   </span>
-                </button>
+                </div>
               )
             })}
           </div>

@@ -104,8 +104,12 @@ def resolve_group_members(group: dict[str, Any], all_bots: list[dict[str, Any]])
     return [by_id[mid] for mid in member_ids if mid in by_id]
 
 
-def resolve_initial_targets(question: str, members: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """解析用户消息里的 @路由；未匹配任何 @ 时回退到 Leader 或首位成员。"""
+def resolve_initial_targets(
+    question: str,
+    members: list[dict[str, Any]],
+    leader_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """解析用户消息里的 @路由；未匹配任何 @ 时按 群级 leader_id > Bot 全局 is_leader > 首位成员 回退。"""
     if not members:
         return []
 
@@ -133,7 +137,11 @@ def resolve_initial_targets(question: str, members: list[dict[str, Any]]) -> lis
     if first_pos:
         return [bot for _, bot in sorted(first_pos.values(), key=lambda x: x[0])]
 
-    # 无人被 @：优先 Leader，否则首位成员
+    # 无人被 @：优先群级指定 leader_id，其次 Bot 全局 is_leader，否则首位成员
+    if leader_id:
+        for bot in members:
+            if bot["id"] == leader_id:
+                return [bot]
     for bot in members:
         if bot.get("is_leader"):
             return [bot]
@@ -335,7 +343,7 @@ def stream_group_chat(
     group_session_id = f"group-{group_id}"
 
     name_by_id = {b["id"]: b["name"] for b in all_bots}
-    initial_targets = resolve_initial_targets(question, members)
+    initial_targets = resolve_initial_targets(question, members, leader_id=group.get("leader_id"))
 
     # 先把用户发言持久化进群聊记录，避免刷新丢失提问
     user_record = {

@@ -147,11 +147,20 @@ class GroupStore:
             if isinstance(raw_project_id, str) and raw_project_id.strip()
             else DEFAULT_PROJECT_ID
         )
+        raw_leader_id = data.get("leader_id")
+        leader_id = (
+            str(raw_leader_id).strip()
+            if isinstance(raw_leader_id, str) and raw_leader_id.strip()
+            else None
+        )
+        if member_ids and (not leader_id or leader_id not in member_ids):
+            leader_id = member_ids[0]
         return {
             "id": group_id,
             "name": str(data.get("name") or group_id),
             "project_id": project_id,
             "member_ids": member_ids,
+            "leader_id": leader_id,
             "messages": messages,
             "message_count": len(messages),
             "created_at": str(data.get("created_at") or now),
@@ -177,6 +186,7 @@ class GroupStore:
                 "name": "团队主群聊",
                 "project_id": DEFAULT_PROJECT_ID,
                 "member_ids": [],  # 空数组 = 自动纳入所有已启用 Bot
+                "leader_id": None,
                 "messages": [],
                 "created_at": now,
                 "updated_at": now,
@@ -199,6 +209,7 @@ class GroupStore:
                         "name": detail["name"],
                         "project_id": detail["project_id"],
                         "member_ids": detail["member_ids"],
+                        "leader_id": detail.get("leader_id"),
                         "message_count": detail["message_count"],
                         "created_at": detail["created_at"],
                         "updated_at": detail["updated_at"],
@@ -245,11 +256,20 @@ class GroupStore:
                 if isinstance(raw_project_id, str) and raw_project_id.strip()
                 else DEFAULT_PROJECT_ID
             )
+            raw_leader_id = data.get("leader_id")
+            leader_id = (
+                str(raw_leader_id).strip()
+                if isinstance(raw_leader_id, str) and raw_leader_id.strip()
+                else None
+            )
+            if member_ids and (not leader_id or leader_id not in member_ids):
+                leader_id = member_ids[0]
             payload = {
                 "id": group_id,
                 "name": name,
                 "project_id": project_id,
                 "member_ids": member_ids,
+                "leader_id": leader_id,
                 "messages": [],
                 "created_at": now,
                 "updated_at": now,
@@ -277,12 +297,24 @@ class GroupStore:
                 new_pid = str(patch["project_id"]).strip()
                 if new_pid:
                     current["project_id"] = new_pid
+            if "leader_id" in patch:
+                raw_lid = patch["leader_id"]
+                current["leader_id"] = (
+                    str(raw_lid).strip()
+                    if isinstance(raw_lid, str) and raw_lid.strip()
+                    else None
+                )
+            if current["member_ids"] and (
+                not current.get("leader_id") or current["leader_id"] not in current["member_ids"]
+            ):
+                current["leader_id"] = current["member_ids"][0]
             current["updated_at"] = _utc_now()
             payload = {
                 "id": current["id"],
                 "name": current["name"],
                 "project_id": current["project_id"],
                 "member_ids": current["member_ids"],
+                "leader_id": current.get("leader_id"),
                 "messages": current["messages"],
                 "created_at": current["created_at"],
                 "updated_at": current["updated_at"],
@@ -311,6 +343,7 @@ class GroupStore:
                 "name": current["name"],
                 "project_id": current["project_id"],
                 "member_ids": current["member_ids"],
+                "leader_id": current.get("leader_id"),
                 "messages": messages,
                 "created_at": current["created_at"],
                 "updated_at": now,
@@ -330,6 +363,7 @@ class GroupStore:
                 "name": current["name"],
                 "project_id": current["project_id"],
                 "member_ids": current["member_ids"],
+                "leader_id": current.get("leader_id"),
                 "messages": [],
                 "created_at": current["created_at"],
                 "updated_at": now,

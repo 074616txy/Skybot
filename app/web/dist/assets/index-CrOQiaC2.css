@@ -672,14 +672,6 @@
     margin-bottom: calc(var(--spacing) * 5);
   }
 
-  .-ml-0\.5 {
-    margin-left: calc(var(--spacing) * -.5);
-  }
-
-  .-ml-1 {
-    margin-left: calc(var(--spacing) * -1);
-  }
-
   .ml-0\.5 {
     margin-left: calc(var(--spacing) * .5);
   }
@@ -2418,10 +2410,6 @@
     padding-top: calc(var(--spacing) * 5);
   }
 
-  .pt-12 {
-    padding-top: calc(var(--spacing) * 12);
-  }
-
   .pt-20 {
     padding-top: calc(var(--spacing) * 20);
   }
@@ -3173,6 +3161,10 @@
       border-color: oklab(63.6834% .187864 .0889285 / .6);
     }
 
+    .hover\:border-\[\#F59E0B\]\/30:hover {
+      border-color: oklab(76.8591% .0560997 .154808 / .3);
+    }
+
     .hover\:border-zinc-500:hover {
       border-color: var(--color-zinc-500);
     }
@@ -3397,6 +3389,10 @@
 
     .hover\:text-\[\#FCA5A5\]:hover {
       color: #fca5a5;
+    }
+
+    .hover\:text-\[\#FCD34D\]:hover {
+      color: #fcd34d;
     }
 
     .hover\:text-\[\#c8c8d8\]:hover {

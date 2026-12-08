@@ -253,6 +253,7 @@ export interface GroupSummary {
   name: string
   project_id: string
   member_ids: string[]
+  leader_id?: string | null
   message_count: number
   created_at: string
   updated_at: string
@@ -267,6 +268,7 @@ export interface GroupCreatePayload {
   name: string
   project_id?: string
   member_ids?: string[]
+  leader_id?: string | null
 }
 
 export interface GroupChatRequest {

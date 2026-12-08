@@ -82,6 +82,10 @@ def test_router_unit():
     t3 = resolve_initial_targets("随便聊两句", no_leader)
     check("无 Leader 时回退首位成员", [b["id"] for b in t3] == ["a"], str(t3))
 
+    # 群级 leader_id 优先于全局 is_leader
+    t4 = resolve_initial_targets("大家开会", members, leader_id="planner")
+    check("群级 leader_id 优先于 Bot 全局 is_leader", [b["id"] for b in t4] == ["planner"], str(t4))
+
 
 def run_integration_tests():
     with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +118,22 @@ def run_integration_tests():
             check("首次自动种子化 team-main", len(groups) == 1 and groups[0]["id"] == "team-main", str(groups))
 
             created = client.post("/groups", json={"id": "sprint-1", "name": "冲刺小组", "member_ids": ["alpha", "beta"]})
-            check("POST /groups 创建成功", created.status_code == 201 and created.json()["member_ids"] == ["alpha", "beta"], created.text)
+            check(
+                "POST /groups 创建成功且自动默认首位为群主 leader_id",
+                created.status_code == 201
+                and created.json()["member_ids"] == ["alpha", "beta"]
+                and created.json()["leader_id"] == "alpha",
+                created.text,
+            )
+
+            patched_leader = client.patch("/groups/sprint-1", json={"leader_id": "beta"})
+            check(
+                "PATCH /groups/{id} 切换群主 leader_id 成功",
+                patched_leader.status_code == 200 and patched_leader.json()["leader_id"] == "beta",
+                patched_leader.text,
+            )
+            # 切回 alpha 供后续 handoff 测试按原剧本执行
+            client.patch("/groups/sprint-1", json={"leader_id": "alpha"})
 
             bad = client.post("/groups", json={"id": "../hack", "name": "越界"})
             check("非法 group_id 返回 400", bad.status_code == 400)

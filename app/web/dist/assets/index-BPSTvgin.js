@@ -15264,8 +15264,13 @@ const useChatStreamStore = create((set, get) => ({
     } catch {
     }
   },
-  createGroup: async (name, memberIds, projectId = DEFAULT_PROJECT_ID) => {
-    const created = await createGroupApi({ name, member_ids: memberIds, project_id: projectId });
+  createGroup: async (name, memberIds, projectId = DEFAULT_PROJECT_ID, leaderId = null) => {
+    const created = await createGroupApi({
+      name,
+      member_ids: memberIds,
+      project_id: projectId,
+      leader_id: leaderId ?? (memberIds[0] ?? null)
+    });
     await get().loadGroups();
     set((s) => ({
       activeGroupId: created.id,
@@ -17562,6 +17567,7 @@ function IslandPill({
   onOpenInbox,
   onNavigateToInboxSource,
   onManageGroupMembers,
+  onChangeGroupLeader,
   onOpenProjectFiles,
   onCycleState,
   onOpenBot,
@@ -17573,6 +17579,7 @@ function IslandPill({
   const [pressing, setPressing] = reactExports.useState(false);
   const [ctxOpen, setCtxOpen] = reactExports.useState(false);
   const [botMenuOpen, setBotMenuOpen] = reactExports.useState(false);
+  const [leaderMenuOpen, setLeaderMenuOpen] = reactExports.useState(false);
   const [innerVisible, setInnerVisible] = reactExports.useState(false);
   const cardRef = reactExports.useRef(null);
   const ctxRef = reactExports.useRef(null);
@@ -18092,7 +18099,10 @@ function IslandPill({
           "button",
           {
             type: "button",
-            onClick: () => setBotMenuOpen((o) => !o),
+            onClick: () => {
+              setBotMenuOpen((o) => !o);
+              setLeaderMenuOpen(false);
+            },
             className: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
@@ -18121,17 +18131,46 @@ function IslandPill({
           b.id
         )) })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          className: "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 13, strokeWidth: 1.75, className: "text-zinc-500" }),
-            "切换 Leader"
-          ]
-        }
-      ),
+      isGroup && onChangeGroupLeader && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              setLeaderMenuOpen((o) => !o);
+              setBotMenuOpen(false);
+            },
+            className: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 13, strokeWidth: 1.75, className: "text-zinc-500" }),
+                "切换 Leader"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, strokeWidth: 1.75, className: "text-zinc-600" })
+            ]
+          }
+        ),
+        leaderMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-40 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              onChangeGroupLeader(b.id);
+              setCtxOpen(false);
+              setLeaderMenuOpen(false);
+            },
+            className: "flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2 min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: b.name })
+              ] }),
+              b.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-[#F59E0B] shrink-0", children: "★" })
+            ]
+          },
+          b.id
+        )) })
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-t border-[#262626] my-1 mx-1.5" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
@@ -18229,6 +18268,7 @@ function TopBar({
   onToggleHandoff,
   onOpenRightDrawer,
   onManageGroupMembers,
+  onChangeGroupLeader,
   topNeedsYou,
   topInProgress,
   needsYouCount = 0,
@@ -18300,6 +18340,7 @@ function TopBar({
           onOpenInbox,
           onNavigateToInboxSource,
           onManageGroupMembers,
+          onChangeGroupLeader,
           onOpenProjectFiles: () => onOpenRightDrawer("files"),
           onCycleState: cycleDemo,
           onOpenBot: (id) => onOpenRightDrawer("bot", id),
@@ -18349,6 +18390,7 @@ function GroupModal({
   mode = "create",
   initialName = "",
   initialMemberIds,
+  initialLeaderId = null,
   onClose,
   onSubmit
 }) {
@@ -18356,6 +18398,7 @@ function GroupModal({
   const loadBots = useBotStore((s) => s.loadBots);
   const [name, setName] = reactExports.useState(initialName);
   const [selectedIds, setSelectedIds] = reactExports.useState([]);
+  const [leaderId, setLeaderId] = reactExports.useState(initialLeaderId);
   const [submitting, setSubmitting] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
   reactExports.useEffect(() => {
@@ -18363,14 +18406,23 @@ function GroupModal({
     if (bots.length === 0) void loadBots();
     setName(initialName);
     setError(null);
+    let nextIds = [];
     if (initialMemberIds && initialMemberIds.length > 0) {
-      setSelectedIds(initialMemberIds);
+      nextIds = initialMemberIds;
     } else if (mode === "edit") {
-      setSelectedIds(bots.filter((b) => b.enabled).map((b) => b.id));
-    } else {
-      setSelectedIds([]);
+      nextIds = bots.filter((b) => b.enabled).map((b) => b.id);
     }
-  }, [open, mode, initialName, initialMemberIds, bots.length, loadBots]);
+    setSelectedIds(nextIds);
+    if (initialLeaderId && nextIds.includes(initialLeaderId)) {
+      setLeaderId(initialLeaderId);
+    } else {
+      const globalLeader = nextIds.find((id) => {
+        var _a;
+        return (_a = bots.find((b) => b.id === id)) == null ? void 0 : _a.is_leader;
+      });
+      setLeaderId(globalLeader ?? nextIds[0] ?? null);
+    }
+  }, [open, mode, initialName, initialMemberIds, initialLeaderId, bots, loadBots]);
   reactExports.useEffect(() => {
     if (!open) return;
     function onKeyDown(e) {
@@ -18390,13 +18442,23 @@ function GroupModal({
     return `${selectedBots[0].name}、${selectedBots[1].name} 等 ${selectedBots.length} 位`;
   }, [selectedBots]);
   function toggleMember(botId) {
-    setSelectedIds(
-      (prev) => prev.includes(botId) ? prev.filter((id) => id !== botId) : [...prev, botId]
-    );
+    setSelectedIds((prev) => {
+      const next = prev.includes(botId) ? prev.filter((id) => id !== botId) : [...prev, botId];
+      setLeaderId((cur) => {
+        if (cur && next.includes(cur)) return cur;
+        const globalLeader = next.find((id) => {
+          var _a;
+          return (_a = bots.find((b) => b.id === id)) == null ? void 0 : _a.is_leader;
+        });
+        return globalLeader ?? next[0] ?? null;
+      });
+      return next;
+    });
   }
   function applySuggestion() {
     if (suggestedName) setName(suggestedName);
   }
+  const effectiveLeaderId = leaderId && selectedIds.includes(leaderId) ? leaderId : selectedIds[0] ?? null;
   const canSubmit = name.trim().length > 0 && selectedIds.length > 0 && !submitting;
   async function handleSubmit(e) {
     e == null ? void 0 : e.preventDefault();
@@ -18404,7 +18466,7 @@ function GroupModal({
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({ name: name.trim(), memberIds: selectedIds });
+      await onSubmit({ name: name.trim(), memberIds: selectedIds, leaderId: effectiveLeaderId });
       onClose();
     } catch (err) {
       setError(err.message || "保存失败，请重试");
@@ -18495,20 +18557,43 @@ function GroupModal({
               /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] rounded-xl divide-y divide-[#262626] max-h-[268px] overflow-y-auto [&::-webkit-scrollbar]:hidden", children: bots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-8 text-center text-[12.5px] text-zinc-500", children: "暂无可选 Bot，请先在左侧「团队成员」创建 Bot" }) : bots.map((bot) => {
                 var _a;
                 const checked = selectedIds.includes(bot.id);
+                const isGroupLeader = checked && effectiveLeaderId === bot.id;
                 const subtitle = ((_a = bot.tagline) == null ? void 0 : _a.trim()) || `${bot.role} · ${bot.provider === "any" ? "全部可用模型" : bot.provider}`;
                 return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                  "button",
+                  "div",
                   {
-                    type: "button",
                     onClick: () => toggleMember(bot.id),
+                    role: "button",
+                    tabIndex: 0,
+                    onKeyDown: (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleMember(bot.id);
+                      }
+                    },
                     "aria-pressed": checked,
-                    className: "w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-white/[0.03] transition-colors focus:outline-none",
+                    className: "w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer focus:outline-none",
                     children: [
                       /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: bot.theme_color, size: 32 }),
                       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] font-medium text-zinc-100 truncate", children: bot.name }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13.5px] font-medium text-zinc-100 truncate", children: bot.name }),
+                          isGroupLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#FCD34D] shrink-0", children: "★ 群主" })
+                        ] }),
                         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-500 truncate mt-0.5", children: subtitle })
                       ] }),
+                      checked && !isGroupLeader && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: (e) => {
+                            e.stopPropagation();
+                            setLeaderId(bot.id);
+                          },
+                          className: "px-2 py-1 rounded-md text-[11px] text-zinc-400 hover:text-[#FCD34D] hover:bg-[#F59E0B]/10 border border-transparent hover:border-[#F59E0B]/30 transition-colors shrink-0 cursor-pointer",
+                          children: "设为群主"
+                        }
+                      ),
                       /* @__PURE__ */ jsxRuntimeExports.jsx(
                         "span",
                         {
@@ -19448,8 +19533,8 @@ function ProjectFolder({
         open: createModalOpen,
         mode: "create",
         onClose: () => setCreateModalOpen(false),
-        onSubmit: async ({ name, memberIds }) => {
-          const created = await createGroup(name, memberIds, project.id);
+        onSubmit: async ({ name, memberIds, leaderId }) => {
+          const created = await createGroup(name, memberIds, project.id, leaderId);
           setActiveId(`grp-${created.id}`);
           setActiveView("chat");
         }
@@ -19462,10 +19547,11 @@ function ProjectFolder({
         mode: "edit",
         initialName: (editingGroup == null ? void 0 : editingGroup.name) ?? "",
         initialMemberIds: (editingGroup == null ? void 0 : editingGroup.member_ids) ?? [],
+        initialLeaderId: (editingGroup == null ? void 0 : editingGroup.leader_id) ?? null,
         onClose: () => setEditingGroup(null),
-        onSubmit: async ({ name, memberIds }) => {
+        onSubmit: async ({ name, memberIds, leaderId }) => {
           if (!editingGroup) return;
-          await updateGroup(editingGroup.id, { name, member_ids: memberIds });
+          await updateGroup(editingGroup.id, { name, member_ids: memberIds, leader_id: leaderId });
         }
       }
     )
@@ -20587,11 +20673,14 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const bannerProject = isGroup ? groupProject : activeProject;
   const enabledBotRecords = bots.filter((b) => b.enabled);
   const groupMemberRecords = ((_a = activeGroup == null ? void 0 : activeGroup.member_ids) == null ? void 0 : _a.length) ? activeGroup.member_ids.map((mid) => enabledBotRecords.find((b) => b.id === mid)).filter((b) => !!b) : enabledBotRecords;
-  const groupMembers = groupMemberRecords.map(
-    (b) => toTeamBot(b, groupRunning && groupActiveBotId === b.id)
-  );
+  const groupLeaderRecord = ((activeGroup == null ? void 0 : activeGroup.leader_id) ? groupMemberRecords.find((b) => b.id === activeGroup.leader_id) : void 0) ?? groupMemberRecords.find((b) => b.is_leader) ?? groupMemberRecords[0];
+  const effectiveGroupLeaderId = (groupLeaderRecord == null ? void 0 : groupLeaderRecord.id) ?? null;
+  const groupMembers = groupMemberRecords.map((b) => ({
+    ...toTeamBot(b, groupRunning && groupActiveBotId === b.id),
+    isLeader: b.id === effectiveGroupLeaderId
+  }));
   const singleBotRecord = bots.find((b) => b.id === selectedBotId) ?? bots[0];
-  const activeGroupBotRecord = (groupActiveBotId ? bots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupMemberRecords.find((b) => b.is_leader) ?? groupMemberRecords[0] ?? singleBotRecord;
+  const activeGroupBotRecord = (groupRunning && groupActiveBotId ? bots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupLeaderRecord ?? singleBotRecord;
   const displayBotRecord = isGroup ? activeGroupBotRecord : singleBotRecord;
   const running = isGroup ? groupRunning : singleRunning;
   const phase = isGroup ? groupPhase : singlePhase;
@@ -20688,6 +20777,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             onToggleHandoff: () => setShowHandoff((v) => !v),
             onOpenRightDrawer,
             onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
+            onChangeGroupLeader: isGroup && activeGroup ? (leaderId) => {
+              void updateGroup(activeGroup.id, { leader_id: leaderId });
+            } : void 0,
             topNeedsYou,
             topInProgress,
             needsYouCount: inboxCounts.needs_you,
@@ -20766,10 +20858,11 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             mode: "edit",
             initialName: (activeGroup == null ? void 0 : activeGroup.name) ?? "",
             initialMemberIds: (activeGroup == null ? void 0 : activeGroup.member_ids) ?? [],
+            initialLeaderId: effectiveGroupLeaderId,
             onClose: () => setEditMembersOpen(false),
-            onSubmit: async ({ name, memberIds }) => {
+            onSubmit: async ({ name, memberIds, leaderId }) => {
               if (!activeGroup) return;
-              await updateGroup(activeGroup.id, { name, member_ids: memberIds });
+              await updateGroup(activeGroup.id, { name, member_ids: memberIds, leader_id: leaderId });
             }
           }
         )
