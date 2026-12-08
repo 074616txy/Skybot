@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { TopBar } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
+import { WelcomeEmptyState } from './WelcomeEmptyState'
 import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
-import { fetchLocalAgents } from '../../api/skybotApi'
-import type { InboxItemRecord, LiveMessage, LocalAgentItem } from '../../types/api'
+import { fetchLocalAgents, postModelFeedback } from '../../api/skybotApi'
+import type { InboxItemRecord, LiveMessage, LocalAgentItem, RecommendedModelItem } from '../../types/api'
 
 const EMPTY_MESSAGES: LiveMessage[] = []
 
@@ -40,6 +41,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const activeSessionId = useChatStreamStore(s => s.activeSessionId)
   const activeProjectId = useChatStreamStore(s => s.activeProjectId)
   const projects = useChatStreamStore(s => s.projects)
+  const sessions = useChatStreamStore(s => s.sessions)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const isGroup = chatMode === 'group'
 
@@ -91,6 +93,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const [localAgents, setLocalAgents] = useState<LocalAgentItem[]>([])
   const [defaultCliAgent, setDefaultCliAgent] = useState<string | null>(null)
+  const [composerDraft, setComposerDraft] = useState<{ id: number; text: string } | null>(null)
+  const draftSeqRef = useRef(0)
+
+  useEffect(() => {
+    setComposerDraft(null)
+  }, [selectedBotId, activeSessionId, chatMode])
 
   const setActiveView = useStore(s => s.setActiveView)
   const openSettings = useStore(s => s.openSettings)
@@ -223,6 +231,38 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     setActiveView('chat')
   }
 
+  function handleFillComposer(text: string) {
+    draftSeqRef.current += 1
+    setComposerDraft({ id: draftSeqRef.current, text })
+  }
+
+  function handleAdoptRecommendation(rec: RecommendedModelItem, role: string, shownModels: string[]) {
+    if (isGroup) return
+    const prevModelId = sessionOverride?.modelId ?? selectedModel ?? 'auto'
+    if (rec.channel === 'local_cli') {
+      setSessionOverride(activeSessionId, {
+        channel: 'local_cli',
+        cliAgent: rec.agent_id || defaultCliAgent || null,
+        modelId: rec.model_id,
+      })
+    } else {
+      setSessionOverride(activeSessionId, {
+        channel: 'api',
+        cliAgent: null,
+        modelId: rec.model_id,
+      })
+    }
+    void postModelFeedback({
+      role,
+      bot_id: selectedBotId,
+      shown_models: shownModels,
+      selected_model: rec.model_id,
+      selected_channel: rec.channel,
+      switched_from: prevModelId,
+      reason: 'welcome_adopt',
+    }).catch(() => {})
+  }
+
   return (
     <section
       aria-label={isGroup ? (activeGroup?.name || '团队主群聊') : `${bot.name} 1v1`}
@@ -292,6 +332,36 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
         onResolveApproval={(approvalId, decision) => { void resolveApproval(approvalId, decision) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
+        hasTopBanner={!!bannerProject}
+        welcomeNode={isGroup ? undefined : (
+          <WelcomeEmptyState
+            bot={bot}
+            botRecord={singleBotRecord}
+            activeProject={activeProject}
+            teamCount={enabledBotRecords.length}
+            liveModels={models}
+            globalApiModels={globalApiModels}
+            localAgents={localAgents}
+            defaultCliAgent={defaultCliAgent}
+            selectedModel={selectedModel}
+            sessionOverride={sessionOverride}
+            sessions={sessions}
+            inboxBadgeCount={inboxCounts.badge}
+            running={singleRunning}
+            onOpenModelSettings={() => openSettings('ai')}
+            onOpenBot={botId => onOpenRightDrawer('bot', botId)}
+            onAdoptRecommendation={handleAdoptRecommendation}
+            onFillInput={handleFillComposer}
+            onDirectSend={text => { void sendMessage(text) }}
+            onOpenInbox={() => setActiveView('inbox')}
+            onOpenKnowledge={() => (activeProject ? onOpenRightDrawer('files') : setActiveView('files'))}
+            onOpenAutomations={() => setActiveView('note')}
+            onSelectSession={s => {
+              openSingleChat(s.bot_id ?? selectedBotId, s.session_id, s.project_id ?? null)
+              setActiveView('chat')
+            }}
+          />
+        )}
       />
       <ChatComposer
         key={isGroup ? `group-composer-${activeGroupId}` : `composer-${selectedBotId}`}
@@ -323,6 +393,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         permissionMode={permissionMode}
         onPermissionModeChange={setPermissionMode}
         mentionBots={isGroup ? groupMembers : undefined}
+        draftRequest={isGroup ? null : composerDraft}
         placeholder={
           isGroup
             ? '群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot'

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, RefreshCw } from 'lucide-react'
 import { STATUS_COLOR, type TeamBot } from './chatData'
 import type { LiveMessage, LiveTraceStep } from '../../types/api'
@@ -259,6 +259,8 @@ export function MessageStream({
   onManageGroupMembers,
   onResolveApproval,
   onRetry,
+  hasTopBanner = false,
+  welcomeNode,
 }: {
   showTrace: boolean
   showHandoff: boolean
@@ -272,6 +274,8 @@ export function MessageStream({
   onManageGroupMembers?: () => void
   onResolveApproval?: (approvalId: string, decision: 'approved' | 'rejected') => void
   onRetry?: () => void
+  hasTopBanner?: boolean
+  welcomeNode?: ReactNode
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const isGroup = chatMode === 'group'
@@ -284,7 +288,7 @@ export function MessageStream({
   }, [lastMessage])
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 pt-[76px] pb-6 [&::-webkit-scrollbar]:hidden">
+    <div className={`flex-1 overflow-y-auto px-4 ${hasTopBanner ? 'pt-3' : 'pt-[76px]'} pb-6 [&::-webkit-scrollbar]:hidden`}>
       <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
         {liveMessages.length > 0 ? (
           liveMessages.map(msg => {
@@ -332,8 +336,10 @@ export function MessageStream({
               </button>
             )}
           </div>
+        ) : welcomeNode ? (
+          welcomeNode
         ) : (
-          /* 单聊空态 */
+          /* 单聊空态兜底 */
           <div className="flex flex-col items-center justify-center h-full pt-24 gap-3 select-none">
             <DotAvatar color={bot.color} size={40} />
             <span className="text-[14px] text-zinc-200">{bot.name} 1v1</span>

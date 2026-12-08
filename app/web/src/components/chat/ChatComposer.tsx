@@ -230,7 +230,7 @@ function ModelSelector({
     : (sessionOverride?.modelId ?? selectedModel)
 
   const curLabel = modelsPool.find(m => m.id === activeModelId)?.label
-    ?? (modelsPool[0]?.label ?? (effectiveChannel === 'local_cli' ? (effectiveCliId || '订阅 CLI') : 'Auto'))
+    ?? (activeModelId || modelsPool[0]?.label || (effectiveChannel === 'local_cli' ? (effectiveCliId || '订阅 CLI') : 'Auto'))
 
   const supportsReasoning = modelSupportsReasoning(effectiveChannel, effectiveCliId, activeModelId, curLabel)
   const effortIdxRaw = THINK_LEVELS.findIndex(lv => lv.value === (sessionOverride?.reasoningEffort ?? 'medium'))
@@ -650,7 +650,7 @@ export function ChatComposer({
   onModelChange, onSessionOverrideChange, onResetSessionOverride, onOpenModelSettings,
   modelsLoading, modelsError, onRetryModels,
   permissionMode, onPermissionModeChange,
-  mentionBots, placeholder,
+  mentionBots, placeholder, draftRequest,
   onSend, onStop,
 }: {
   running: boolean
@@ -679,11 +679,29 @@ export function ChatComposer({
   onPermissionModeChange: (mode: PermissionMode) => void
   mentionBots?: TeamBot[]
   placeholder?: string
+  draftRequest?: { id: number; text: string } | null
   onSend: (text: string) => void
   onStop: () => void
 }) {
   const [input, setInput] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const lastDraftIdRef = useRef(0)
+
+  // v1.1 增补 4：空态快捷卡点击默认填入底部输入框并聚焦，绝不直接触发发送
+  useEffect(() => {
+    if (!draftRequest || draftRequest.id === lastDraftIdRef.current) return
+    lastDraftIdRef.current = draftRequest.id
+    setInput(draftRequest.text)
+    requestAnimationFrame(() => {
+      autoGrow()
+      const el = textareaRef.current
+      if (el) {
+        el.focus()
+        const len = draftRequest.text.length
+        el.setSelectionRange(len, len)
+      }
+    })
+  }, [draftRequest])
 
   // P2：输入末尾为 @xxx 时弹出群成员候选列表
   const mentionMatch = mentionBots?.length ? input.match(/(?:^|\s)@([^\s@]*)$/) : null
