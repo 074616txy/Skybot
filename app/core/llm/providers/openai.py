@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from app.core.llm.errors import LLMRateLimitError
+from app.core.llm.errors import LLMAuthError, LLMRateLimitError
 from app.core.llm.providers.openai_compat import OpenAICompatibleProvider
 from app.core.llm.types import LLMRequest
 
@@ -43,17 +43,29 @@ class OpenAIProvider(OpenAICompatibleProvider):
         self, exc: BaseException, profile: "ModelProfile", *, emitted_any: bool = False
     ) -> BaseException:
         error = super()._normalize_error(exc, profile, emitted_any=emitted_any)
-        if isinstance(error, LLMRateLimitError) and error.code == "llm_rate_limit":
-            body = str(getattr(exc, "body", "") or "")
-            text = f"{getattr(exc, 'code', '')} {body} {error.detail}".lower()
-            if "insufficient_quota" in text or "quota" in text:
-                # 额度耗尽重试没有意义，交给运维检查配置
-                return LLMRateLimitError(
-                    code="llm_quota_exceeded",
-                    user_message="模型额度不足，请检查后端模型配置。",
-                    retryable=False,
-                    detail=error.detail,
-                    provider=error.provider,
-                    upstream_status=error.upstream_status,
-                )
+        body = str(getattr(exc, "body", "") or "")
+        text = f"{getattr(exc, 'code', '')} {body} {error.detail}".lower()
+        is_rate_limit_quota = (
+            isinstance(error, LLMRateLimitError)
+            and error.code == "llm_rate_limit"
+            and ("insufficient_quota" in text or "quota" in text)
+        )
+        is_forbidden_balance = isinstance(error, LLMAuthError) and any(
+            marker in text for marker in ("insufficient_balance", "insufficient_quota", "account balance")
+        )
+        if is_rate_limit_quota or is_forbidden_balance:
+            # 额度或余额耗尽重试没有意义，交给运维检查配置
+            msg = (
+                "模型额度或余额不足，请检查后端模型配置。"
+                if is_forbidden_balance
+                else "模型额度不足，请检查后端模型配置。"
+            )
+            return LLMRateLimitError(
+                code="llm_quota_exceeded",
+                user_message=msg,
+                retryable=False,
+                detail=error.detail,
+                provider=error.provider,
+                upstream_status=error.upstream_status,
+            )
         return error

@@ -11,6 +11,7 @@
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +21,9 @@ import httpx
 import openai
 
 import app.agents.skybot as skybot_module
+import app.core.config as config
+import app.core.llm.registry as llm_registry
+import app.core.models as models
 from app.core.llm.errors import (
     LLMAuthError,
     LLMContextLengthError,
@@ -32,7 +36,7 @@ from app.core.llm.errors import (
 )
 from app.core.llm.providers import DeepSeekProvider, OpenAIProvider
 from app.core.llm.providers.openai_compat import OpenAICompatibleProvider
-from app.core.llm.registry import create_client, reset_providers
+from app.core.llm.registry import create_client, get_provider, reset_providers
 from app.core.llm.retry import RetryPolicy
 from app.core.llm.types import (
     LLMRequest,
@@ -466,6 +470,245 @@ def test_vendor_error_mapping():
     check("DeepSeek 过载单独归类", ds_error.code == "llm_overloaded", ds_error.code)
     check("DeepSeek 过载可重试", ds_error.retryable is True)
 
+    forbidden_balance = _status_error(
+        openai.PermissionDeniedError,
+        403,
+        body={"code": "INSUFFICIENT_BALANCE", "message": "Insufficient account balance"},
+    )
+    oa_balance_err = OpenAIProvider(profile)._normalize_error(forbidden_balance, profile)
+    check(
+        "OpenAI 403 余额不足归类为额度耗尽",
+        oa_balance_err.code == "llm_quota_exceeded" and oa_balance_err.retryable is False,
+        f"code={oa_balance_err.code} retryable={oa_balance_err.retryable}",
+    )
+
+
+def test_openai_env_auto_registration():
+    """Step 2：配置 OPENAI_API_KEY + OPENAI_MODEL_ID 时自动注册且 GET /models 脱敏。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    saved = (
+        config.LLM_BASE_URL,
+        config.LLM_MODELS,
+        config.OPENAI_API_KEY,
+        config.OPENAI_BASE_URL,
+        config.OPENAI_MODEL_ID,
+    )
+    try:
+        config.LLM_BASE_URL = "https://api.deepseek.com/v1"
+        config.LLM_MODELS = None
+        config.OPENAI_API_KEY = "sk-relay-secret-never-leak"
+        config.OPENAI_BASE_URL = "https://relay.example/v1"
+        config.OPENAI_MODEL_ID = "gpt-6.2-sol"
+        models.reset_registry()
+        reset_providers()
+
+        reg = models.registry()
+        check("OPENAI_* 自动发现写入模型表", "gpt-6.2-sol" in reg, str(list(reg)))
+        profile = models.resolve("gpt-6.2-sol")
+        check("自动发现档案归属 openai", profile.provider == "openai", str(profile.provider))
+        check("自动发现档案使用指定地址", profile.base_url == "https://relay.example/v1", profile.base_url)
+
+        client = TestClient(app)
+        res = client.get("/models")
+        check("GET /models 200", res.status_code == 200, str(res.status_code))
+        items = {m["id"]: m for m in res.json()["models"]}
+        check("GET /models 暴露 gpt-6.2-sol 且标为 openai", items.get("gpt-6.2-sol", {}).get("provider") == "openai", str(items))
+        check("GET /models 不泄漏 OpenAI 密钥与中转地址", "sk-relay-secret" not in res.text and "relay.example" not in res.text)
+    finally:
+        (
+            config.LLM_BASE_URL,
+            config.LLM_MODELS,
+            config.OPENAI_API_KEY,
+            config.OPENAI_BASE_URL,
+            config.OPENAI_MODEL_ID,
+        ) = saved
+        models.reset_registry()
+        reset_providers()
+
+
+def test_dual_provider_isolation_and_switch():
+    """Step 2：DeepSeek + OpenAI 双厂商连接池隔离、跨端切换与同会话记忆共享（离线替身）。"""
+    from fastapi.testclient import TestClient
+
+    import app.main as main_module
+    from app.core.session_manager import SessionManager
+    from app.memory.session_store import SessionStore
+
+    ds_profile = _profile(
+        id="ds-chat",
+        label="DeepSeek Chat",
+        model="deepseek-chat",
+        base_url="https://api.deepseek.com/v1",
+        api_key="sk-ds-fake-secret",
+        provider="deepseek",
+    )
+    oa_profile = _profile(
+        id="gpt-6.2-sol",
+        label="OpenAI（gpt-6.2-sol）",
+        model="gpt-6.2-sol",
+        base_url="https://relay.example/v1",
+        api_key="sk-oa-fake-secret",
+        provider="openai",
+    )
+
+    reset_providers()
+    ds_provider = get_provider(ds_profile)
+    oa_provider = get_provider(oa_profile)
+    check("DeepSeek 命中 DeepSeekProvider", isinstance(ds_provider, DeepSeekProvider), type(ds_provider).__name__)
+    check("OpenAI 命中 OpenAIProvider", isinstance(oa_provider, OpenAIProvider), type(oa_provider).__name__)
+    check("双厂商客户端连接池隔离", create_client(ds_profile) is not create_client(oa_profile))
+    reset_providers()
+
+    call_log: list[tuple[str, str, bool]] = []
+
+    class _ProviderClient:
+        def __init__(self, tag: str):
+            self.tag = tag
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+        def _create(self, *, model, messages, tools=None, stream=False, **kwargs):
+            call_log.append((self.tag, model, bool(stream)))
+            has_tool_result = any(
+                (m.get("role") if isinstance(m, dict) else getattr(m, "role", None)) == "tool"
+                for m in messages
+            )
+            seen_secret_echo = "暗号：SKYBOT-OFFLINE" in json.dumps(messages, ensure_ascii=False)
+            if not stream:
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(
+                                content=f"[{self.tag}:{model}] 已收到",
+                                tool_calls=None,
+                            ),
+                            finish_reason="stop",
+                        )
+                    ]
+                )
+
+            def _gen():
+                if not has_tool_result:
+                    yield SimpleNamespace(
+                        choices=[
+                            SimpleNamespace(
+                                delta=SimpleNamespace(
+                                    content=None,
+                                    reasoning_content=None,
+                                    tool_calls=[
+                                        SimpleNamespace(
+                                            index=0,
+                                            id="call_calc_1",
+                                            function=SimpleNamespace(
+                                                name="local_calculate",
+                                                arguments='{"expression":"6*7"}',
+                                            ),
+                                        )
+                                    ],
+                                ),
+                                finish_reason=None,
+                            )
+                        ]
+                    )
+                    yield SimpleNamespace(
+                        choices=[SimpleNamespace(delta=SimpleNamespace(content=None, reasoning_content=None, tool_calls=None), finish_reason="tool_calls")]
+                    )
+                    return
+                ans = f"[{self.tag}:{model}] 结果42，历史继承={seen_secret_echo}"
+                yield SimpleNamespace(
+                    choices=[SimpleNamespace(delta=SimpleNamespace(content=ans, reasoning_content=None, tool_calls=None), finish_reason=None)]
+                )
+                yield SimpleNamespace(
+                    choices=[SimpleNamespace(delta=SimpleNamespace(content=None, reasoning_content=None, tool_calls=None), finish_reason="stop")]
+                )
+
+            return _gen()
+
+    saved_cfg = (
+        config.LLM_BASE_URL,
+        config.LLM_MODELS,
+        config.OPENAI_API_KEY,
+        config.OPENAI_BASE_URL,
+        config.OPENAI_MODEL_ID,
+    )
+    saved_create_client = llm_registry.create_client
+    saved_tools = skybot_module.aihot_mcp.get_tools_definition
+    saved_sessions = main_module.sessions
+
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            config.LLM_BASE_URL = "https://api.deepseek.com/v1"
+            config.LLM_MODELS = json.dumps(
+                [
+                    {
+                        "id": "ds-chat",
+                        "label": "DeepSeek Chat",
+                        "model": "deepseek-chat",
+                        "base_url": "https://api.deepseek.com/v1",
+                        "api_key": "sk-ds-fake-secret",
+                        "provider": "deepseek",
+                    }
+                ]
+            )
+            config.OPENAI_API_KEY = "sk-oa-fake-secret"
+            config.OPENAI_BASE_URL = "https://relay.example/v1"
+            config.OPENAI_MODEL_ID = "gpt-6.2-sol"
+            models.reset_registry()
+            reset_providers()
+
+            ds_client = _ProviderClient("deepseek")
+            oa_client = _ProviderClient("openai")
+            llm_registry.create_client = lambda p: oa_client if p.provider == "openai" else ds_client  # type: ignore[assignment]
+            skybot_module.aihot_mcp.get_tools_definition = lambda: []
+            main_module.sessions = SessionManager(store=SessionStore(base_dir=Path(tmp)))
+
+            client = TestClient(main_module.app)
+            r1 = client.post(
+                "/chat",
+                json={
+                    "question": "记住暗号：SKYBOT-OFFLINE",
+                    "session_id": "dual-switch",
+                    "model_id": "ds-chat",
+                },
+            )
+            check("双厂商同会话 DeepSeek /chat 成功", r1.status_code == 200 and "[deepseek:deepseek-chat]" in r1.json()["answer"], r1.text)
+
+            r2 = client.post(
+                "/chat/stream",
+                json={
+                    "question": "用计算器算 6*7 并确认历史记忆",
+                    "session_id": "dual-switch",
+                    "model_id": "gpt-6.2-sol",
+                },
+            )
+            check("双厂商同会话切换 OpenAI /chat/stream 200", r2.status_code == 200, str(r2.status_code))
+            text = r2.content.decode("utf-8")
+            check("切换 OpenAI 后 SSE 工具轨迹与流式结果正常", "local_calculate" in text and "结果42" in text and "历史继承=True" in text, text[:300])
+            check(
+                "调用日志证实先走 DeepSeek 后走 OpenAI（工具两回合同模型）",
+                call_log == [
+                    ("deepseek", "deepseek-chat", False),
+                    ("openai", "gpt-6.2-sol", True),
+                    ("openai", "gpt-6.2-sol", True),
+                ],
+                str(call_log),
+            )
+        finally:
+            (
+                config.LLM_BASE_URL,
+                config.LLM_MODELS,
+                config.OPENAI_API_KEY,
+                config.OPENAI_BASE_URL,
+                config.OPENAI_MODEL_ID,
+            ) = saved_cfg
+            llm_registry.create_client = saved_create_client
+            skybot_module.aihot_mcp.get_tools_definition = saved_tools
+            main_module.sessions = saved_sessions
+            models.reset_registry()
+            reset_providers()
+
 
 def test_reasoning_samples():
     # 非流式回包：reasoning_content 不进正文
@@ -501,6 +744,140 @@ def test_reasoning_samples():
     check("流式正文不含推理", texts == ["干净答案"], str(texts))
 
 
+def _parse_sse(raw: str) -> list[tuple[str, dict]]:
+    events: list[tuple[str, dict]] = []
+    for frame in raw.split("\n\n"):
+        if not frame.strip():
+            continue
+        name = data = None
+        for line in frame.split("\n"):
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("data:"):
+                data = json.loads(line[5:].strip())
+        if name and data is not None:
+            events.append((name, data))
+    return events
+
+
+def run_live_dual_provider_check():
+    """真实联调（仅当传 --live 时运行）：DeepSeek 与 OpenAI 各跑一次真实问答、流式工具与跨厂商切换。"""
+    from fastapi.testclient import TestClient
+
+    import app.main as main_module
+
+    models.reset_registry()
+    reset_providers()
+    reg = models.registry()
+
+    ds_id = next(
+        (pid for pid, p in reg.items() if p.provider == "deepseek" and (p.api_key or "").strip()),
+        None,
+    )
+    oa_id = next(
+        (pid for pid, p in reg.items() if p.provider == "openai" and (p.api_key or "").strip()),
+        None,
+    )
+    check("真实联调前提：已配置 DeepSeek 模型档案", ds_id is not None, str([(k, v.provider) for k, v in reg.items()]))
+    check("真实联调前提：已配置 OpenAI 模型档案", oa_id is not None, str([(k, v.provider) for k, v in reg.items()]))
+    assert ds_id and oa_id
+
+    secret_tokens = [
+        tok
+        for tok in (
+            (config.LLM_API_KEY or "").strip(),
+            (config.OPENAI_API_KEY or "").strip(),
+        )
+        if len(tok) >= 8
+    ]
+
+    def _assert_no_secrets(text: str, label: str):
+        for tok in secret_tokens:
+            check(f"{label} 响应不泄漏密钥", tok not in text)
+
+    saved_tools = skybot_module.aihot_mcp.get_tools_definition
+    skybot_module.aihot_mcp.get_tools_definition = lambda: []
+    live_sids = [
+        "live-ds-chat",
+        "live-oa-chat",
+        "live-ds-stream",
+        "live-oa-stream",
+        "live-switch-session",
+    ]
+    client = TestClient(main_module.app)
+    try:
+        # 1. DeepSeek 真实非流式
+        r_ds = client.post("/chat", json={"question": "请只回复 OK", "session_id": live_sids[0], "model_id": ds_id})
+        check(f"[LIVE] DeepSeek ({ds_id}) /chat 200", r_ds.status_code == 200 and bool(r_ds.json().get("answer", "").strip()), r_ds.text[:240])
+        _assert_no_secrets(r_ds.text, "DeepSeek /chat")
+
+        # 2. OpenAI 真实非流式
+        r_oa = client.post("/chat", json={"question": "请只回复 OK", "session_id": live_sids[1], "model_id": oa_id})
+        check(f"[LIVE] OpenAI ({oa_id}) /chat 200", r_oa.status_code == 200 and bool(r_oa.json().get("answer", "").strip()), r_oa.text[:240])
+        _assert_no_secrets(r_oa.text, "OpenAI /chat")
+
+        # 3. DeepSeek 真实流式 + 工具调用
+        r_ds_s = client.post(
+            "/chat/stream",
+            json={"question": "请务必调用 local_calculate 工具计算 13 * 17，并给出最终数字结果。", "session_id": live_sids[2], "model_id": ds_id},
+        )
+        check(f"[LIVE] DeepSeek ({ds_id}) /chat/stream 200", r_ds_s.status_code == 200, str(r_ds_s.status_code))
+        ds_evs = _parse_sse(r_ds_s.content.decode("utf-8"))
+        ds_done = [d for n, d in ds_evs if n == "done"]
+        check(
+            f"[LIVE] DeepSeek ({ds_id}) 流式工具调用成功含 221",
+            bool(ds_done)
+            and any(n == "trace" and d.get("item", {}).get("name") == "local_calculate" for n, d in ds_evs)
+            and "221" in ds_done[-1].get("answer", ""),
+            str(ds_evs)[:300],
+        )
+
+        # 4. OpenAI 真实流式 + 工具调用
+        r_oa_s = client.post(
+            "/chat/stream",
+            json={"question": "请务必调用 local_calculate 工具计算 19 * 23，并给出最终数字结果。", "session_id": live_sids[3], "model_id": oa_id},
+        )
+        check(f"[LIVE] OpenAI ({oa_id}) /chat/stream 200", r_oa_s.status_code == 200, str(r_oa_s.status_code))
+        oa_evs = _parse_sse(r_oa_s.content.decode("utf-8"))
+        oa_done = [d for n, d in oa_evs if n == "done"]
+        check(
+            f"[LIVE] OpenAI ({oa_id}) 流式工具调用成功含 437",
+            bool(oa_done)
+            and any(n == "trace" and d.get("item", {}).get("name") == "local_calculate" for n, d in oa_evs)
+            and "437" in oa_done[-1].get("answer", ""),
+            str(oa_evs)[:300],
+        )
+
+        # 5. 跨供应商同会话切换
+        r_sw1 = client.post(
+            "/chat",
+            json={
+                "question": "记住本次对话暗号：SKYBOT-V1-ALPHA。不需要调用工具，请只回复「已记住」。",
+                "session_id": live_sids[4],
+                "model_id": ds_id,
+            },
+        )
+        check("[LIVE] 同会话首轮 DeepSeek 记忆写入成功", r_sw1.status_code == 200, r_sw1.text[:240])
+        r_sw2 = client.post(
+            "/chat",
+            json={
+                "question": "刚才告诉你的暗号是什么？请直接原文输出暗号，不要调用工具。",
+                "session_id": live_sids[4],
+                "model_id": oa_id,
+            },
+        )
+        check(
+            f"[LIVE] 同会话切 OpenAI ({oa_id}) 成功召回暗号",
+            r_sw2.status_code == 200 and "SKYBOT-V1-ALPHA" in r_sw2.json().get("answer", ""),
+            r_sw2.text[:240],
+        )
+        _assert_no_secrets(r_sw2.text, "跨供应商切换")
+    finally:
+        skybot_module.aihot_mcp.get_tools_definition = saved_tools
+        for sid in live_sids:
+            main_module.sessions.delete_session(sid)
+
+
 def main():
     test_client_timeouts()
     test_error_mapping()
@@ -517,6 +894,11 @@ def main():
     test_capability_disables_tools()
     test_vendor_error_mapping()
     test_reasoning_samples()
+    test_openai_env_auto_registration()
+    test_dual_provider_isolation_and_switch()
+
+    if "--live" in sys.argv[1:]:
+        run_live_dual_provider_check()
 
     print(f"\n全部通过（{len(PASSED)} 项）")
     for name in PASSED:

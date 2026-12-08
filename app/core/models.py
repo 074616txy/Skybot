@@ -154,6 +154,23 @@ def _parse_profiles(raw: str | None) -> list[ModelProfile]:
     return profiles
 
 
+def _openai_env_profile() -> ModelProfile | None:
+    """当 .env 配齐 OPENAI_API_KEY 与 OPENAI_MODEL_ID 时自动注册一套 OpenAI 模型档。"""
+    api_key = (getattr(config, "OPENAI_API_KEY", None) or "").strip()
+    model_id = (getattr(config, "OPENAI_MODEL_ID", None) or "").strip()
+    if not api_key or not model_id or model_id == DEFAULT_MODEL_ID:
+        return None
+    base_url = (getattr(config, "OPENAI_BASE_URL", None) or "https://api.openai.com/v1").strip()
+    return ModelProfile(
+        id=model_id,
+        label=f"OpenAI（{model_id}）",
+        model=model_id,
+        base_url=base_url or "https://api.openai.com/v1",
+        api_key=api_key,
+        provider="openai",
+    )
+
+
 _registry: dict[str, ModelProfile] | None = None
 
 
@@ -164,7 +181,7 @@ def reset_registry() -> None:
 
 
 def registry() -> dict[str, ModelProfile]:
-    """可选模型表：default 档 + LLM_MODELS 里的额外档（按配置顺序）。"""
+    """可选模型表：default 档 + LLM_MODELS 里的额外档 + 可选 OPENAI_* 自动发现档。"""
     global _registry
     if _registry is None:
         profiles = {DEFAULT_MODEL_ID: _default_profile()}
@@ -173,6 +190,9 @@ def registry() -> dict[str, ModelProfile]:
                 logger.warning(f"[模型配置] 重复的模型 id，已跳过：{profile.id}")
                 continue
             profiles[profile.id] = profile
+        openai_profile = _openai_env_profile()
+        if openai_profile is not None and openai_profile.id not in profiles:
+            profiles[openai_profile.id] = openai_profile
         _registry = profiles
     return _registry
 
