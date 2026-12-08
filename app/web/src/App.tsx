@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { PanelLeftOpen } from 'lucide-react'
 import { useStore } from './store'
 import { useChatStreamStore } from './stores/chatStreamStore'
 import { useInboxStore } from './stores/inboxStore'
@@ -67,6 +68,14 @@ export function App() {
       return v ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, parseInt(v, 10))) : SIDEBAR_DEFAULT
     } catch { return SIDEBAR_DEFAULT }
   })
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('secondarySidebarCollapsed') === 'true'
+    } catch { return false }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('secondarySidebarCollapsed', String(sidebarCollapsed)) } catch {}
+  }, [sidebarCollapsed])
   const [sidebarHandleHover, setSidebarHandleHover] = useState(false)
   const [sidebarDragging, setSidebarDragging] = useState(false)
   const sidebarWRef = useRef(sidebarW)
@@ -153,25 +162,41 @@ export function App() {
 
   return (
     <div className={`flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing ? 'select-none' : ''}`}>
-      <PlacesRail />
+      <PlacesRail
+        sidebarCollapsed={sidebarCollapsed}
+        onExpandSidebar={() => setSidebarCollapsed(false)}
+      />
 
       {/* ── 可拖拽 SecondarySidebar 容器 ─────────────────────────────── */}
-      <div style={{ width: sidebarW, flexShrink: 0 }} className="relative overflow-hidden">
-        <SecondarySidebar />
-        <div className="absolute top-0 right-0 w-px h-full bg-[#262626] z-10 pointer-events-none" />
-        <div
-          className="absolute top-0 right-[-1.5px] w-[4px] h-full z-20 cursor-col-resize"
-          onMouseDown={onSidebarDragStart}
-          onMouseEnter={() => setSidebarHandleHover(true)}
-          onMouseLeave={() => setSidebarHandleHover(false)}
-        />
-        {(sidebarHandleHover || sidebarDragging) && (
-          <div className="absolute top-0 right-0 w-px h-full bg-[#10B981] z-10 pointer-events-none" />
-        )}
-      </div>
+      {!sidebarCollapsed && (
+        <div style={{ width: sidebarW, flexShrink: 0 }} className="relative overflow-hidden">
+          <SecondarySidebar onCollapse={() => setSidebarCollapsed(true)} />
+          <div className="absolute top-0 right-0 w-px h-full bg-[#262626] z-10 pointer-events-none" />
+          <div
+            className="absolute top-0 right-[-1.5px] w-[4px] h-full z-20 cursor-col-resize"
+            onMouseDown={onSidebarDragStart}
+            onMouseEnter={() => setSidebarHandleHover(true)}
+            onMouseLeave={() => setSidebarHandleHover(false)}
+          />
+          {(sidebarHandleHover || sidebarDragging) && (
+            <div className="absolute top-0 right-0 w-px h-full bg-[#10B981] z-10 pointer-events-none" />
+          )}
+        </div>
+      )}
 
       {/* ── 中栏 flex-1 min-w-[420px] ────────────────────────────────── */}
-      <div className="flex flex-1 flex-col overflow-hidden min-w-[420px]">
+      <div className="relative flex flex-1 flex-col overflow-hidden min-w-[420px]">
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            title="展开消息栏"
+            aria-label="展开消息栏"
+            onClick={() => setSidebarCollapsed(false)}
+            className="absolute top-3 left-3 z-30 w-8 h-8 rounded-lg bg-[#161616]/90 border border-[#262626] text-zinc-400 hover:text-zinc-100 hover:border-zinc-500 flex items-center justify-center backdrop-blur-sm shadow-lg transition-colors cursor-pointer"
+          >
+            <PanelLeftOpen size={15} />
+          </button>
+        )}
         {activeView === 'chat'    && <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />}
         {activeView === 'inbox'   && <InboxPage onNavigateToSource={handleNavigateFromInbox} />}
         {activeView === 'map'     && <TeamMapPage />}

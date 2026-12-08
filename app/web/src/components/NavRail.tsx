@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { type ActiveView, useStore, useShallow } from '../store'
+import { useInboxStore } from '../stores/inboxStore'
 import {
-  MessageSquare, Search, BookOpen, Blocks, Map,
+  MessageSquare, Inbox, Search, BookOpen, Blocks, Map,
   Terminal, FileCode, Sparkles, Database, Globe, Workflow,
   Plus, Settings,
 } from 'lucide-react'
 import ipImg from '../assets/ip.png'
 
 const CORE_NAV: { view: ActiveView; icon: React.ReactNode; label: string }[] = [
-  { view: 'chat',   icon: <MessageSquare size={18} strokeWidth={1.75} />, label: '工作台' },
+  { view: 'chat',   icon: <MessageSquare size={18} strokeWidth={1.75} />, label: '消息' },
+  { view: 'inbox',  icon: <Inbox         size={18} strokeWidth={1.75} />, label: '收件箱' },
   { view: 'search', icon: <Search        size={18} strokeWidth={1.75} />, label: '全局搜索' },
   { view: 'book',   icon: <BookOpen      size={18} strokeWidth={1.75} />, label: '知识库' },
   { view: 'idea',   icon: <Blocks        size={18} strokeWidth={1.75} />, label: 'MCP 工具' },
@@ -26,14 +28,21 @@ const WHEEL_ITEMS = [
 
 type TooltipState = { label: string; y: number } | null
 
-const ICON_BASE = 'w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#222222] transition-colors shrink-0'
+const ICON_BASE = 'relative w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#222222] transition-colors shrink-0'
 const ICON_ACTIVE = 'relative w-9 h-9 rounded-xl flex items-center justify-center bg-[#161616] text-[#10B981] border border-[#262626] before:content-[""] before:absolute before:-left-[10px] before:w-[2px] before:h-4 before:bg-[#10B981] before:rounded-r'
 
-export function PlacesRail() {
+export function PlacesRail({
+  sidebarCollapsed = false,
+  onExpandSidebar,
+}: {
+  sidebarCollapsed?: boolean
+  onExpandSidebar?: () => void
+}) {
   const { activeView, setActiveView } = useStore(useShallow(s => ({
     activeView: s.activeView,
     setActiveView: s.setActiveView,
   })))
+  const inboxCounts = useInboxStore(s => s.counts)
 
   const [tooltip, setTooltip] = useState<TooltipState>(null)
 
@@ -68,19 +77,43 @@ export function PlacesRail() {
         <div className="flex flex-col items-center my-auto">
           {/* 核心导航 */}
           <nav className="flex flex-col items-center gap-1.5" aria-label="页面导航">
-            {CORE_NAV.map(({ view, icon, label }) => (
-              <button
-                key={view}
-                type="button"
-                aria-label={label}
-                onClick={() => setActiveView(view)}
-                onMouseEnter={e => showTooltip(e, label)}
-                onMouseLeave={hideTooltip}
-                className={activeView === view ? ICON_ACTIVE : ICON_BASE}
-              >
-                {icon}
-              </button>
-            ))}
+            {CORE_NAV.map(({ view, icon, label }) => {
+              const showNeedsYouBadge = view === 'inbox' && inboxCounts.needs_you > 0
+              const showInProgressDot = view === 'inbox' && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0
+              return (
+                <button
+                  key={view}
+                  type="button"
+                  aria-label={label}
+                  onClick={() => {
+                    if (view === 'chat' && activeView === 'chat' && sidebarCollapsed) {
+                      onExpandSidebar?.()
+                    } else {
+                      setActiveView(view)
+                    }
+                  }}
+                  onMouseEnter={e => showTooltip(e, label)}
+                  onMouseLeave={hideTooltip}
+                  className={activeView === view ? ICON_ACTIVE : ICON_BASE}
+                >
+                  {icon}
+                  {showNeedsYouBadge && (
+                    <span
+                      data-rail-inbox-badge="needs_you"
+                      className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F59E0B] text-[#0A0A0A] text-[9.5px] font-semibold leading-none flex items-center justify-center ring-2 ring-[#0A0A0A]"
+                    >
+                      {inboxCounts.needs_you > 99 ? '99+' : inboxCounts.needs_you}
+                    </span>
+                  )}
+                  {showInProgressDot && (
+                    <span
+                      data-rail-inbox-badge="in_progress"
+                      className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#10B981] ring-2 ring-[#0A0A0A]"
+                    />
+                  )}
+                </button>
+              )
+            })}
           </nav>
 
           {/* 分割线 */}

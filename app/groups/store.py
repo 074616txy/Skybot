@@ -44,6 +44,23 @@ def _slugify_group_id(name: str) -> str:
     return f"grp-{uuid.uuid4().hex[:6]}"
 
 
+def _derive_last_preview(messages: list[dict[str, Any]], max_len: int = 80) -> str | None:
+    for msg in reversed(messages):
+        if not isinstance(msg, dict):
+            continue
+        raw_text = str(msg.get("text") or "").strip()
+        if not raw_text and msg.get("kind") == "handoff":
+            from_bot = str(msg.get("from_bot") or "").strip()
+            to_bot = str(msg.get("to_bot") or "").strip()
+            task = str(msg.get("task") or "").strip()
+            if from_bot or to_bot or task:
+                raw_text = f"{from_bot} → {to_bot}: {task}".strip()
+        text = " ".join(raw_text.split()).strip()
+        if text:
+            return text[:max_len] + ("…" if len(text) > max_len else "")
+    return None
+
+
 class GroupStoreError(Exception):
     """群聊存储层异常基类。"""
 
@@ -163,6 +180,7 @@ class GroupStore:
             "leader_id": leader_id,
             "messages": messages,
             "message_count": len(messages),
+            "last_message_preview": _derive_last_preview(messages),
             "created_at": str(data.get("created_at") or now),
             "updated_at": str(data.get("updated_at") or now),
         }
@@ -211,6 +229,7 @@ class GroupStore:
                         "member_ids": detail["member_ids"],
                         "leader_id": detail.get("leader_id"),
                         "message_count": detail["message_count"],
+                        "last_message_preview": detail.get("last_message_preview"),
                         "created_at": detail["created_at"],
                         "updated_at": detail["updated_at"],
                     }

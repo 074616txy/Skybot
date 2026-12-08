@@ -122,6 +122,16 @@ class SessionStore:
         return fallback
 
     @staticmethod
+    def _derive_last_preview(messages: list[dict], max_len: int = 80) -> str | None:
+        for msg in reversed(messages):
+            if not isinstance(msg, dict):
+                continue
+            text = " ".join(str(msg.get("content") or "").split()).strip()
+            if text:
+                return text[:max_len] + ("…" if len(text) > max_len else "")
+        return None
+
+    @staticmethod
     def _infer_bot_id(session_id: str, recorded_bot_id: object) -> str | None:
         if isinstance(recorded_bot_id, str) and recorded_bot_id.strip():
             return recorded_bot_id.strip()
@@ -192,6 +202,7 @@ class SessionStore:
             "inbox_item_id": inbox_item_id,
             "parent_session_id": parent_session_id,
             "archived": archived,
+            "last_message_preview": self._derive_last_preview(messages),
             "messages": messages,
         }
 
@@ -240,6 +251,7 @@ class SessionStore:
                     "inbox_item_id": detail.get("inbox_item_id"),
                     "parent_session_id": detail.get("parent_session_id"),
                     "archived": bool(detail.get("archived", False)),
+                    "last_message_preview": detail.get("last_message_preview"),
                 }
             )
         items.sort(key=lambda item: item["updated_at"], reverse=True)

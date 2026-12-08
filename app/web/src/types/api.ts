@@ -86,6 +86,7 @@ export interface SessionSummary {
   inbox_item_id?: string | null
   parent_session_id?: string | null
   archived?: boolean
+  last_message_preview?: string | null
 }
 
 export interface SessionMessageItem {
@@ -274,6 +275,7 @@ export interface GroupSummary {
   member_ids: string[]
   leader_id?: string | null
   message_count: number
+  last_message_preview?: string | null
   created_at: string
   updated_at: string
 }

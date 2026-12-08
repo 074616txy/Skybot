@@ -27,6 +27,7 @@ class GroupSummary(BaseModel):
     member_ids: list[str] = []
     leader_id: Optional[str] = None
     message_count: int = 0
+    last_message_preview: Optional[str] = None
     created_at: str
     updated_at: str
 

@@ -83,6 +83,7 @@ class SessionSummary(BaseModel):
     inbox_item_id: Optional[str] = None
     parent_session_id: Optional[str] = None
     archived: bool = False
+    last_message_preview: Optional[str] = None
 
 
 class SessionListResponse(BaseModel):

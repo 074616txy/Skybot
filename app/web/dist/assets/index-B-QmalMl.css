@@ -419,6 +419,10 @@
     inset-inline: 0;
   }
 
+  .-top-1 {
+    top: calc(var(--spacing) * -1);
+  }
+
   .-top-7 {
     top: calc(var(--spacing) * -7);
   }
@@ -431,12 +435,24 @@
     top: calc(var(--spacing) * .5);
   }
 
+  .top-1 {
+    top: var(--spacing);
+  }
+
   .top-1\.5 {
     top: calc(var(--spacing) * 1.5);
   }
 
+  .top-3 {
+    top: calc(var(--spacing) * 3);
+  }
+
   .top-6 {
     top: calc(var(--spacing) * 6);
+  }
+
+  .top-8 {
+    top: calc(var(--spacing) * 8);
   }
 
   .top-10 {
@@ -455,12 +471,20 @@
     right: calc(var(--spacing) * -.5);
   }
 
+  .-right-1 {
+    right: calc(var(--spacing) * -1);
+  }
+
   .right-0 {
     right: 0;
   }
 
   .right-0\.5 {
     right: calc(var(--spacing) * .5);
+  }
+
+  .right-1 {
+    right: var(--spacing);
   }
 
   .right-1\.5 {
@@ -517,6 +541,10 @@
 
   .left-2 {
     left: calc(var(--spacing) * 2);
+  }
+
+  .left-3 {
+    left: calc(var(--spacing) * 3);
   }
 
   .left-12 {
@@ -649,6 +677,10 @@
     margin-top: calc(var(--spacing) * 4);
   }
 
+  .mt-6 {
+    margin-top: calc(var(--spacing) * 6);
+  }
+
   .mr-2 {
     margin-right: calc(var(--spacing) * 2);
   }
@@ -691,6 +723,10 @@
 
   .ml-4 {
     margin-left: calc(var(--spacing) * 4);
+  }
+
+  .ml-6 {
+    margin-left: calc(var(--spacing) * 6);
   }
 
   .ml-auto {
@@ -838,6 +874,10 @@
 
   .h-\[22px\] {
     height: 22px;
+  }
+
+  .h-\[34px\] {
+    height: 34px;
   }
 
   .h-\[38px\] {
@@ -1052,6 +1092,10 @@
     width: 22px;
   }
 
+  .w-\[34px\] {
+    width: 34px;
+  }
+
   .w-\[38px\] {
     width: 38px;
   }
@@ -1066,6 +1110,10 @@
 
   .w-\[228px\] {
     width: 228px;
+  }
+
+  .w-\[232px\] {
+    width: 232px;
   }
 
   .w-fit {
@@ -1084,8 +1132,16 @@
     max-width: 70px;
   }
 
+  .max-w-\[74px\] {
+    max-width: 74px;
+  }
+
   .max-w-\[75\%\] {
     max-width: 75%;
+  }
+
+  .max-w-\[78px\] {
+    max-width: 78px;
   }
 
   .max-w-\[80\%\] {
@@ -1094,6 +1150,10 @@
 
   .max-w-\[90\%\] {
     max-width: 90%;
+  }
+
+  .max-w-\[96px\] {
+    max-width: 96px;
   }
 
   .max-w-\[140px\] {
@@ -1166,6 +1226,10 @@
 
   .min-w-0 {
     min-width: 0;
+  }
+
+  .min-w-\[16px\] {
+    min-width: 16px;
   }
 
   .min-w-\[140px\] {
@@ -1680,6 +1744,14 @@
     border-color: #26292e;
   }
 
+  .border-\[\#28282e\] {
+    border-color: #28282e;
+  }
+
+  .border-\[\#34343c\] {
+    border-color: #34343c;
+  }
+
   .border-\[\#202026\] {
     border-color: #202026;
   }
@@ -2026,6 +2098,10 @@
     background-color: #22262c;
   }
 
+  .bg-\[\#22262C\]\/60 {
+    background-color: oklab(26.7125% -.00254267 -.0123567 / .6);
+  }
+
   .bg-\[\#22262C\]\/70 {
     background-color: oklab(26.7125% -.00254267 -.0123567 / .7);
   }
@@ -2100,6 +2176,10 @@
 
   .bg-\[\#161616\]\/70 {
     background-color: oklab(20.0193% 1.49012e-8 0 / .7);
+  }
+
+  .bg-\[\#161616\]\/90 {
+    background-color: oklab(20.0193% 1.49012e-8 0 / .9);
   }
 
   .bg-\[\#222226\] {
@@ -3240,7 +3320,7 @@
       color: var(--color-zinc-400);
     }
 
-    :is(:where(.group):hover .group-hover\:opacity-100), :is(:where(.group\/branch):hover .group-hover\/branch\:opacity-100) {
+    :is(:where(.group):hover .group-hover\:opacity-100), :is(:where(.group\/br):hover .group-hover\/br\:opacity-100), :is(:where(.group\/branch):hover .group-hover\/branch\:opacity-100) {
       opacity: 1;
     }
   }
@@ -3310,6 +3390,10 @@
     border-width: 0;
   }
 
+  .focus-within\:border-\[\#10B981\]\/50:focus-within {
+    border-color: oklab(69.5873% -.142158 .0448781 / .5);
+  }
+
   .focus-within\:border-zinc-600:focus-within {
     border-color: var(--color-zinc-600);
   }
@@ -3373,6 +3457,10 @@
 
     .hover\:bg-\[\#0ea572\]:hover {
       background-color: #0ea572;
+    }
+
+    .hover\:bg-\[\#1C1C20\]:hover {
+      background-color: #1c1c20;
     }
 
     .hover\:bg-\[\#1C2026\]:hover {
@@ -3459,12 +3547,20 @@
       background-color: #059669;
     }
 
+    .hover\:bg-\[\#141416\]:hover {
+      background-color: #141416;
+    }
+
     .hover\:bg-\[\#161616\]:hover {
       background-color: #161616;
     }
 
     .hover\:bg-\[\#161616\]\/80:hover {
       background-color: oklab(20.0193% 1.49012e-8 0 / .8);
+    }
+
+    .hover\:bg-\[\#202026\]:hover {
+      background-color: #202026;
     }
 
     .hover\:bg-\[\#222222\]:hover {
