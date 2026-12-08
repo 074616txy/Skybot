@@ -1,7 +1,9 @@
 // Source: milind-soni/OpenMausBot src/components/settings/SettingsWindow.tsx (类比重做，双栏布局骨架)
-import { useState } from 'react'
-import { Search } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Search, RefreshCw, Terminal, ShieldAlert } from 'lucide-react'
 import { useChatStreamStore } from '../stores/chatStreamStore'
+import { fetchLocalAgents, updateLocalAgentsApi } from '../api/skybotApi'
+import type { LocalAgentsResponse } from '../types/api'
 
 // ── 设置页数据 ──────────────────────────────────────────────────────────────
 type PageId =
@@ -119,36 +121,176 @@ function AccountPage() {
   )
 }
 
-// AI 页
+// AI 页（复刻 Orca「新智能体 + 已安装本地 CLI Agent」界面）
 function AiPage() {
   const models = useChatStreamStore(s => s.models)
   const defaultLabel = useChatStreamStore(s => s.models.find(m => m.id === s.defaultModel)?.label ?? 'Auto')
-  const loading = useChatStreamStore(s => s.modelsLoading)
-  const error = useChatStreamStore(s => s.modelsError)
-  const loadModels = useChatStreamStore(s => s.loadModels)
+  const [localData, setLocalData] = useState<LocalAgentsResponse | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [scanErr, setScanErr] = useState<string | null>(null)
+
+  async function refreshAgents() {
+    setScanning(true)
+    setScanErr(null)
+    try {
+      const res = await fetchLocalAgents()
+      setLocalData(res)
+    } catch (err) {
+      setScanErr((err as Error).message)
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  useEffect(() => { void refreshAgents() }, [])
+
+  async function handlePatch(patch: { default_agent?: string; default_permission?: string; enabled?: Record<string, boolean> }) {
+    try {
+      const updated = await updateLocalAgentsApi(patch)
+      setLocalData(updated)
+    } catch (err) {
+      setScanErr((err as Error).message)
+    }
+  }
+
+  const installedAgents = (localData?.agents ?? []).filter(a => a.installed)
+  const uninstalledAgents = (localData?.agents ?? []).filter(a => !a.installed)
+
   return (
-    <div>
-      <SettingGroup label="默认模型">
-        <SettingRow label="对话模型" value={defaultLabel}>
-          <span className="text-[12px] text-[#7c9ef8] bg-[#7c9ef8]/10 px-2 py-0.5 rounded-full">当前</span>
-        </SettingRow>
-        <SettingRow label="可用模型" value={loading ? '加载模型中…' : error ? undefined : models.map(m => m.label).join(' / ')}>
-          {error && <button type="button" onClick={() => { void loadModels() }} className="text-[12px] text-[#F59E0B]">
-            模型加载失败（点击重试）
-          </button>}
-        </SettingRow>
-      </SettingGroup>
-      <SettingGroup label="功能开关">
-        <SettingRow label="图像生成" value="暂未启用">
-          <div className="w-9 h-5 rounded-full bg-[#22222c] relative cursor-not-allowed opacity-40">
-            <div className="absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-[#5a5a70] transition-transform duration-[180ms]" />
+    <div className="flex flex-col gap-5">
+      {/* 1. 新智能体默认设置（对齐 Orca 截图顶部卡片） */}
+      <div>
+        <div className="mb-2 px-1">
+          <div className="text-[14px] font-semibold text-zinc-100">新智能体</div>
+          <div className="text-[12px] text-zinc-500 mt-0.5">所选主机上新代理的默认设置（直接复用本机官方 CLI 订阅登录态）</div>
+        </div>
+        <div className="bg-[#141619] border border-[#26292E] rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#22252A]">
+            <span className="text-[13.5px] font-medium text-zinc-200">Default agent</span>
+            <select
+              value={localData?.default_agent ?? 'codex'}
+              onChange={e => { void handlePatch({ default_agent: e.target.value }) }}
+              aria-label="默认本地智能体"
+              className="h-8 px-2.5 rounded-lg bg-[#0E1013] border border-[#2A2E35] text-[12.5px] text-zinc-200 outline-none focus:border-[#10B981]/60"
+            >
+              {installedAgents.length > 0 ? installedAgents.map(a => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              )) : <option value="codex">Codex</option>}
+            </select>
           </div>
-        </SettingRow>
-        <SettingRow label="工具调用" value="已启用">
-          <div className="w-9 h-5 rounded-full bg-[#7c9ef8] relative cursor-pointer">
-            <div className="absolute right-0.5 top-0.5 w-4 h-4 rounded-full bg-white transition-transform duration-[180ms]" />
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[13.5px] font-medium text-zinc-200">权限</span>
+                <select
+                  value={localData?.default_permission ?? 'accept_edits'}
+                  onChange={e => { void handlePatch({ default_permission: e.target.value }) }}
+                  aria-label="默认权限档位"
+                  className="h-7 px-2 rounded-lg bg-[#0E1013] border border-[#2A2E35] text-[12px] text-[#F59E0B] outline-none"
+                >
+                  <option value="ask">手动审批（每次询问）</option>
+                  <option value="accept_edits">智能护航（高危询问）</option>
+                  <option value="full_access">完全访问（自动放行）</option>
+                </select>
+              </div>
+              <div className="text-[11.5px] text-zinc-500 mt-1 flex items-center gap-1">
+                <ShieldAlert size={12} className="text-zinc-500 shrink-0" />
+                <span>每个智能体无需询问即可执行的操作。你也可以在单个 Bot 设置中单独调整</span>
+              </div>
+            </div>
           </div>
+        </div>
+      </div>
+
+      {/* 2. 已安装本地 CLI Agent 列表（对齐 Orca 截图主体） */}
+      <div>
+        <div className="flex items-center justify-between mb-2 px-1">
+          <div className="flex items-center gap-2">
+            <span className="text-[13.5px] font-semibold text-zinc-100">已安装</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#1C2026] border border-[#2A2E35] text-zinc-400">
+              {localData ? `${localData.installed_count} 已检测` : '检测中…'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => { void refreshAgents() }}
+            disabled={scanning}
+            className="inline-flex items-center gap-1.5 text-[12px] text-zinc-400 hover:text-zinc-100 cursor-pointer transition-colors"
+          >
+            <RefreshCw size={13} className={scanning ? 'animate-spin text-[#10B981]' : ''} />
+            <span>刷新</span>
+          </button>
+        </div>
+
+        {scanErr && <div className="text-[12px] text-[#EF4444] mb-2 px-1">{scanErr}</div>}
+
+        <div className="bg-[#141619] border border-[#26292E] rounded-xl overflow-hidden">
+          {installedAgents.length === 0 ? (
+            <div className="px-4 py-8 text-center text-[12.5px] text-zinc-500">
+              {scanning ? '正在扫描本机已安装的官方 CLI…' : '暂未检测到本机 CLI Agent（可安装 claude / codex / gemini / opencode 后点刷新）'}
+            </div>
+          ) : installedAgents.map(agent => (
+            <div
+              key={agent.id}
+              className="flex items-center gap-3 px-4 py-3 border-b border-[#22252A] last:border-0 hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#1C2026] border border-[#2A2E35] flex items-center justify-center shrink-0">
+                <Terminal size={14} className={agent.enabled ? 'text-[#10B981]' : 'text-zinc-500'} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-[13.5px] font-medium text-zinc-100">{agent.name}</span>
+                  {agent.chat_supported && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/30">
+                      支持订阅直连聊天
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11.5px] font-mono text-zinc-500 truncate mt-0.5" title={agent.executable_path ?? ''}>
+                  {agent.launch_preview}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex items-center rounded-lg bg-[#0E1013] border border-[#26292E] p-0.5 text-[11px]">
+                  <span className={`px-2 py-0.5 rounded-md ${agent.chat_supported ? 'bg-[#22262C] text-zinc-100' : 'text-zinc-600'}`}>
+                    聊天
+                  </span>
+                  <span className="px-2 py-0.5 text-zinc-500">CLI</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={agent.enabled}
+                  aria-label={`开关 ${agent.name}`}
+                  onClick={() => { void handlePatch({ enabled: { [agent.id]: !agent.enabled } }) }}
+                  className={`w-9 h-5 rounded-full relative transition-colors cursor-pointer ${
+                    agent.enabled ? 'bg-zinc-100' : 'bg-[#26292E]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-4 h-4 rounded-full transition-all ${
+                      agent.enabled ? 'right-0.5 bg-[#0A0A0A]' : 'left-0.5 bg-zinc-500'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {uninstalledAgents.length > 0 && (
+          <div className="mt-2 px-1 text-[11.5px] text-zinc-500">
+            未检测到：{uninstalledAgents.map(a => a.name).join('、')}
+          </div>
+        )}
+      </div>
+
+      {/* 3. API 引擎模型（保留双引擎并存） */}
+      <SettingGroup label="自研 API 引擎（按量 API Key 模式）">
+        <SettingRow label="默认对话模型" value={defaultLabel}>
+          <span className="text-[12px] text-[#10B981] bg-[#10B981]/10 px-2 py-0.5 rounded-full">双引擎就绪</span>
         </SettingRow>
+        <SettingRow label="已配置 API 模型" value={models.map(m => m.label).join(' / ') || '无'} />
       </SettingGroup>
     </div>
   )

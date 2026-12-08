@@ -1,0 +1,537 @@
+# app/agents/local_cli.py
+# =====================================================
+# 复刻 Orca「本地已安装 CLI Agent 探测与订阅账号直连引擎」
+#
+# 核心原理（对齐 D:\Develop\refs\orca 源码）：
+#   1. 自动探测：扫描系统 PATH 与常见安装目录，检测本机已安装的官方 CLI
+#      （claude / codex / agy / gemini / opencode / opencode2 / copilot / grok）；
+#   2. 订阅直连：拉起官方 CLI 子进程时复用本机官方 OAuth 登录态，
+#      并按需清洗冲突环境变量，避免误走按量 API Key；
+#   3. 结构化协议翻译：把 claude (stream-json) / codex (exec --json) /
+#      gemini / opencode 的实时输出统一翻译成 Skybot 标准 SSE 事件
+#      （status / delta / trace / done / error）。
+# =====================================================
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Generator
+
+logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_LOCAL_AGENTS_CONFIG = _PROJECT_ROOT / "data" / "local_agents.json"
+
+
+@dataclass(frozen=True)
+class LocalAgentSpec:
+    id: str
+    name: str
+    command: str
+    chat_supported: bool
+    default_flags_preview: str
+    description: str
+
+
+LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
+    LocalAgentSpec(
+        id="claude",
+        name="Claude",
+        command="claude",
+        chat_supported=True,
+        default_flags_preview="claude --dangerously-skip-permissions",
+        description="Anthropic Claude Code（支持官方 Pro/Max 订阅登录态与 stream-json 协议）",
+    ),
+    LocalAgentSpec(
+        id="codex",
+        name="Codex",
+        command="codex",
+        chat_supported=True,
+        default_flags_preview="codex --dangerously-bypass-approvals-and-sandbox",
+        description="OpenAI Codex CLI（支持官方 ChatGPT Plus/Pro 订阅登录态与 JSONL 流）",
+    ),
+    LocalAgentSpec(
+        id="agy",
+        name="Antigravity",
+        command="agy",
+        chat_supported=False,
+        default_flags_preview="agy acp",
+        description="Google Antigravity CLI（ACP 协议，后续接入长连接）",
+    ),
+    LocalAgentSpec(
+        id="gemini",
+        name="Gemini CLI",
+        command="gemini",
+        chat_supported=True,
+        default_flags_preview="gemini -p",
+        description="Google Gemini CLI（支持 Google 账号本地登录态）",
+    ),
+    LocalAgentSpec(
+        id="opencode",
+        name="OpenCode",
+        command="opencode",
+        chat_supported=True,
+        default_flags_preview="opencode run",
+        description="OpenCode 本地代理 CLI",
+    ),
+    LocalAgentSpec(
+        id="opencode2",
+        name="OpenCode 2",
+        command="opencode2",
+        chat_supported=False,
+        default_flags_preview="opencode2",
+        description="OpenCode 2 本地代理 CLI",
+    ),
+    LocalAgentSpec(
+        id="copilot",
+        name="GitHub Copilot",
+        command="copilot",
+        chat_supported=False,
+        default_flags_preview="copilot --yolo",
+        description="GitHub Copilot CLI",
+    ),
+    LocalAgentSpec(
+        id="grok",
+        name="Grok",
+        command="grok",
+        chat_supported=False,
+        default_flags_preview="grok --permission-mode bypassPermissions",
+        description="xAI Grok CLI",
+    ),
+)
+
+_SPEC_BY_ID: dict[str, LocalAgentSpec] = {spec.id: spec for spec in LOCAL_AGENT_CATALOG}
+_CONFIG_LOCK = threading.Lock()
+
+
+def _extra_search_dirs() -> list[Path]:
+    """Windows / macOS / Linux 常见 CLI 安装目录，补充系统 PATH。"""
+    home = Path.home()
+    dirs = [home / ".local" / "bin"]
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        local_appdata = os.environ.get("LOCALAPPDATA")
+        if appdata:
+            dirs.append(Path(appdata) / "npm")
+        if local_appdata:
+            dirs.append(Path(local_appdata) / "agy" / "bin")
+            dirs.append(Path(local_appdata) / "Programs" / "Microsoft VS Code" / "bin" / "copilot-shim")
+    else:
+        dirs.extend([Path("/usr/local/bin"), Path("/opt/homebrew/bin")])
+    return [d for d in dirs if d.is_dir()]
+
+
+def resolve_executable(command: str) -> str | None:
+    """查找命令的真实可执行文件路径；Windows 上优先 .exe / .cmd / .bat，避开 .ps1 执行策略限制。"""
+    if os.name == "nt":
+        # 先在 PATH 中优先查找 .exe / .cmd / .bat
+        for ext in (".exe", ".cmd", ".bat"):
+            hit = shutil.which(command + ext)
+            if hit:
+                return hit
+        # 再检查常见安装目录
+        for d in _extra_search_dirs():
+            for ext in (".exe", ".cmd", ".bat"):
+                cand = d / f"{command}{ext}"
+                if cand.is_file():
+                    return str(cand)
+        return shutil.which(command)
+
+    hit = shutil.which(command)
+    if hit:
+        return hit
+    for d in _extra_search_dirs():
+        cand = d / command
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
+def _read_config(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict[str, Any]:
+    with _CONFIG_LOCK:
+        if not config_path.is_file():
+            return {
+                "default_agent": "codex",
+                "default_permission": "accept_edits",
+                "enabled": {},
+            }
+        try:
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    "default_agent": data.get("default_agent") or "codex",
+                    "default_permission": data.get("default_permission") or "accept_edits",
+                    "enabled": data.get("enabled") if isinstance(data.get("enabled"), dict) else {},
+                }
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {
+            "default_agent": "codex",
+            "default_permission": "accept_edits",
+            "enabled": {},
+        }
+
+
+def update_local_agents_config(
+    patch: dict[str, Any],
+    config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG,
+) -> dict[str, Any]:
+    current = _read_config(config_path)
+    if "default_agent" in patch and patch["default_agent"]:
+        current["default_agent"] = str(patch["default_agent"]).strip()
+    if "default_permission" in patch and patch["default_permission"]:
+        current["default_permission"] = str(patch["default_permission"]).strip()
+    if "enabled" in patch and isinstance(patch["enabled"], dict):
+        merged = dict(current["enabled"])
+        for k, v in patch["enabled"].items():
+            if k in _SPEC_BY_ID:
+                merged[k] = bool(v)
+        current["enabled"] = merged
+
+    with _CONFIG_LOCK:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+    return detect_local_agents(config_path=config_path)
+
+
+def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict[str, Any]:
+    """扫描本机已安装的官方 CLI Agent，合并用户开关配置返回给前端。"""
+    cfg = _read_config(config_path)
+    enabled_map: dict[str, bool] = cfg["enabled"]
+    agents: list[dict[str, Any]] = []
+
+    for spec in LOCAL_AGENT_CATALOG:
+        exe = resolve_executable(spec.command)
+        installed = exe is not None
+        # 已安装且支持聊天的默认开启，其余默认关闭（用户可随时切换）
+        is_enabled = bool(enabled_map.get(spec.id, installed and spec.chat_supported))
+        agents.append(
+            {
+                "id": spec.id,
+                "name": spec.name,
+                "command": spec.command,
+                "executable_path": exe,
+                "installed": installed,
+                "chat_supported": spec.chat_supported,
+                "enabled": is_enabled if installed else False,
+                "launch_preview": spec.default_flags_preview,
+                "description": spec.description,
+            }
+        )
+
+    installed_count = sum(1 for a in agents if a["installed"])
+    return {
+        "default_agent": cfg["default_agent"],
+        "default_permission": cfg["default_permission"],
+        "installed_count": installed_count,
+        "agents": agents,
+    }
+
+
+def _build_cli_prompt(
+    question: str,
+    history: list[dict[str, str]],
+    system_prompt: str | None,
+    user_context: dict | None,
+    *,
+    include_system_in_prompt: bool,
+) -> str:
+    """将多轮对话历史与项目上下文整理成发给本地 CLI 的完整提示词。"""
+    parts: list[str] = []
+    if include_system_in_prompt and system_prompt and system_prompt.strip():
+        parts.append(f"[角色设定]\n{system_prompt.strip()}")
+    if user_context:
+        parts.append(f"[当前上下文]\n{json.dumps(user_context, ensure_ascii=False)}")
+    if history:
+        recent = history[-6:]
+        lines = []
+        for m in recent:
+            role_label = "用户" if m.get("role") == "user" else "助手"
+            lines.append(f"{role_label}：{m.get('content', '')}")
+        parts.append("[最近对话历史]\n" + "\n".join(lines))
+    parts.append(f"[本轮用户消息]\n{question}")
+    return "\n\n".join(parts)
+
+
+def _build_command_and_env(
+    agent_id: str,
+    exe: str,
+    prompt: str,
+    *,
+    system_prompt: str | None,
+    permission_mode: str | None,
+) -> tuple[list[str], dict[str, str], str | None]:
+    """按不同官方 CLI 组装命令行参数、洁净环境变量与可选 stdin 输入。"""
+    env = dict(os.environ)
+    mode = (permission_mode or "accept_edits").strip().lower()
+    full_access = mode in ("auto_approve", "full_access")
+
+    if agent_id == "claude":
+        # 对齐 Orca withoutRejectedClaudeApiKey：清洗宿主 ANTHROPIC_API_KEY，优先走官方订阅登录态
+        env.pop("ANTHROPIC_API_KEY", None)
+        cmd = [exe, "-p", "--output-format", "stream-json", "--verbose"]
+        if full_access:
+            cmd.append("--dangerously-skip-permissions")
+        if system_prompt and system_prompt.strip():
+            cmd.extend(["--append-system-prompt", system_prompt.strip()])
+        cmd.append(prompt)
+        return cmd, env, None
+
+    if agent_id == "codex":
+        # 复用本机 ~/.codex 的官方 ChatGPT Plus/Pro 订阅登录态
+        env.pop("OPENAI_API_KEY", None)
+        cmd = [exe, "exec", "--json", "--skip-git-repo-check"]
+        if full_access:
+            cmd.append("--dangerously-bypass-approvals-and-sandbox")
+        # 用 stdin 传入长 prompt，避免 Windows 命令行长度限制与引号转义问题
+        cmd.append("-")
+        return cmd, env, prompt
+
+    if agent_id == "gemini":
+        cmd = [exe, "-p", prompt]
+        return cmd, env, None
+
+    if agent_id == "opencode":
+        cmd = [exe, "run", prompt]
+        return cmd, env, None
+
+    raise ValueError(f"本地 CLI 代理 {agent_id!r} 暂不支持结构化聊天模式")
+
+
+def stream_local_cli_chat(
+    *,
+    agent_id: str,
+    question: str,
+    history: list[dict[str, str]],
+    system_prompt: str | None = None,
+    user_context: dict | None = None,
+    bot_id: str | None = None,
+    workspace_root: str | None = None,
+    permission_mode: str | None = None,
+    on_complete=None,
+) -> Generator[dict[str, Any], None, None]:
+    """驱动本机已安装的官方 CLI，将流式输出实时转换为 Skybot 标准 SSE 事件。"""
+    run_id = uuid.uuid4().hex[:12]
+    meta = {"run_id": run_id, "bot_id": bot_id}
+    spec = _SPEC_BY_ID.get(agent_id)
+    if spec is None:
+        yield {"type": "error", "message": f"未知的本地 CLI 代理：{agent_id}", "retryable": False, **meta}
+        return
+
+    exe = resolve_executable(spec.command)
+    if not exe:
+        yield {
+            "type": "error",
+            "message": f"本机未检测到 {spec.name}（命令 `{spec.command}` 不在 PATH 中），请先安装并登录。",
+            "retryable": False,
+            **meta,
+        }
+        return
+
+    if not spec.chat_supported:
+        yield {
+            "type": "error",
+            "message": f"{spec.name} 当前仅检测到安装，暂未接入结构化聊天管道（支持 Claude / Codex / Gemini CLI / OpenCode）。",
+            "retryable": False,
+            **meta,
+        }
+        return
+
+    yield {"type": "status", "phase": "thinking", **meta}
+
+    prompt = _build_cli_prompt(
+        question,
+        history,
+        system_prompt,
+        user_context,
+        include_system_in_prompt=(agent_id != "claude"),
+    )
+
+    try:
+        cmd, env, stdin_text = _build_command_and_env(
+            agent_id,
+            exe,
+            prompt,
+            system_prompt=system_prompt,
+            permission_mode=permission_mode,
+        )
+    except ValueError as e:
+        yield {"type": "error", "message": str(e), "retryable": False, **meta}
+        return
+
+    cwd = workspace_root if (workspace_root and os.path.isdir(workspace_root)) else str(_PROJECT_ROOT)
+    trace: list[dict[str, Any]] = []
+    answer_parts: list[str] = []
+    responding_announced = False
+    started = time.perf_counter()
+
+    # 记录一条可见的本地 CLI 代理调用轨迹，方便哥哥在界面上直观看到正在驱动哪一个本地 CLI
+    init_trace = {
+        "type": "tool_call",
+        "name": f"local_cli:{spec.id}",
+        "args": {"cwd": cwd, "permission": permission_mode or "accept_edits"},
+    }
+    trace.append(init_trace)
+    yield {"type": "trace", "item": init_trace, **meta}
+
+    proc: subprocess.Popen[str] | None = None
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+
+        if stdin_text is not None and proc.stdin is not None:
+            proc.stdin.write(stdin_text)
+            proc.stdin.close()
+
+        assert proc.stdout is not None
+        for raw_line in proc.stdout:
+            line = raw_line.rstrip("\r\n")
+            if not line:
+                continue
+
+            if agent_id == "claude":
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                ev_type = ev.get("type")
+                if ev_type == "assistant":
+                    msg = ev.get("message") or {}
+                    for block in msg.get("content") or []:
+                        if not isinstance(block, dict):
+                            continue
+                        btype = block.get("type")
+                        if btype == "text" and block.get("text"):
+                            text = str(block["text"])
+                            if not responding_announced:
+                                responding_announced = True
+                                yield {"type": "status", "phase": "responding", **meta}
+                            answer_parts.append(text)
+                            yield {"type": "delta", "text": text, **meta}
+                        elif btype == "tool_use":
+                            t_item = {
+                                "type": "tool_call",
+                                "name": str(block.get("name") or "tool"),
+                                "args": block.get("input") if isinstance(block.get("input"), dict) else {},
+                            }
+                            trace.append(t_item)
+                            yield {"type": "status", "phase": "tool_running", "detail": t_item["name"], **meta}
+                            yield {"type": "trace", "item": t_item, **meta}
+                elif ev_type == "result" and ev.get("result") and not answer_parts:
+                    text = str(ev["result"])
+                    if not responding_announced:
+                        responding_announced = True
+                        yield {"type": "status", "phase": "responding", **meta}
+                    answer_parts.append(text)
+                    yield {"type": "delta", "text": text, **meta}
+
+            elif agent_id == "codex":
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                ev_type = ev.get("type")
+                item = ev.get("item") if isinstance(ev.get("item"), dict) else {}
+                item_type = item.get("type")
+                if ev_type == "item.completed" and item_type == "agent_message":
+                    text = str(item.get("text") or "")
+                    if text:
+                        if not responding_announced:
+                            responding_announced = True
+                            yield {"type": "status", "phase": "responding", **meta}
+                        answer_parts.append(text)
+                        yield {"type": "delta", "text": text, **meta}
+                elif ev_type == "item.started" and item_type == "command_execution":
+                    cmd_str = str(item.get("command") or "")
+                    t_item = {"type": "tool_call", "name": "codex:shell", "args": {"command": cmd_str}}
+                    trace.append(t_item)
+                    yield {"type": "status", "phase": "tool_running", "detail": "codex:shell", **meta}
+                    yield {"type": "trace", "item": t_item, **meta}
+                elif ev_type == "item.completed" and item_type == "command_execution":
+                    out = str(item.get("aggregated_output") or "")[:300]
+                    t_item = {"type": "tool_result", "name": "codex:shell", "content": out, "duration_ms": None}
+                    trace.append(t_item)
+                    yield {"type": "trace", "item": t_item, **meta}
+                elif ev_type == "error":
+                    err_msg = str(ev.get("message") or "Codex 执行失败")
+                    yield {"type": "error", "message": err_msg, "retryable": True, **meta}
+                    return
+
+            else:
+                # gemini / opencode 等纯文本流式输出
+                if not responding_announced:
+                    responding_announced = True
+                    yield {"type": "status", "phase": "responding", **meta}
+                chunk = line + "\n"
+                answer_parts.append(chunk)
+                yield {"type": "delta", "text": chunk, **meta}
+
+        stderr_text = proc.stderr.read().strip() if proc.stderr else ""
+        returncode = proc.wait(timeout=10)
+        duration_ms = int(round((time.perf_counter() - started) * 1000))
+
+        final_answer = "".join(answer_parts).strip()
+        if returncode != 0 and not final_answer:
+            err_msg = stderr_text[:400] or f"{spec.name} 异常退出（退出码 {returncode}），请确认本机已完成官方账号登录。"
+            yield {"type": "error", "message": err_msg, "retryable": True, **meta}
+            return
+
+        done_trace = {
+            "type": "tool_result",
+            "name": f"local_cli:{spec.id}",
+            "content": f"{spec.name} 执行完成（exit={returncode}）",
+            "duration_ms": duration_ms,
+        }
+        trace.append(done_trace)
+        yield {"type": "trace", "item": done_trace, **meta}
+
+        if not final_answer:
+            final_answer = f"（{spec.name} 已执行完成，但未返回文本内容。）"
+            yield {"type": "delta", "text": final_answer, **meta}
+
+        if callable(on_complete):
+            on_complete(final_answer)
+
+        yield {"type": "done", "answer": final_answer, "trace": trace, **meta}
+
+    except GeneratorExit:
+        if proc and proc.poll() is None:
+            proc.terminate()
+        raise
+    except Exception as e:
+        logger.warning(f"[LocalCLI] 启动 {agent_id} 失败：{type(e).__name__}: {e}")
+        yield {
+            "type": "error",
+            "message": f"启动本地 {spec.name} 失败：{type(e).__name__}: {e}",
+            "retryable": True,
+            **meta,
+        }
+    finally:
+        if proc and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass

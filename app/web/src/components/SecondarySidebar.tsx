@@ -6,10 +6,10 @@ import {
 import { useChatStreamStore, DEFAULT_PROJECT_ID } from '../stores/chatStreamStore'
 import { useBotStore, PROVIDER_OPTIONS, toTeamBot } from '../stores/botStore'
 import { useStore } from '../store'
-import { fetchProjectDefaults, pickLocalFolderApi } from '../api/skybotApi'
+import { fetchLocalAgents, fetchProjectDefaults, pickLocalFolderApi } from '../api/skybotApi'
 import { GroupModal } from './GroupModal'
 import { CloneProjectModal, CreateProjectModal } from './ProjectModals'
-import type { BotProvider, GroupSummary, ProjectRecord } from '../types/api'
+import type { BotProvider, GroupSummary, LocalAgentItem, ProjectRecord } from '../types/api'
 
 type BotStatus = 'online' | 'running' | 'idle'
 
@@ -228,9 +228,18 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
   const [newProvider, setNewProvider] = useState<BotProvider>('any')
+  const [newCliAgent, setNewCliAgent] = useState<string>('')
+  const [localAgents, setLocalAgents] = useState<LocalAgentItem[]>([])
   const [newColor, setNewColor] = useState(NEW_BOT_COLORS[0])
   const [createErr, setCreateErr] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!creating) return
+    void fetchLocalAgents()
+      .then(res => setLocalAgents(res.agents.filter(a => a.installed && a.chat_supported)))
+      .catch(() => {})
+  }, [creating])
 
   const botRecords = useBotStore(s => s.bots)
   const createBot = useBotStore(s => s.createBot)
@@ -252,13 +261,15 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
     try {
       const created = await createBot({
         name: newName.trim(),
-        role: newRole.trim() || '个人助手',
+        role: newRole.trim() || (newCliAgent ? `本地 ${newCliAgent} 代理` : '个人助手'),
         provider: newProvider,
+        cli_agent: newCliAgent || null,
         theme_color: newColor,
       })
       setNewName('')
       setNewRole('')
       setNewProvider('any')
+      setNewCliAgent('')
       setCreating(false)
       openSingleChat(created.id, homeSessionId(created.id), null)
       onSelect()
@@ -322,15 +333,28 @@ function TeamSection({ onSelect }: { onSelect: () => void }) {
             className="w-full text-[11.5px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           />
           <select
-            value={newProvider}
-            onChange={e => setNewProvider(e.target.value as BotProvider)}
-            aria-label="绑定模型厂商"
+            value={newCliAgent}
+            onChange={e => setNewCliAgent(e.target.value)}
+            aria-label="选择运行引擎"
             className="w-full text-[11.5px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/60"
           >
-            {PROVIDER_OPTIONS.map(opt => (
-              <option key={opt.id} value={opt.id}>{opt.label}</option>
+            <option value="">API 引擎（使用 .env API Key）</option>
+            {localAgents.map(a => (
+              <option key={a.id} value={a.id}>本地订阅直连：{a.name}（{a.command}）</option>
             ))}
           </select>
+          {!newCliAgent && (
+            <select
+              value={newProvider}
+              onChange={e => setNewProvider(e.target.value as BotProvider)}
+              aria-label="绑定模型厂商"
+              className="w-full text-[11.5px] px-2 py-1 rounded bg-[#0A0A0A] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/60"
+            >
+              {PROVIDER_OPTIONS.map(opt => (
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
+              ))}
+            </select>
+          )}
           <div className="flex items-center justify-between pt-0.5">
             <div className="flex items-center gap-1">
               {NEW_BOT_COLORS.map(c => (

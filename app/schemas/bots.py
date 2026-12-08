@@ -16,6 +16,7 @@ class BotRecord(BaseModel):
     is_leader: bool = False
     provider: BotProvider = "any"
     default_model: Optional[str] = None
+    cli_agent: Optional[str] = None
     permission_mode: PermissionMode = "ask"
     write_scope: Optional[str] = None
     enabled: bool = True
@@ -37,6 +38,7 @@ class BotCreateRequest(BaseModel):
     is_leader: bool = False
     provider: BotProvider = "any"
     default_model: Optional[str] = None
+    cli_agent: Optional[str] = None
     permission_mode: PermissionMode = "ask"
     write_scope: Optional[str] = None
     enabled: bool = True
@@ -51,6 +53,7 @@ class BotUpdateRequest(BaseModel):
     is_leader: Optional[bool] = None
     provider: Optional[BotProvider] = None
     default_model: Optional[str] = None
+    cli_agent: Optional[str] = None
     permission_mode: Optional[PermissionMode] = None
     write_scope: Optional[str] = None
     enabled: Optional[bool] = None

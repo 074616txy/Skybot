@@ -1757,8 +1757,16 @@
     background-color: #22222c;
   }
 
+  .bg-\[\#22262C\] {
+    background-color: #22262c;
+  }
+
   .bg-\[\#22262C\]\/70 {
     background-color: oklab(26.7125% -.00254267 -.0123567 / .7);
+  }
+
+  .bg-\[\#26292E\] {
+    background-color: #26292e;
   }
 
   .bg-\[\#070709\] {
@@ -1921,8 +1929,16 @@
     }
   }
 
+  .bg-zinc-100 {
+    background-color: var(--color-zinc-100);
+  }
+
   .bg-zinc-400 {
     background-color: var(--color-zinc-400);
+  }
+
+  .bg-zinc-500 {
+    background-color: var(--color-zinc-500);
   }
 
   .bg-zinc-600 {

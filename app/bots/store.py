@@ -199,6 +199,7 @@ class BotStore:
             "is_leader": bool(record.get("is_leader", False)),
             "provider": record.get("provider") if record.get("provider") in VALID_PROVIDERS else "any",
             "default_model": record.get("default_model") or None,
+            "cli_agent": record.get("cli_agent") or None,
             "permission_mode": (
                 record.get("permission_mode")
                 if record.get("permission_mode") in VALID_PERMISSIONS
@@ -234,6 +235,7 @@ class BotStore:
             "is_leader": bool(data.get("is_leader", False)),
             "provider": data.get("provider") if data.get("provider") in VALID_PROVIDERS else "any",
             "default_model": data.get("default_model") or None,
+            "cli_agent": data.get("cli_agent") or None,
             "permission_mode": (
                 data.get("permission_mode")
                 if data.get("permission_mode") in VALID_PERMISSIONS
@@ -361,6 +363,9 @@ class BotStore:
                 "default_model": (str(data["default_model"]).strip() or None)
                 if data.get("default_model") is not None
                 else None,
+                "cli_agent": (str(data["cli_agent"]).strip() or None)
+                if data.get("cli_agent") is not None
+                else None,
                 "permission_mode": (
                     data.get("permission_mode")
                     if data.get("permission_mode") in VALID_PERMISSIONS
@@ -401,6 +406,7 @@ class BotStore:
                 "is_leader",
                 "provider",
                 "default_model",
+                "cli_agent",
                 "permission_mode",
                 "write_scope",
                 "enabled",
@@ -408,7 +414,7 @@ class BotStore:
             ):
                 if field in patch:
                     val = patch[field]
-                    if field in ("default_model", "write_scope") and isinstance(val, str):
+                    if field in ("default_model", "cli_agent", "write_scope") and isinstance(val, str):
                         val = val.strip() or None
                     elif field in ("name", "role", "theme_color", "tagline") and isinstance(val, str):
                         val = val.strip()

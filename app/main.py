@@ -8,6 +8,11 @@ from starlette.concurrency import run_in_threadpool
 
 from pydantic import BaseModel
 
+from app.agents.local_cli import (
+    detect_local_agents,
+    stream_local_cli_chat,
+    update_local_agents_config,
+)
 from app.bots import (
     BotAlreadyExistsError,
     BotNotFoundError,
@@ -656,6 +661,30 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
     )
 
 
+# ---------- 本地已安装 CLI Agent 探测与配置（对齐 Orca） ----------
+
+
+class LocalAgentsUpdateRequest(BaseModel):
+    default_agent: str | None = None
+    default_permission: str | None = None
+    enabled: dict[str, bool] | None = None
+
+
+@app.get("/local-agents")
+async def get_local_agents():
+    """扫描本机已安装的官方 CLI Agent（Claude / Codex / Antigravity / Gemini / OpenCode 等）。"""
+    return await run_in_threadpool(detect_local_agents)
+
+
+@app.patch("/local-agents")
+async def patch_local_agents(request: LocalAgentsUpdateRequest):
+    """保存默认代理、默认权限与各本地 CLI 的启用开关。"""
+    return await run_in_threadpool(
+        update_local_agents_config,
+        request.model_dump(exclude_unset=True),
+    )
+
+
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------
 
 
@@ -721,12 +750,61 @@ def chat_stream(request: ChatRequest):
         bot_id=request.bot_id,
         project_id=request.project_id,
     )
-    # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
-    profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     effective_prompt = _resolve_system_prompt(request)
     effective_context = _merge_project_context(request.project_id, request.user_context)
     workspace_root = _resolve_workspace_root(request)
     permission_mode = _resolve_permission_mode(request)
+
+    # 若该 Bot 绑定了本地 CLI 代理（如 codex / claude / gemini / opencode），
+    # 直接走本地官方 CLI 订阅登录态，不校验 API Key 与模型档案
+    cli_agent_id: str | None = None
+    if request.bot_id:
+        try:
+            bot_rec = bot_store.get_bot(request.bot_id)
+            if bot_rec and bot_rec.get("cli_agent"):
+                cli_agent_id = str(bot_rec["cli_agent"]).strip() or None
+        except Exception:
+            cli_agent_id = None
+
+    if cli_agent_id:
+        def _save_cli_turn(ans: str) -> None:
+            skybot.memory.add_user(request.question)
+            skybot.memory.add_assistant(ans)
+
+        async def cli_events():
+            stream = stream_local_cli_chat(
+                agent_id=cli_agent_id,
+                question=request.question,
+                history=skybot.memory.get_messages(),
+                system_prompt=effective_prompt,
+                user_context=effective_context,
+                bot_id=request.bot_id,
+                workspace_root=workspace_root,
+                permission_mode=permission_mode,
+                on_complete=_save_cli_turn,
+            )
+            try:
+                while True:
+                    event = await run_in_threadpool(_next_event, stream)
+                    if event is _STREAM_END:
+                        break
+                    yield _sse(event).encode("utf-8")
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+
+        return StreamingResponse(
+            cli_events(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
+    profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
 
     async def events():
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；

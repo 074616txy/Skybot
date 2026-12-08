@@ -24,6 +24,7 @@ export interface BotRecord {
   is_leader: boolean
   provider: BotProvider
   default_model: string | null
+  cli_agent?: string | null
   permission_mode: PermissionMode
   write_scope: string | null
   enabled: boolean
@@ -41,6 +42,7 @@ export interface BotCreatePayload {
   is_leader?: boolean
   provider?: BotProvider
   default_model?: string | null
+  cli_agent?: string | null
   permission_mode?: PermissionMode
   write_scope?: string | null
   enabled?: boolean
@@ -55,6 +57,7 @@ export interface BotUpdatePayload {
   is_leader?: boolean
   provider?: BotProvider
   default_model?: string | null
+  cli_agent?: string | null
   permission_mode?: PermissionMode
   write_scope?: string | null
   enabled?: boolean
@@ -194,6 +197,25 @@ export interface SSEApprovalResolvedEvent {
 }
 
 // ── P2: Group Chat & Orchestration Types ──────────────────────────────────
+
+export interface LocalAgentItem {
+  id: string
+  name: string
+  command: string
+  executable_path: string | null
+  installed: boolean
+  chat_supported: boolean
+  enabled: boolean
+  launch_preview: string
+  description: string
+}
+
+export interface LocalAgentsResponse {
+  default_agent: string
+  default_permission: string
+  installed_count: number
+  agents: LocalAgentItem[]
+}
 
 export interface ProjectRecord {
   id: string

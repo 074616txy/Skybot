@@ -8,6 +8,7 @@ import type {
   GroupCreatePayload,
   GroupDetail,
   GroupSummary,
+  LocalAgentsResponse,
   ModelsResponse,
   ProjectCreatePayload,
   ProjectRecord,
@@ -401,6 +402,26 @@ export async function streamGroupChat(
     if (terminal) void reader.cancel().catch(() => {})
     reader.releaseLock()
   }
+}
+
+// ── 本地已安装 CLI Agent 探测与配置（对齐 Orca） ─────────────────────────
+
+export async function fetchLocalAgents(): Promise<LocalAgentsResponse> {
+  const res = await fetch('/local-agents')
+  return parseJsonOrThrow<LocalAgentsResponse>(res)
+}
+
+export async function updateLocalAgentsApi(patch: {
+  default_agent?: string
+  default_permission?: string
+  enabled?: Record<string, boolean>
+}): Promise<LocalAgentsResponse> {
+  const res = await fetch('/local-agents', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
+  return parseJsonOrThrow<LocalAgentsResponse>(res)
 }
 
 // ── 树苗阶段 #1：高危操作审批接口 ───────────────────────────────────────
