@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Plus, Paperclip, FileCode, BookOpen, Wrench,
-  Anchor, Compass, Sailboat, ChevronDown, Square,
+  Anchor, Compass, Sailboat, ChevronDown, Square, Search, Check,
 } from 'lucide-react'
 import type { ModelItem, PermissionMode } from '../../types/api'
 import type { TeamBot } from './chatData'
@@ -14,7 +14,7 @@ const PERM_TIERS = [
   { id: 'full_access' as PermissionMode,  Icon: Sailboat, color: 'text-[#F59E0B]', label: '全权放行', desc: '自动执行' },
 ] as const
 
-const THINK_LEVELS = ['Off', 'Low', 'Med', 'High'] as const
+const THINK_LEVELS = ['Off', 'Low', 'Med', 'High', 'Max'] as const
 
 // ── 上下文电池（点击弹出锁定 + 常驻百分比）────────────────────────────────
 function ContextBattery({ used, onCompress, onClear }: {
@@ -139,6 +139,7 @@ function ModelSelector({
 }) {
   const [open, setOpen] = useState(false)
   const [think, setThink] = useState(2)
+  const [query, setQuery] = useState('')
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     function close(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
@@ -146,64 +147,97 @@ function ModelSelector({
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
-  const curLabel = liveModels.find(m => m.id === selectedModel)?.label ?? 'Auto'
+  const curLabel = liveModels.find(m => m.id === selectedModel)?.label
+    ?? (liveModels[0]?.label ? `${liveModels[0].label}` : 'Auto')
   const curThink = THINK_LEVELS[think]
+  const q = query.trim().toLowerCase()
+  const filteredModels = q
+    ? liveModels.filter(m => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+    : liveModels
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
-        className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors">
+      <button type="button" onClick={() => { setOpen(o => !o); setQuery('') }} aria-expanded={open}
+        className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer">
         <span className="truncate max-w-[180px]">{curLabel} · {curThink}</span>
         <ChevronDown size={13} strokeWidth={1.75} className={`text-zinc-500 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50">
-          <div className="p-2 flex flex-col gap-0.5">
-            {/* Auto 顶置 */}
-            <button type="button"
-              onClick={() => { onModelChange(null); setOpen(false) }}
-              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${selectedModel === null ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
-              <span>Auto（跟随 Bot 默认）</span>
-            </button>
+        <div className="absolute bottom-10 right-0 w-72 bg-[#141619] border border-[#26292E] rounded-xl overflow-hidden shadow-2xl z-50">
+          {/* 顶部搜索框（对齐图 3） */}
+          <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[#22252A]">
+            <Search size={13} className="text-zinc-500 shrink-0" />
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="搜索模型..."
+              autoFocus
+              className="flex-1 min-w-0 bg-transparent text-[12.5px] text-zinc-100 placeholder:text-zinc-500 outline-none"
+            />
+          </div>
 
-            {/* 分隔线 */}
-            <div className="border-t border-[#262626] my-0.5" />
+          {/* 当前 Bot 专属 Agent 的模型列表（可滚动 + 勾选标记） */}
+          <div className="p-1.5 max-h-[240px] overflow-y-auto flex flex-col gap-0.5">
+            {!q && (
+              <button type="button"
+                onClick={() => { onModelChange(null); setOpen(false) }}
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${selectedModel === null ? 'bg-[#22262C] text-zinc-100 font-medium' : 'text-zinc-300 hover:bg-white/[0.04]'}`}>
+                <span>Auto（跟随 Bot 默认）</span>
+                {selectedModel === null && <Check size={13} className="text-[#10B981] shrink-0" />}
+              </button>
+            )}
 
-            {/* 加载/错误/未配置/真实列表 */}
             {loading && (
               <div role="status" className="px-2.5 py-2 text-[12px] text-zinc-500">加载模型中…</div>
             )}
             {error && !loading && (
               <button type="button" onClick={() => { onRetry?.() }}
-                className="px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-[#1f1f1f] rounded-lg transition-colors text-left">
+                className="px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-white/[0.04] rounded-lg transition-colors text-left cursor-pointer">
                 模型加载失败（点击重试）
               </button>
             )}
             {!loading && !error && providerUnconfigured && (
               <div className="px-2.5 py-2 text-[11.5px] text-[#F59E0B] leading-relaxed">
-                当前 Bot 绑定了 {botProvider}，服务端尚未在 .env 配置该厂商模型（可在右侧设置切换绑定厂商）。
+                当前 Bot 绑定了 {botProvider}，暂未检测到可用模型（请在右侧「Bot 设置 → 智能体和模型」绑定本地代理或切换厂商）。
               </div>
             )}
-            {!loading && !error && liveModels.map(m => (
+            {!loading && !error && filteredModels.map(m => (
               <button key={m.id} type="button"
                 onClick={() => { onModelChange(m.id); setOpen(false) }}
-                className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? 'bg-[#1f1f1f] text-zinc-100' : 'text-zinc-300 hover:bg-[#1f1f1f]'}`}>
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${m.id === selectedModel ? 'bg-[#22262C] text-zinc-100 font-medium' : 'text-zinc-300 hover:bg-white/[0.04]'}`}>
                 <span className="truncate">{m.label}</span>
+                {m.id === selectedModel && <Check size={13} className="text-[#10B981] shrink-0" />}
               </button>
             ))}
+            {!loading && !error && !providerUnconfigured && q && filteredModels.length === 0 && (
+              <div className="px-2.5 py-3 text-center text-[11.5px] text-zinc-500">没有匹配的模型</div>
+            )}
           </div>
 
-          {/* 思考强度（纯英文） */}
-          <div className="border-t border-[#262626] px-3 py-2.5">
-            <div className="text-[11px] text-zinc-500 mb-1.5">思考强度</div>
-            <div className="flex gap-1">
-              {THINK_LEVELS.map((lv, i) => (
-                <button key={i} type="button"
-                  onClick={() => setThink(i)}
-                  className={`flex-1 h-7 rounded-md text-[11px] transition-colors border ${i === think ? 'bg-[#10B981]/10 border-[#10B981]/50 text-[#10B981]' : 'border-[#262626] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'}`}>
-                  {lv}
-                </button>
-              ))}
+          {/* 底部绿色思考强度滑块（对齐图 3） */}
+          <div className="border-t border-[#22252A] px-3 py-2.5 flex items-center gap-3">
+            <span className="text-[12px] text-zinc-300 w-9 shrink-0 font-medium">{curThink}</span>
+            <div className="relative flex-1 h-5 rounded-full bg-[#15281C] border border-[#1E3A28] flex items-center px-1.5">
+              <div
+                className="absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all"
+                style={{ width: `${(think / (THINK_LEVELS.length - 1)) * 100}%`, minWidth: 16 }}
+              />
+              <div className="relative z-10 w-full flex items-center justify-between">
+                {THINK_LEVELS.map((lv, i) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    title={lv}
+                    aria-label={`思考强度 ${lv}`}
+                    onClick={() => setThink(i)}
+                    className={`rounded-full transition-all cursor-pointer ${
+                      i === think
+                        ? 'w-4 h-4 bg-white shadow'
+                        : 'w-1.5 h-1.5 bg-[#4ADE80]/55 hover:bg-white/80'
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>

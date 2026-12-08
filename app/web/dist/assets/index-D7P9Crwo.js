@@ -16687,12 +16687,13 @@ function toDrawerBot(bot, soulContent, memoryContent, running = false) {
     isLeader: bot.is_leader,
     status: running ? "running" : bot.enabled ? "online" : "idle",
     provider: bot.provider,
+    cliAgent: bot.cli_agent ?? null,
     model: bot.default_model ?? "",
     effort: "Med",
     scope: bot.write_scope || "全部可写",
     deliveries: 0,
     tagline: bot.tagline || "通用助手，可在设置中自由编辑人设、模型和长期记忆。",
-    tags: [bot.provider === "any" ? "全部厂商" : bot.provider, bot.role || "助手"],
+    tags: [bot.cli_agent ? `本地 ${bot.cli_agent}` : bot.provider === "any" ? "全部厂商" : bot.provider, bot.role || "助手"],
     summary: `目录：data/bots/${bot.id}`,
     connectors: [],
     enabled: bot.enabled,
@@ -18983,7 +18984,7 @@ const PERM_TIERS = [
   { id: "accept_edits", Icon: Compass, color: "text-[#10B981]", label: "智能护航", desc: "高危询问" },
   { id: "full_access", Icon: Sailboat, color: "text-[#F59E0B]", label: "全权放行", desc: "自动执行" }
 ];
-const THINK_LEVELS = ["Off", "Low", "Med", "High"];
+const THINK_LEVELS = ["Off", "Low", "Med", "High", "Max"];
 function ContextBattery({ used, onCompress, onClear }) {
   const [open, setOpen] = reactExports.useState(false);
   const [charging, setCharging] = reactExports.useState(false);
@@ -19105,9 +19106,10 @@ function ModelSelector({
   error,
   onRetry
 }) {
-  var _a;
+  var _a, _b;
   const [open, setOpen] = reactExports.useState(false);
   const [think, setThink] = reactExports.useState(2);
+  const [query, setQuery] = reactExports.useState("");
   const ref = reactExports.useRef(null);
   reactExports.useEffect(() => {
     function close(e) {
@@ -19116,16 +19118,21 @@ function ModelSelector({
     if (open) document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
-  const curLabel = ((_a = liveModels.find((m) => m.id === selectedModel)) == null ? void 0 : _a.label) ?? "Auto";
+  const curLabel = ((_a = liveModels.find((m) => m.id === selectedModel)) == null ? void 0 : _a.label) ?? (((_b = liveModels[0]) == null ? void 0 : _b.label) ? `${liveModels[0].label}` : "Auto");
   const curThink = THINK_LEVELS[think];
+  const q = query.trim().toLowerCase();
+  const filteredModels = q ? liveModels.filter((m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)) : liveModels;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref, className: "relative", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "button",
       {
         type: "button",
-        onClick: () => setOpen((o) => !o),
+        onClick: () => {
+          setOpen((o) => !o);
+          setQuery("");
+        },
         "aria-expanded": open,
-        className: "h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors",
+        className: "h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "truncate max-w-[180px]", children: [
             curLabel,
@@ -19136,9 +19143,22 @@ function ModelSelector({
         ]
       }
     ),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-10 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl overflow-hidden shadow-2xl z-50", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-2 flex flex-col gap-0.5", children: [
+    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-10 right-0 w-72 bg-[#141619] border border-[#26292E] rounded-xl overflow-hidden shadow-2xl z-50", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 px-3 py-2.5 border-b border-[#22252A]", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size: 13, className: "text-zinc-500 shrink-0" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            value: query,
+            onChange: (e) => setQuery(e.target.value),
+            placeholder: "搜索模型...",
+            autoFocus: true,
+            className: "flex-1 min-w-0 bg-transparent text-[12.5px] text-zinc-100 placeholder:text-zinc-500 outline-none"
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-1.5 max-h-[240px] overflow-y-auto flex flex-col gap-0.5", children: [
+        !q && /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
@@ -19146,11 +19166,13 @@ function ModelSelector({
               onModelChange(null);
               setOpen(false);
             },
-            className: `flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${selectedModel === null ? "bg-[#1f1f1f] text-zinc-100" : "text-zinc-300 hover:bg-[#1f1f1f]"}`,
-            children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Auto（跟随 Bot 默认）" })
+            className: `flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${selectedModel === null ? "bg-[#22262C] text-zinc-100 font-medium" : "text-zinc-300 hover:bg-white/[0.04]"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Auto（跟随 Bot 默认）" }),
+              selectedModel === null && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13, className: "text-[#10B981] shrink-0" })
+            ]
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-t border-[#262626] my-0.5" }),
         loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", className: "px-2.5 py-2 text-[12px] text-zinc-500", children: "加载模型中…" }),
         error && !loading && /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
@@ -19159,16 +19181,16 @@ function ModelSelector({
             onClick: () => {
               onRetry == null ? void 0 : onRetry();
             },
-            className: "px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-[#1f1f1f] rounded-lg transition-colors text-left",
+            className: "px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-white/[0.04] rounded-lg transition-colors text-left cursor-pointer",
             children: "模型加载失败（点击重试）"
           }
         ),
         !loading && !error && providerUnconfigured && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2.5 py-2 text-[11.5px] text-[#F59E0B] leading-relaxed", children: [
           "当前 Bot 绑定了 ",
           botProvider,
-          "，服务端尚未在 .env 配置该厂商模型（可在右侧设置切换绑定厂商）。"
+          "，暂未检测到可用模型（请在右侧「Bot 设置 → 智能体和模型」绑定本地代理或切换厂商）。"
         ] }),
-        !loading && !error && liveModels.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        !loading && !error && filteredModels.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
@@ -19176,24 +19198,38 @@ function ModelSelector({
               onModelChange(m.id);
               setOpen(false);
             },
-            className: `flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${m.id === selectedModel ? "bg-[#1f1f1f] text-zinc-100" : "text-zinc-300 hover:bg-[#1f1f1f]"}`,
-            children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: m.label })
+            className: `flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${m.id === selectedModel ? "bg-[#22262C] text-zinc-100 font-medium" : "text-zinc-300 hover:bg-white/[0.04]"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: m.label }),
+              m.id === selectedModel && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13, className: "text-[#10B981] shrink-0" })
+            ]
           },
           m.id
-        ))
+        )),
+        !loading && !error && !providerUnconfigured && q && filteredModels.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2.5 py-3 text-center text-[11.5px] text-zinc-500", children: "没有匹配的模型" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-[#262626] px-3 py-2.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 mb-1.5", children: "思考强度" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex gap-1", children: THINK_LEVELS.map((lv, i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
-          {
-            type: "button",
-            onClick: () => setThink(i),
-            className: `flex-1 h-7 rounded-md text-[11px] transition-colors border ${i === think ? "bg-[#10B981]/10 border-[#10B981]/50 text-[#10B981]" : "border-[#262626] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300"}`,
-            children: lv
-          },
-          i
-        )) })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-[#22252A] px-3 py-2.5 flex items-center gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-300 w-9 shrink-0 font-medium", children: curThink }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex-1 h-5 rounded-full bg-[#15281C] border border-[#1E3A28] flex items-center px-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all",
+              style: { width: `${think / (THINK_LEVELS.length - 1) * 100}%`, minWidth: 16 }
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative z-10 w-full flex items-center justify-between", children: THINK_LEVELS.map((lv, i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              title: lv,
+              "aria-label": `思考强度 ${lv}`,
+              onClick: () => setThink(i),
+              className: `rounded-full transition-all cursor-pointer ${i === think ? "w-4 h-4 bg-white shadow" : "w-1.5 h-1.5 bg-[#4ADE80]/55 hover:bg-white/80"}`
+            },
+            lv
+          )) })
+        ] })
       ] })
     ] })
   ] });
@@ -20697,101 +20733,204 @@ function Toggle({ on, onChange }) {
     }
   );
 }
+const EFFORT_LEVELS = ["Off", "Low", "Med", "High", "Max"];
+const AGENT_BADGE = {
+  api: { short: "API", color: "#10B981" },
+  codex: { short: "CX", color: "#E5E7EB" },
+  claude: { short: "CL", color: "#F97316" },
+  gemini: { short: "GM", color: "#60A5FA" },
+  agy: { short: "AG", color: "#38BDF8" },
+  opencode: { short: "OC", color: "#A78BFA" },
+  copilot: { short: "CP", color: "#94A3B8" },
+  grok: { short: "GK", color: "#E4E4E7" }
+};
 function SubpageModel({ bot, onUpdate }) {
-  const [open, setOpen] = reactExports.useState(false);
-  const models = useChatStreamStore((s) => s.modelsByBot[bot.id] ?? s.models);
-  const providerUnconfigured = useChatStreamStore((s) => s.providerUnconfiguredByBot[bot.id] ?? false);
-  const loading = useChatStreamStore((s) => s.modelsLoading);
-  const error = useChatStreamStore((s) => s.modelsError);
+  var _a, _b;
+  const [open, setOpen] = reactExports.useState(true);
+  const [search, setSearch] = reactExports.useState("");
+  const [effortIdx, setEffortIdx] = reactExports.useState(2);
+  const [localAgents, setLocalAgents] = reactExports.useState([]);
+  const [refreshing, setRefreshing] = reactExports.useState(false);
+  const [selectedTab, setSelectedTab] = reactExports.useState(bot.cliAgent || "api");
+  const apiModels = useChatStreamStore((s) => s.modelsByBot[bot.id] ?? s.models);
   const loadModels = useChatStreamStore((s) => s.loadModels);
-  const currentOpt = models.find((model) => model.id === bot.model);
-  const options = loading || error ? [] : models;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden flex flex-col gap-3", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-2.5 shrink-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13px] font-medium text-zinc-100 mb-1", children: "绑定模型厂商" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-400 leading-relaxed", children: "为该 Bot 锁定专属模型家族；单聊下拉将只展示此厂商的模型" })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "divide-y divide-[#1e1e1e] bg-[#161618] border border-[#262626] rounded-xl overflow-hidden", children: PROVIDER_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => onUpdate({ provider: opt.id, model: "" }),
-          className: "w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-white/[0.03] transition-colors focus:outline-none",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 pr-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `text-[12.5px] ${bot.provider === opt.id ? "text-zinc-100 font-medium" : "text-zinc-300"}`, children: opt.label }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 mt-0.5", children: opt.desc })
-            ] }),
-            bot.provider === opt.id && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 14, strokeWidth: 2, className: "text-[#10B981] shrink-0" })
-          ]
-        },
-        opt.id
-      )) })
+  async function refreshAll() {
+    setRefreshing(true);
+    try {
+      const res = await fetchLocalAgents();
+      setLocalAgents(res.agents.filter((a) => a.installed));
+      await loadModels(bot.id);
+    } catch {
+    } finally {
+      setRefreshing(false);
+    }
+  }
+  reactExports.useEffect(() => {
+    setSelectedTab(bot.cliAgent || "api");
+  }, [bot.id, bot.cliAgent]);
+  reactExports.useEffect(() => {
+    void refreshAll();
+  }, [bot.id]);
+  const agentTabs = [
+    ...localAgents.map((a) => ({
+      id: a.id,
+      name: a.name,
+      models: a.models ?? [],
+      chatSupported: a.chat_supported
+    })),
+    {
+      id: "api",
+      name: "API 引擎",
+      models: apiModels,
+      chatSupported: true
+    }
+  ];
+  const currentTab = agentTabs.find((t) => t.id === selectedTab) ?? agentTabs[0];
+  const boundTab = agentTabs.find((t) => t.id === (bot.cliAgent || "api")) ?? agentTabs[0];
+  const boundModelLabel = ((_a = boundTab == null ? void 0 : boundTab.models.find((m) => m.id === bot.model)) == null ? void 0 : _a.label) ?? (bot.model || (((_b = boundTab == null ? void 0 : boundTab.models[0]) == null ? void 0 : _b.label) ?? AUTO_MODEL_LABEL));
+  const q = search.trim().toLowerCase();
+  const visibleModels = q ? agentTabs.flatMap(
+    (t) => t.models.filter((m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)).map((m) => ({ agentId: t.id, agentName: t.name, model: m }))
+  ) : ((currentTab == null ? void 0 : currentTab.models) ?? []).map((m) => ({
+    agentId: currentTab.id,
+    agentName: currentTab.name,
+    model: m
+  }));
+  function pickAgentAndModel(agentId, modelId) {
+    if (agentId === "api") {
+      onUpdate({ cliAgent: null, provider: "any", model: modelId });
+    } else {
+      onUpdate({ cliAgent: agentId, model: modelId });
+    }
+    setSelectedTab(agentId);
+  }
+  const badge = AGENT_BADGE[(boundTab == null ? void 0 : boundTab.id) ?? "api"] ?? AGENT_BADGE.api;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden flex flex-col gap-3", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-[#111316] border border-[#26292E] rounded-xl p-3.5 flex flex-col gap-3 shrink-0", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] font-semibold text-zinc-100", children: "智能体" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-400 leading-relaxed mt-0.5", children: "用于 bot 的对话和自动化。每个 Bot 绑定一个专属代理与模型，对话框下拉将只展示该代理的模型" })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-3 shrink-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13px] font-medium text-zinc-100 mb-1", children: "默认模型" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-400 leading-relaxed", children: "单聊选择 Auto 时自动使用此默认模型（持久化到 bot.json）" })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "button",
+      {
+        type: "button",
+        onClick: () => setOpen((v) => !v),
+        "aria-expanded": open,
+        className: "w-full h-10 px-3 rounded-xl bg-[#16191D] hover:bg-[#1C2026] border border-[#2A2E35] flex items-center justify-between gap-2 cursor-pointer transition-colors",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "span",
+              {
+                className: "w-5 h-5 rounded-md text-[9.5px] font-bold flex items-center justify-center shrink-0 border border-white/10",
+                style: { color: badge.color, backgroundColor: "#0E1013" },
+                children: badge.short
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium text-zinc-100 shrink-0", children: (boundTab == null ? void 0 : boundTab.name) ?? "API 引擎" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "·" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-400 truncate", children: boundModelLabel }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "·" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-400 shrink-0", children: EFFORT_LEVELS[effortIdx] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 14, className: `text-zinc-500 shrink-0 transition-transform ${open ? "rotate-180" : ""}` })
+        ]
+      }
+    ),
+    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#0E1013] border border-[#26292E] overflow-hidden flex flex-col", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 px-2.5 py-2 border-b border-[#22252A]", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size: 13, className: "text-zinc-500 shrink-0" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            value: search,
+            onChange: (e) => setSearch(e.target.value),
+            placeholder: "Search all agents & models...",
+            className: "flex-1 min-w-0 bg-transparent text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
-            onClick: () => setOpen((o) => !o),
-            "aria-expanded": open,
-            className: "w-full bg-[#161618] hover:bg-[#1C1C20] border border-[#2A2A2E] rounded-xl px-3.5 py-2.5 flex items-center justify-between cursor-pointer transition-colors focus:outline-none",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Brain, { size: 16, className: "text-zinc-400 shrink-0 mr-2" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] text-zinc-100 truncate", children: (currentOpt == null ? void 0 : currentOpt.label) ?? AUTO_MODEL_LABEL })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 15, className: `text-zinc-400 shrink-0 ml-2 transition-transform duration-200 ${open ? "rotate-180" : ""}` })
-            ]
+            title: "刷新本机 Agent 与模型",
+            onClick: () => {
+              void refreshAll();
+            },
+            className: "p-1 rounded text-zinc-500 hover:text-zinc-200 cursor-pointer",
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 13, className: refreshing ? "animate-spin text-[#10B981]" : "" })
           }
-        ),
-        open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fixed inset-0 z-20", onClick: () => setOpen(false) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-0 right-0 top-full mt-1.5 bg-[#161618] border border-[#262626] rounded-xl shadow-2xl py-1 z-30", children: [
-            [{ id: "", label: AUTO_MODEL_LABEL }, ...options].map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                onClick: () => {
-                  onUpdate({ model: opt.id });
-                  setOpen(false);
-                },
-                className: "w-full flex items-center gap-2 px-3.5 py-2 hover:bg-white/[0.04] transition-colors duration-150 focus:outline-none",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] text-zinc-100", children: opt.label }),
-                  opt.id === ((currentOpt == null ? void 0 : currentOpt.id) ?? "") && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13, strokeWidth: 2, className: "text-[#10B981] ml-auto" })
-                ]
-              },
-              opt.id
-            )),
-            loading && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block px-3.5 py-2 text-[12px] text-zinc-500", children: "加载模型中…" }),
-            error && /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                onClick: () => {
-                  void loadModels(bot.id);
-                },
-                className: "w-full px-3.5 py-2 text-left text-[12px] text-[#F59E0B] hover:bg-white/[0.04]",
-                children: "模型加载失败（点击重试）"
-              }
-            )
-          ] })
-        ] })
+        )
       ] }),
-      providerUnconfigured && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11.5px] text-[#F59E0B] leading-relaxed", children: [
-        "服务端 .env 尚未配置 ",
-        bot.provider,
-        " 厂商模型，请添加密钥或先切回「全部可用」。"
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-h-[196px] max-h-[240px]", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-11 py-1.5 px-1 border-r border-[#22252A] flex flex-col items-center gap-1 overflow-y-auto [&::-webkit-scrollbar]:hidden shrink-0", children: agentTabs.map((t) => {
+          const b = AGENT_BADGE[t.id] ?? { short: t.name.slice(0, 2).toUpperCase(), color: "#A1A1AA" };
+          const active = selectedTab === t.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              title: `${t.name}${t.chatSupported ? "" : "（仅检测）"}`,
+              onClick: () => {
+                setSelectedTab(t.id);
+                setSearch("");
+              },
+              className: `w-8 h-8 rounded-lg text-[10px] font-bold flex items-center justify-center transition-colors cursor-pointer ${active ? "bg-[#1F242B] ring-1 ring-[#10B981]/60" : "hover:bg-white/[0.04] opacity-75 hover:opacity-100"}`,
+              style: { color: b.color },
+              children: t.id === "api" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 14 }) : b.short
+            },
+            t.id
+          );
+        }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-w-0 p-1.5 overflow-y-auto flex flex-col gap-0.5", children: visibleModels.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-6 text-center text-[11.5px] text-zinc-500", children: "暂无可选模型" }) : visibleModels.map(({ agentId, agentName, model }) => {
+          const isBound = (bot.cliAgent || "api") === agentId && bot.model === model.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => pickAgentAndModel(agentId, model.id),
+              className: `w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${isBound ? "bg-[#22262C] text-zinc-100 font-medium" : "text-zinc-300 hover:bg-white/[0.04]"}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] truncate", children: model.label }),
+                  q && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10px] text-zinc-500", children: agentName })
+                ] }),
+                isBound && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 13, className: "text-[#10B981] shrink-0" })
+              ]
+            },
+            `${agentId}-${model.id}`
+          );
+        }) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2.5 border-t border-[#22252A] flex items-center gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-300 w-9 shrink-0 font-medium", children: EFFORT_LEVELS[effortIdx] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex-1 h-5 rounded-full bg-[#15281C] border border-[#1E3A28] flex items-center px-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all",
+              style: { width: `${effortIdx / (EFFORT_LEVELS.length - 1) * 100}%`, minWidth: 16 }
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative z-10 w-full flex items-center justify-between", children: EFFORT_LEVELS.map((lv, idx) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              title: lv,
+              "aria-label": `思考强度 ${lv}`,
+              onClick: () => setEffortIdx(idx),
+              className: `rounded-full transition-all cursor-pointer ${idx === effortIdx ? "w-4 h-4 bg-white shadow" : "w-1.5 h-1.5 bg-[#4ADE80]/55 hover:bg-white/80"}`
+            },
+            lv
+          )) })
+        ] })
       ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[11px] text-zinc-500", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Terminal, { size: 12, className: "text-zinc-500 shrink-0" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "选中本地代理（如 Codex / Claude / Gemini CLI）将直接复用本机官方订阅账号" })
     ] })
-  ] });
+  ] }) });
 }
 function SubpagePermission({ bot, onUpdate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden flex flex-col gap-2.5", children: [
@@ -21024,10 +21163,10 @@ function BotSettingsView({
   const connectedCount = bot.connectors.filter((c) => c.connected).length;
   const enabledToolsCount = 2;
   const enabledSkillsCount = (SKILLS_BY_BOT[bot.id] ?? SKILLS_BY_BOT.default).length;
-  const providerLabel = ((_a = PROVIDER_OPTIONS.find((p) => p.id === bot.provider)) == null ? void 0 : _a.label) ?? bot.provider;
+  const providerLabel = bot.cliAgent ? `本地 ${bot.cliAgent}` : ((_a = PROVIDER_OPTIONS.find((p) => p.id === bot.provider)) == null ? void 0 : _a.label) ?? bot.provider;
   const modelLabel = useChatStreamStore((s) => {
     var _a2;
-    return ((_a2 = (s.modelsByBot[bot.id] ?? s.models).find((model) => model.id === bot.model)) == null ? void 0 : _a2.label) ?? providerLabel;
+    return ((_a2 = (s.modelsByBot[bot.id] ?? s.models).find((model) => model.id === bot.model)) == null ? void 0 : _a2.label) ?? (bot.model || providerLabel);
   });
   if (subpage === "model") return /* @__PURE__ */ jsxRuntimeExports.jsx(SubpageModel, { bot, onUpdate: update });
   if (subpage === "permission") return /* @__PURE__ */ jsxRuntimeExports.jsx(SubpagePermission, { bot, onUpdate: update });
@@ -22196,6 +22335,7 @@ function RightDrawer({
     if (typeof patch.enabled === "boolean") metaPatch.enabled = patch.enabled;
     if (typeof patch.tagline === "string") metaPatch.tagline = patch.tagline;
     if (patch.provider !== void 0) metaPatch.provider = patch.provider;
+    if (patch.cliAgent !== void 0) metaPatch.cli_agent = patch.cliAgent || null;
     if (patch.model !== void 0) metaPatch.default_model = patch.model || null;
     if (patch.scope !== void 0) metaPatch.write_scope = patch.scope || null;
     if (typeof patch.permissionLevel === "number") {
@@ -22203,7 +22343,7 @@ function RightDrawer({
     }
     if (Object.keys(metaPatch).length > 0) {
       void updateBotRecord(id, metaPatch).then(() => {
-        if (metaPatch.provider !== void 0 || metaPatch.default_model !== void 0) {
+        if (metaPatch.provider !== void 0 || metaPatch.cli_agent !== void 0 || metaPatch.default_model !== void 0) {
           void loadModels(id);
         }
       });

@@ -25,6 +25,7 @@ export interface DrawerBot {
   isLeader: boolean
   status: BotStatus
   provider: BotProvider
+  cliAgent?: string | null
   model: string
   effort: string
   scope: string

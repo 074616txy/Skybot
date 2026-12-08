@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react'
 import {
   ChevronRight, Trash2, Copy, Check,
-  ShieldCheck, Brain, ChevronDown,
+  ShieldCheck, Brain, ChevronDown, Search, RefreshCw, Terminal, Sparkles,
 } from 'lucide-react'
 import type { DrawerBot } from './types'
 import { BotAvatar } from './BotAvatar'
 import { useChatStreamStore } from '../../stores/chatStreamStore'
 import { PROVIDER_OPTIONS } from '../../stores/botStore'
-import type { BotProvider } from '../../types/api'
+import { fetchLocalAgents } from '../../api/skybotApi'
+import type { LocalAgentItem, ModelItem } from '../../types/api'
 
 // ── Shared primitives ─────────────────────────────────────────────────────
 
@@ -45,83 +46,243 @@ export function Toggle({ on, onChange }: { on: boolean; onChange: () => void }) 
 
 export type SettingsPage = 'main' | 'model' | 'permission' | 'soul' | 'memory' | 'tools' | 'skills'
 
+const EFFORT_LEVELS = ['Off', 'Low', 'Med', 'High', 'Max'] as const
+
+const AGENT_BADGE: Record<string, { short: string; color: string }> = {
+  api:      { short: 'API', color: '#10B981' },
+  codex:    { short: 'CX',  color: '#E5E7EB' },
+  claude:   { short: 'CL',  color: '#F97316' },
+  gemini:   { short: 'GM',  color: '#60A5FA' },
+  agy:      { short: 'AG',  color: '#38BDF8' },
+  opencode: { short: 'OC',  color: '#A78BFA' },
+  copilot:  { short: 'CP',  color: '#94A3B8' },
+  grok:     { short: 'GK',  color: '#E4E4E7' },
+}
+
+/** 复刻 Orca 图 2：「智能体和模型」两栏选择器 + 绿色思考强度滑块 */
 function SubpageModel({ bot, onUpdate }: { bot: DrawerBot; onUpdate: (p: Partial<DrawerBot>) => void }) {
-  const [open, setOpen] = useState(false)
-  const models = useChatStreamStore(s => s.modelsByBot[bot.id] ?? s.models)
-  const providerUnconfigured = useChatStreamStore(s => s.providerUnconfiguredByBot[bot.id] ?? false)
-  const loading = useChatStreamStore(s => s.modelsLoading)
-  const error = useChatStreamStore(s => s.modelsError)
+  const [open, setOpen] = useState(true)
+  const [search, setSearch] = useState('')
+  const [effortIdx, setEffortIdx] = useState(2)
+  const [localAgents, setLocalAgents] = useState<LocalAgentItem[]>([])
+  const [refreshing, setRefreshing] = useState(false)
+  const [selectedTab, setSelectedTab] = useState<string>(bot.cliAgent || 'api')
+
+  const apiModels = useChatStreamStore(s => s.modelsByBot[bot.id] ?? s.models)
   const loadModels = useChatStreamStore(s => s.loadModels)
-  const currentOpt = models.find(model => model.id === bot.model)
-  const options = loading || error ? [] : models
+
+  async function refreshAll() {
+    setRefreshing(true)
+    try {
+      const res = await fetchLocalAgents()
+      setLocalAgents(res.agents.filter(a => a.installed))
+      await loadModels(bot.id)
+    } catch {
+      // ignore
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  useEffect(() => {
+    setSelectedTab(bot.cliAgent || 'api')
+  }, [bot.id, bot.cliAgent])
+
+  useEffect(() => {
+    void refreshAll()
+  }, [bot.id])
+
+  const agentTabs: Array<{ id: string; name: string; models: ModelItem[]; chatSupported: boolean }> = [
+    ...localAgents.map(a => ({
+      id: a.id,
+      name: a.name,
+      models: a.models ?? [],
+      chatSupported: a.chat_supported,
+    })),
+    {
+      id: 'api',
+      name: 'API 引擎',
+      models: apiModels,
+      chatSupported: true,
+    },
+  ]
+
+  const currentTab = agentTabs.find(t => t.id === selectedTab) ?? agentTabs[0]
+  const boundTab = agentTabs.find(t => t.id === (bot.cliAgent || 'api')) ?? agentTabs[0]
+  const boundModelLabel =
+    boundTab?.models.find(m => m.id === bot.model)?.label
+    ?? (bot.model || (boundTab?.models[0]?.label ?? AUTO_MODEL_LABEL))
+
+  const q = search.trim().toLowerCase()
+  const visibleModels: Array<{ agentId: string; agentName: string; model: ModelItem }> = q
+    ? agentTabs.flatMap(t =>
+        t.models
+          .filter(m => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || t.name.toLowerCase().includes(q))
+          .map(m => ({ agentId: t.id, agentName: t.name, model: m })),
+      )
+    : (currentTab?.models ?? []).map(m => ({
+        agentId: currentTab.id,
+        agentName: currentTab.name,
+        model: m,
+      }))
+
+  function pickAgentAndModel(agentId: string, modelId: string) {
+    if (agentId === 'api') {
+      onUpdate({ cliAgent: null, provider: 'any', model: modelId })
+    } else {
+      onUpdate({ cliAgent: agentId, model: modelId })
+    }
+    setSelectedTab(agentId)
+  }
+
+  const badge = AGENT_BADGE[boundTab?.id ?? 'api'] ?? AGENT_BADGE.api
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 [&::-webkit-scrollbar]:hidden flex flex-col gap-3">
-      {/* 按 Bot 绑定模型厂商（P1：与 Orca 一致，不同 Bot 只展示对应家族模型） */}
-      <div className="bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-2.5 shrink-0">
+      <div className="bg-[#111316] border border-[#26292E] rounded-xl p-3.5 flex flex-col gap-3 shrink-0">
         <div>
-          <div className="text-[13px] font-medium text-zinc-100 mb-1">绑定模型厂商</div>
-          <div className="text-[12px] text-zinc-400 leading-relaxed">为该 Bot 锁定专属模型家族；单聊下拉将只展示此厂商的模型</div>
+          <div className="text-[13.5px] font-semibold text-zinc-100">智能体</div>
+          <div className="text-[11.5px] text-zinc-400 leading-relaxed mt-0.5">
+            用于 bot 的对话和自动化。每个 Bot 绑定一个专属代理与模型，对话框下拉将只展示该代理的模型
+          </div>
         </div>
-        <div className="divide-y divide-[#1e1e1e] bg-[#161618] border border-[#262626] rounded-xl overflow-hidden">
-          {PROVIDER_OPTIONS.map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onUpdate({ provider: opt.id as BotProvider, model: '' })}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-white/[0.03] transition-colors focus:outline-none"
-            >
-              <div className="min-w-0 pr-2">
-                <div className={`text-[12.5px] ${bot.provider === opt.id ? 'text-zinc-100 font-medium' : 'text-zinc-300'}`}>{opt.label}</div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">{opt.desc}</div>
-              </div>
-              {bot.provider === opt.id && <Check size={14} strokeWidth={2} className="text-[#10B981] shrink-0" />}
-            </button>
-          ))}
-        </div>
-      </div>
 
-      {/* 默认模型选择 */}
-      <div className="bg-[#111113] border border-[#262626] rounded-xl p-4 flex flex-col gap-3 shrink-0">
-        <div>
-          <div className="text-[13px] font-medium text-zinc-100 mb-1">默认模型</div>
-          <div className="text-[12px] text-zinc-400 leading-relaxed">单聊选择 Auto 时自动使用此默认模型（持久化到 bot.json）</div>
-        </div>
-        <div className="relative">
-          <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
-            className="w-full bg-[#161618] hover:bg-[#1C1C20] border border-[#2A2A2E] rounded-xl px-3.5 py-2.5 flex items-center justify-between cursor-pointer transition-colors focus:outline-none">
-            <div className="flex items-center gap-2 min-w-0">
-              <Brain size={16} className="text-zinc-400 shrink-0 mr-2" />
-              <span className="text-[13px] text-zinc-100 truncate">{currentOpt?.label ?? AUTO_MODEL_LABEL}</span>
+        {/* 当前绑定摘要触发栏（对齐图 2 顶部栏） */}
+        <button
+          type="button"
+          onClick={() => setOpen(v => !v)}
+          aria-expanded={open}
+          className="w-full h-10 px-3 rounded-xl bg-[#16191D] hover:bg-[#1C2026] border border-[#2A2E35] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-5 h-5 rounded-md text-[9.5px] font-bold flex items-center justify-center shrink-0 border border-white/10"
+              style={{ color: badge.color, backgroundColor: '#0E1013' }}
+            >
+              {badge.short}
+            </span>
+            <span className="text-[12.5px] font-medium text-zinc-100 shrink-0">{boundTab?.name ?? 'API 引擎'}</span>
+            <span className="text-zinc-600">·</span>
+            <span className="text-[12px] text-zinc-400 truncate">{boundModelLabel}</span>
+            <span className="text-zinc-600">·</span>
+            <span className="text-[12px] text-zinc-400 shrink-0">{EFFORT_LEVELS[effortIdx]}</span>
+          </div>
+          <ChevronDown size={14} className={`text-zinc-500 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+
+        {/* 图 2 同款双栏选择器：顶部搜索 + 左竖向 Agent 栏 + 右模型列表 + 底部绿色滑块 */}
+        {open && (
+          <div className="rounded-xl bg-[#0E1013] border border-[#26292E] overflow-hidden flex flex-col">
+            {/* 搜索 + 刷新 */}
+            <div className="flex items-center gap-2 px-2.5 py-2 border-b border-[#22252A]">
+              <Search size={13} className="text-zinc-500 shrink-0" />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search all agents & models..."
+                className="flex-1 min-w-0 bg-transparent text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none"
+              />
+              <button
+                type="button"
+                title="刷新本机 Agent 与模型"
+                onClick={() => { void refreshAll() }}
+                className="p-1 rounded text-zinc-500 hover:text-zinc-200 cursor-pointer"
+              >
+                <RefreshCw size={13} className={refreshing ? 'animate-spin text-[#10B981]' : ''} />
+              </button>
             </div>
-            <ChevronDown size={15} className={`text-zinc-400 shrink-0 ml-2 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
-          </button>
-          {open && (
-            <>
-              <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-              <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#161618] border border-[#262626] rounded-xl shadow-2xl py-1 z-30">
-                {[{ id: '', label: AUTO_MODEL_LABEL }, ...options].map(opt => (
-                  <button key={opt.id} type="button"
-                    onClick={() => { onUpdate({ model: opt.id }); setOpen(false) }}
-                    className="w-full flex items-center gap-2 px-3.5 py-2 hover:bg-white/[0.04] transition-colors duration-150 focus:outline-none">
-                    <span className="text-[13px] text-zinc-100">{opt.label}</span>
-                    {opt.id === (currentOpt?.id ?? '') && <Check size={13} strokeWidth={2} className="text-[#10B981] ml-auto" />}
-                  </button>
-                ))}
-                {loading && <span className="block px-3.5 py-2 text-[12px] text-zinc-500">加载模型中…</span>}
-                {error && <button type="button" onClick={() => { void loadModels(bot.id) }}
-                  className="w-full px-3.5 py-2 text-left text-[12px] text-[#F59E0B] hover:bg-white/[0.04]">
-                  模型加载失败（点击重试）
-                </button>}
+
+            {/* 中间两栏 */}
+            <div className="flex min-h-[196px] max-h-[240px]">
+              {/* 左侧 Agent 图标栏 */}
+              <div className="w-11 py-1.5 px-1 border-r border-[#22252A] flex flex-col items-center gap-1 overflow-y-auto [&::-webkit-scrollbar]:hidden shrink-0">
+                {agentTabs.map(t => {
+                  const b = AGENT_BADGE[t.id] ?? { short: t.name.slice(0, 2).toUpperCase(), color: '#A1A1AA' }
+                  const active = selectedTab === t.id
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      title={`${t.name}${t.chatSupported ? '' : '（仅检测）'}`}
+                      onClick={() => { setSelectedTab(t.id); setSearch('') }}
+                      className={`w-8 h-8 rounded-lg text-[10px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1F242B] ring-1 ring-[#10B981]/60'
+                          : 'hover:bg-white/[0.04] opacity-75 hover:opacity-100'
+                      }`}
+                      style={{ color: b.color }}
+                    >
+                      {t.id === 'api' ? <Sparkles size={14} /> : b.short}
+                    </button>
+                  )
+                })}
               </div>
-            </>
-          )}
-        </div>
-        {providerUnconfigured && (
-          <div className="text-[11.5px] text-[#F59E0B] leading-relaxed">
-            服务端 .env 尚未配置 {bot.provider} 厂商模型，请添加密钥或先切回「全部可用」。
+
+              {/* 右侧模型列表 */}
+              <div className="flex-1 min-w-0 p-1.5 overflow-y-auto flex flex-col gap-0.5">
+                {visibleModels.length === 0 ? (
+                  <div className="px-2 py-6 text-center text-[11.5px] text-zinc-500">
+                    暂无可选模型
+                  </div>
+                ) : visibleModels.map(({ agentId, agentName, model }) => {
+                  const isBound = (bot.cliAgent || 'api') === agentId && bot.model === model.id
+                  return (
+                    <button
+                      key={`${agentId}-${model.id}`}
+                      type="button"
+                      onClick={() => pickAgentAndModel(agentId, model.id)}
+                      className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                        isBound
+                          ? 'bg-[#22262C] text-zinc-100 font-medium'
+                          : 'text-zinc-300 hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] truncate">{model.label}</div>
+                        {q && <div className="text-[10px] text-zinc-500">{agentName}</div>}
+                      </div>
+                      {isBound && <Check size={13} className="text-[#10B981] shrink-0" />}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* 底部绿色思考强度滑块（对齐图 2） */}
+            <div className="px-3 py-2.5 border-t border-[#22252A] flex items-center gap-3">
+              <span className="text-[12px] text-zinc-300 w-9 shrink-0 font-medium">
+                {EFFORT_LEVELS[effortIdx]}
+              </span>
+              <div className="relative flex-1 h-5 rounded-full bg-[#15281C] border border-[#1E3A28] flex items-center px-1.5">
+                <div
+                  className="absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all"
+                  style={{ width: `${(effortIdx / (EFFORT_LEVELS.length - 1)) * 100}%`, minWidth: 16 }}
+                />
+                <div className="relative z-10 w-full flex items-center justify-between">
+                  {EFFORT_LEVELS.map((lv, idx) => (
+                    <button
+                      key={lv}
+                      type="button"
+                      title={lv}
+                      aria-label={`思考强度 ${lv}`}
+                      onClick={() => setEffortIdx(idx)}
+                      className={`rounded-full transition-all cursor-pointer ${
+                        idx === effortIdx
+                          ? 'w-4 h-4 bg-white shadow'
+                          : 'w-1.5 h-1.5 bg-[#4ADE80]/55 hover:bg-white/80'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
+
+        <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+          <Terminal size={12} className="text-zinc-500 shrink-0" />
+          <span>选中本地代理（如 Codex / Claude / Gemini CLI）将直接复用本机官方订阅账号</span>
+        </div>
       </div>
     </div>
   )
@@ -360,8 +521,10 @@ export function BotSettingsView({
   const connectedCount = bot.connectors.filter(c => c.connected).length
   const enabledToolsCount = 2
   const enabledSkillsCount = (SKILLS_BY_BOT[bot.id] ?? SKILLS_BY_BOT.default).length
-  const providerLabel = PROVIDER_OPTIONS.find(p => p.id === bot.provider)?.label ?? bot.provider
-  const modelLabel = useChatStreamStore(s => (s.modelsByBot[bot.id] ?? s.models).find(model => model.id === bot.model)?.label ?? providerLabel)
+  const providerLabel = bot.cliAgent
+    ? `本地 ${bot.cliAgent}`
+    : (PROVIDER_OPTIONS.find(p => p.id === bot.provider)?.label ?? bot.provider)
+  const modelLabel = useChatStreamStore(s => (s.modelsByBot[bot.id] ?? s.models).find(model => model.id === bot.model)?.label ?? (bot.model || providerLabel))
 
   if (subpage === 'model')      return <SubpageModel bot={bot} onUpdate={update} />
   if (subpage === 'permission') return <SubpagePermission bot={bot} onUpdate={update} />

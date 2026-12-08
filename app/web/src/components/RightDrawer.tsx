@@ -807,6 +807,7 @@ export function RightDrawer({
     if (typeof patch.enabled === 'boolean') metaPatch.enabled = patch.enabled
     if (typeof patch.tagline === 'string') metaPatch.tagline = patch.tagline
     if (patch.provider !== undefined) metaPatch.provider = patch.provider
+    if (patch.cliAgent !== undefined) metaPatch.cli_agent = patch.cliAgent || null
     if (patch.model !== undefined) metaPatch.default_model = patch.model || null
     if (patch.scope !== undefined) metaPatch.write_scope = patch.scope || null
     if (typeof patch.permissionLevel === 'number') {
@@ -815,7 +816,11 @@ export function RightDrawer({
 
     if (Object.keys(metaPatch).length > 0) {
       void updateBotRecord(id, metaPatch).then(() => {
-        if (metaPatch.provider !== undefined || metaPatch.default_model !== undefined) {
+        if (
+          metaPatch.provider !== undefined
+          || metaPatch.cli_agent !== undefined
+          || metaPatch.default_model !== undefined
+        ) {
           void loadModels(id)
         }
       })

@@ -40,6 +40,7 @@ class LocalAgentSpec:
     chat_supported: bool
     default_flags_preview: str
     description: str
+    models: tuple[tuple[str, str], ...] = ()
 
 
 LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
@@ -50,6 +51,11 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=True,
         default_flags_preview="claude --dangerously-skip-permissions",
         description="Anthropic Claude Code（支持官方 Pro/Max 订阅登录态与 stream-json 协议）",
+        models=(
+            ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
+            ("claude-opus-4-6", "Claude Opus 4.6"),
+            ("claude-haiku-4-5", "Claude Haiku 4.5"),
+        ),
     ),
     LocalAgentSpec(
         id="codex",
@@ -58,6 +64,12 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=True,
         default_flags_preview="codex --dangerously-bypass-approvals-and-sandbox",
         description="OpenAI Codex CLI（支持官方 ChatGPT Plus/Pro 订阅登录态与 JSONL 流）",
+        models=(
+            ("gpt-5.4", "GPT-5.4"),
+            ("gpt-5.3-codex", "GPT-5.3 Codex"),
+            ("o3", "o3"),
+            ("gpt-4.1", "GPT-4.1"),
+        ),
     ),
     LocalAgentSpec(
         id="agy",
@@ -66,6 +78,12 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=False,
         default_flags_preview="agy acp",
         description="Google Antigravity CLI（ACP 协议，后续接入长连接）",
+        models=(
+            ("gemini-4-neon", "Gemini 4 Neon"),
+            ("gemini-4-carbon", "Gemini 4 Carbon"),
+            ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+            ("claude-opus-4-6", "Claude Opus 4.6"),
+        ),
     ),
     LocalAgentSpec(
         id="gemini",
@@ -74,6 +92,11 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=True,
         default_flags_preview="gemini -p",
         description="Google Gemini CLI（支持 Google 账号本地登录态）",
+        models=(
+            ("gemini-2.5-pro", "Gemini 2.5 Pro"),
+            ("gemini-2.5-flash", "Gemini 2.5 Flash"),
+            ("gemini-2.0-flash", "Gemini 2.0 Flash"),
+        ),
     ),
     LocalAgentSpec(
         id="opencode",
@@ -82,6 +105,10 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=True,
         default_flags_preview="opencode run",
         description="OpenCode 本地代理 CLI",
+        models=(
+            ("deepseek/deepseek-chat", "DeepSeek Chat"),
+            ("deepseek/deepseek-reasoner", "DeepSeek Reasoner"),
+        ),
     ),
     LocalAgentSpec(
         id="opencode2",
@@ -90,6 +117,7 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=False,
         default_flags_preview="opencode2",
         description="OpenCode 2 本地代理 CLI",
+        models=(("default", "OpenCode 2 Default"),),
     ),
     LocalAgentSpec(
         id="copilot",
@@ -98,6 +126,10 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=False,
         default_flags_preview="copilot --yolo",
         description="GitHub Copilot CLI",
+        models=(
+            ("gpt-4.1", "GPT-4.1"),
+            ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
+        ),
     ),
     LocalAgentSpec(
         id="grok",
@@ -106,6 +138,10 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         chat_supported=False,
         default_flags_preview="grok --permission-mode bypassPermissions",
         description="xAI Grok CLI",
+        models=(
+            ("grok-3", "Grok 3"),
+            ("grok-3-mini", "Grok 3 Mini"),
+        ),
     ),
 )
 
@@ -225,6 +261,10 @@ def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict
                 "enabled": is_enabled if installed else False,
                 "launch_preview": spec.default_flags_preview,
                 "description": spec.description,
+                "models": [
+                    {"id": mid, "label": mlabel, "provider": spec.id}
+                    for mid, mlabel in spec.models
+                ],
             }
         )
 
@@ -235,6 +275,14 @@ def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict
         "installed_count": installed_count,
         "agents": agents,
     }
+
+
+def get_local_agent_models(agent_id: str) -> list[dict[str, str]]:
+    """返回指定本地 CLI 代理的专属模型列表。"""
+    spec = _SPEC_BY_ID.get(agent_id)
+    if spec is None:
+        return []
+    return [{"id": mid, "label": mlabel, "provider": spec.id} for mid, mlabel in spec.models]
 
 
 def _build_cli_prompt(
@@ -269,16 +317,22 @@ def _build_command_and_env(
     *,
     system_prompt: str | None,
     permission_mode: str | None,
+    model_id: str | None = None,
 ) -> tuple[list[str], dict[str, str], str | None]:
     """按不同官方 CLI 组装命令行参数、洁净环境变量与可选 stdin 输入。"""
     env = dict(os.environ)
     mode = (permission_mode or "accept_edits").strip().lower()
     full_access = mode in ("auto_approve", "full_access")
+    clean_model = (model_id or "").strip()
+    if clean_model in ("", "default", "auto"):
+        clean_model = ""
 
     if agent_id == "claude":
         # 对齐 Orca withoutRejectedClaudeApiKey：清洗宿主 ANTHROPIC_API_KEY，优先走官方订阅登录态
         env.pop("ANTHROPIC_API_KEY", None)
         cmd = [exe, "-p", "--output-format", "stream-json", "--verbose"]
+        if clean_model:
+            cmd.extend(["--model", clean_model])
         if full_access:
             cmd.append("--dangerously-skip-permissions")
         if system_prompt and system_prompt.strip():
@@ -290,6 +344,8 @@ def _build_command_and_env(
         # 复用本机 ~/.codex 的官方 ChatGPT Plus/Pro 订阅登录态
         env.pop("OPENAI_API_KEY", None)
         cmd = [exe, "exec", "--json", "--skip-git-repo-check"]
+        if clean_model:
+            cmd.extend(["-m", clean_model])
         if full_access:
             cmd.append("--dangerously-bypass-approvals-and-sandbox")
         # 用 stdin 传入长 prompt，避免 Windows 命令行长度限制与引号转义问题
@@ -297,11 +353,17 @@ def _build_command_and_env(
         return cmd, env, prompt
 
     if agent_id == "gemini":
-        cmd = [exe, "-p", prompt]
+        cmd = [exe]
+        if clean_model:
+            cmd.extend(["-m", clean_model])
+        cmd.extend(["-p", prompt])
         return cmd, env, None
 
     if agent_id == "opencode":
-        cmd = [exe, "run", prompt]
+        cmd = [exe, "run"]
+        if clean_model:
+            cmd.extend(["--model", clean_model])
+        cmd.append(prompt)
         return cmd, env, None
 
     raise ValueError(f"本地 CLI 代理 {agent_id!r} 暂不支持结构化聊天模式")
@@ -317,6 +379,7 @@ def stream_local_cli_chat(
     bot_id: str | None = None,
     workspace_root: str | None = None,
     permission_mode: str | None = None,
+    model_id: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """驱动本机已安装的官方 CLI，将流式输出实时转换为 Skybot 标准 SSE 事件。"""
@@ -363,6 +426,7 @@ def stream_local_cli_chat(
             prompt,
             system_prompt=system_prompt,
             permission_mode=permission_mode,
+            model_id=model_id,
         )
     except ValueError as e:
         yield {"type": "error", "message": str(e), "retryable": False, **meta}

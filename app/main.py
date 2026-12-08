@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.agents.local_cli import (
     detect_local_agents,
+    get_local_agent_models,
     stream_local_cli_chat,
     update_local_agents_config,
 )
@@ -123,6 +124,18 @@ def list_models(bot_id: str | None = None):
         raise HTTPException(status_code=400, detail=str(e))
     if bot is None:
         raise HTTPException(status_code=404, detail=f"Bot {bot_id!r} 不存在")
+
+    cli_agent = (bot.get("cli_agent") or "").strip()
+    if cli_agent:
+        cli_models = get_local_agent_models(cli_agent)
+        default_id = bot.get("default_model") or (cli_models[0]["id"] if cli_models else models.DEFAULT_MODEL_ID)
+        return {
+            "default": default_id,
+            "bot_provider": cli_agent,
+            "cli_agent": cli_agent,
+            "provider_unconfigured": len(cli_models) == 0,
+            "models": cli_models,
+        }
 
     bot_provider = bot.get("provider") or "any"
     items = models.public_models(provider=bot_provider)
@@ -758,11 +771,13 @@ def chat_stream(request: ChatRequest):
     # 若该 Bot 绑定了本地 CLI 代理（如 codex / claude / gemini / opencode），
     # 直接走本地官方 CLI 订阅登录态，不校验 API Key 与模型档案
     cli_agent_id: str | None = None
+    bot_default_model: str | None = None
     if request.bot_id:
         try:
             bot_rec = bot_store.get_bot(request.bot_id)
             if bot_rec and bot_rec.get("cli_agent"):
                 cli_agent_id = str(bot_rec["cli_agent"]).strip() or None
+                bot_default_model = bot_rec.get("default_model")
         except Exception:
             cli_agent_id = None
 
@@ -770,6 +785,8 @@ def chat_stream(request: ChatRequest):
         def _save_cli_turn(ans: str) -> None:
             skybot.memory.add_user(request.question)
             skybot.memory.add_assistant(ans)
+
+        effective_cli_model = request.model_id or bot_default_model
 
         async def cli_events():
             stream = stream_local_cli_chat(
@@ -781,6 +798,7 @@ def chat_stream(request: ChatRequest):
                 bot_id=request.bot_id,
                 workspace_root=workspace_root,
                 permission_mode=permission_mode,
+                model_id=effective_cli_model,
                 on_complete=_save_cli_turn,
             )
             try:

@@ -13,6 +13,7 @@ export interface ModelsResponse {
   default: string
   models: ModelItem[]
   bot_provider?: string
+  cli_agent?: string | null
   provider_unconfigured?: boolean
 }
 
@@ -208,6 +209,7 @@ export interface LocalAgentItem {
   enabled: boolean
   launch_preview: string
   description: string
+  models?: ModelItem[]
 }
 
 export interface LocalAgentsResponse {
