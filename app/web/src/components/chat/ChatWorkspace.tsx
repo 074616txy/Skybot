@@ -295,7 +295,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         mentionBots={isGroup ? groupMembers : undefined}
         placeholder={
           isGroup
-            ? '群聊：输入 @ 点名 Bot（支持多位或交接接力），直接发送则由 Leader 接球'
+            ? '群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot'
             : '随心输入，@ 提及 Bot 或文件，/ 呼出指令'
         }
         onSend={text => {

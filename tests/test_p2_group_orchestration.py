@@ -65,9 +65,9 @@ def test_router_unit():
         {"id": "bot-2", "name": "助手二号", "is_leader": True},
         {"id": "planner", "name": "规划官", "is_leader": False},
     ]
-    # 无 @ 时默认 Leader
+    # 无 @ 时群主排第 1，其余成员依次跟进
     t0 = resolve_initial_targets("大家来讨论一下架构", members)
-    check("未 @ 时优先路由给 Leader", [b["id"] for b in t0] == ["bot-2"], str(t0))
+    check("未 @ 时群主最先发言、全员依次跟进", [b["id"] for b in t0] == ["bot-2", "bot", "planner"], str(t0))
 
     # 单个 @名称
     t1 = resolve_initial_targets("请 @规划官 先整理一下", members)
@@ -77,14 +77,14 @@ def test_router_unit():
     t2 = resolve_initial_targets("先让 @bot-2 评估，再让 @规划官 汇总", members)
     check("多个 @ 按顺序命中且无前缀串台", [b["id"] for b in t2] == ["bot-2", "planner"], str(t2))
 
-    # 无 Leader 时回退首位
+    # 无 Leader 时回退首位并全员依次跟进
     no_leader = [{"id": "a", "name": "A", "is_leader": False}, {"id": "b", "name": "B", "is_leader": False}]
     t3 = resolve_initial_targets("随便聊两句", no_leader)
-    check("无 Leader 时回退首位成员", [b["id"] for b in t3] == ["a"], str(t3))
+    check("无 Leader 时首位领衔全员跟进", [b["id"] for b in t3] == ["a", "b"], str(t3))
 
-    # 群级 leader_id 优先于全局 is_leader
+    # 群级 leader_id 优先于全局 is_leader，并排在第 1 位
     t4 = resolve_initial_targets("大家开会", members, leader_id="planner")
-    check("群级 leader_id 优先于 Bot 全局 is_leader", [b["id"] for b in t4] == ["planner"], str(t4))
+    check("群级 leader_id 优先排首位并带全员跟进", [b["id"] for b in t4] == ["planner", "bot", "bot-2"], str(t4))
 
 
 def run_integration_tests():
@@ -142,10 +142,10 @@ def run_integration_tests():
             def _multi_at_handler(request, profile):
                 sys_text = request.messages[0]["content"]
                 has_tool = any(m.get("role") == "tool" for m in request.messages)
-                if "id: `alpha`" in sys_text:
+                if "你的身份是 **阿尔法**（id: `alpha`）" in sys_text:
                     yield TextDeltaEvent(text="阿尔法已收到。")
                     yield StreamDoneEvent()
-                elif "id: `beta`" in sys_text:
+                elif "你的身份是 **贝塔**（id: `beta`）" in sys_text:
                     yield TextDeltaEvent(text="贝塔补充完成。")
                     yield StreamDoneEvent()
                 else:
@@ -164,11 +164,38 @@ def run_integration_tests():
             final_done = [d for name, d in evs if name == "done"][-1]
             check("最终 done 统计 turns=2, handoffs=0", final_done["turns"] == 2 and final_done["handoffs"] == 0, str(final_done))
 
+            # 2b. 未 @ 问“群主是谁”：群主最先回应且 System Prompt 明确告知各自群主身份，全员依次回复
+            seen_prompts: dict[str, str] = {}
+
+            def _who_is_leader_handler(request, profile):
+                sys_text = request.messages[0]["content"]
+                if "你的身份是 **阿尔法**（id: `alpha`）" in sys_text:
+                    seen_prompts["alpha"] = sys_text
+                    yield TextDeltaEvent(text="我是本群群主阿尔法，请问有什么安排？")
+                    yield StreamDoneEvent()
+                else:
+                    seen_prompts["beta"] = sys_text
+                    yield TextDeltaEvent(text="本群群主是阿尔法，我随时配合执行。")
+                    yield StreamDoneEvent()
+
+            skybot_module.get_provider = lambda profile: _ScriptedStreamProvider(_who_is_leader_handler)
+            r_all = client.post("/groups/sprint-1/chat/stream", json={"question": "群主是谁"})
+            check("未 @ 全员群聊流式 200", r_all.status_code == 200, r_all.text)
+            all_evs = parse_sse(r_all.content.decode("utf-8"))
+            all_dones = [d for n, d in all_evs if n == "bot_done"]
+            check("未 @ 时群主最先回答、全员依次跟进", [d["bot_id"] for d in all_dones] == ["alpha", "beta"], str(all_dones))
+            check(
+                "群主与成员 System Prompt 明确注入本群群主身份",
+                "你在本群的职位是：**群主（Leader）**" in seen_prompts.get("alpha", "")
+                and "本群的群主（Leader）是 **阿尔法**" in seen_prompts.get("beta", ""),
+                str(seen_prompts),
+            )
+
             # 3. 真实 local_handoff 交接接力（alpha -> beta）
             def _handoff_handler(request, profile):
                 sys_text = request.messages[0]["content"]
                 has_tool = any(m.get("role") == "tool" for m in request.messages)
-                if "id: `alpha`" in sys_text:
+                if "你的身份是 **阿尔法**（id: `alpha`）" in sys_text:
                     if not has_tool:
                         yield ToolCallsReadyEvent(
                             tool_calls=[
@@ -222,7 +249,7 @@ def run_integration_tests():
                     t.get("function", {}).get("name") == "local_handoff" for t in (request.tools or [])
                 )
                 if has_handoff_tool and not has_tool:
-                    target = "beta" if "id: `alpha`" in sys_text else "alpha"
+                    target = "beta" if "你的身份是 **阿尔法**（id: `alpha`）" in sys_text else "alpha"
                     yield ToolCallsReadyEvent(
                         tool_calls=[
                             ToolCallData(

@@ -104,12 +104,29 @@ def resolve_group_members(group: dict[str, Any], all_bots: list[dict[str, Any]])
     return [by_id[mid] for mid in member_ids if mid in by_id]
 
 
+def resolve_group_leader(
+    members: list[dict[str, Any]],
+    leader_id: str | None = None,
+) -> dict[str, Any] | None:
+    """解析当前群聊的有效群主（Leader）：群级 leader_id > Bot 全局 is_leader > 首位成员。"""
+    if not members:
+        return None
+    if leader_id:
+        for bot in members:
+            if bot["id"] == leader_id:
+                return bot
+    for bot in members:
+        if bot.get("is_leader"):
+            return bot
+    return members[0]
+
+
 def resolve_initial_targets(
     question: str,
     members: list[dict[str, Any]],
     leader_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """解析用户消息里的 @路由；未匹配任何 @ 时按 群级 leader_id > Bot 全局 is_leader > 首位成员 回退。"""
+    """解析用户消息里的 @路由；未匹配任何 @ 时由群主（Leader）最先回应，其余群成员依次跟进。"""
     if not members:
         return []
 
@@ -137,15 +154,11 @@ def resolve_initial_targets(
     if first_pos:
         return [bot for _, bot in sorted(first_pos.values(), key=lambda x: x[0])]
 
-    # 无人被 @：优先群级指定 leader_id，其次 Bot 全局 is_leader，否则首位成员
-    if leader_id:
-        for bot in members:
-            if bot["id"] == leader_id:
-                return [bot]
-    for bot in members:
-        if bot.get("is_leader"):
-            return [bot]
-    return [members[0]]
+    # 无人被 @：群主（Leader）最先回答，其余成员按顺序依次回应
+    leader = resolve_group_leader(members, leader_id=leader_id)
+    if leader is None:
+        return list(members)
+    return [leader] + [m for m in members if m["id"] != leader["id"]]
 
 
 def _find_member(ref: str, members: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -213,15 +226,23 @@ def _build_group_system_prompt(
     group: dict[str, Any],
     members: list[dict[str, Any]],
     *,
+    leader: dict[str, Any] | None = None,
     can_handoff: bool,
     is_cli: bool = False,
     enable_ask_owner: bool = False,
     project_name: str | None = None,
     workspace_root: str | None = None,
 ) -> str:
+    leader_id = leader["id"] if leader else None
+    is_self_leader = leader_id == bot["id"]
     others = [m for m in members if m["id"] != bot["id"]]
     teammates_text = (
-        "\n".join(f"- {m['name']}（id: {m['id']}，角色：{m.get('role', '个人助手')}）" for m in others)
+        "\n".join(
+            f"- {m['name']}（id: {m['id']}，角色：{m.get('role', '个人助手')}"
+            + ("，★ 本群群主/Leader" if m["id"] == leader_id else "")
+            + "）"
+            for m in others
+        )
         if others
         else "（当前群内暂无其他成员）"
     )
@@ -235,6 +256,16 @@ def _build_group_system_prompt(
         f"## 群聊协作上下文（群名：{group['name']}）",
         f"你当前在多 Bot 项目群聊中发言，你的身份是 **{bot['name']}**（id: `{bot['id']}`）。",
     ]
+    if is_self_leader:
+        group_section.append(
+            "你在本群的职位是：**群主（Leader）**。当主人未 @ 指定具体成员发言时，由你最先代表团队回应；"
+            "如果主人询问“群主是谁”或群内分工，请直接明确回答你就是本群群主并询问主人有什么安排，无需调用工具查本地资料库。"
+        )
+    elif leader is not None:
+        group_section.append(
+            f"本群的群主（Leader）是 **{leader['name']}**（id: `{leader['id']}`），你是群成员。"
+            f"如果主人询问“群主是谁”，请直接回答本群群主是 {leader['name']}，无需调用工具查本地资料库。"
+        )
     if project_name or workspace_root:
         proj_line = f"所属项目空间：{project_name or group.get('project_id') or '默认项目'}"
         if workspace_root:
@@ -243,7 +274,7 @@ def _build_group_system_prompt(
     group_section.extend(
         [
             f"群内其他成员：\n{teammates_text}",
-            "历史消息中带有 `[成员名]` 前缀的是其他成员之前的发言，请结合上下文直接给出你的贡献，不要重复别人已经说过的废话。",
+            "历史消息中带有 `[成员名]` 前缀的是其他成员之前的发言。如果前面群主或队友已经回答了核心内容，请结合你的角色简短补充或配合表态，不要机械重复废话。",
         ]
     )
     if can_handoff and others:
@@ -343,6 +374,7 @@ def stream_group_chat(
     group_session_id = f"group-{group_id}"
 
     name_by_id = {b["id"]: b["name"] for b in all_bots}
+    group_leader = resolve_group_leader(members, leader_id=group.get("leader_id"))
     initial_targets = resolve_initial_targets(question, members, leader_id=group.get("leader_id"))
 
     # 先把用户发言持久化进群聊记录，避免刷新丢失提问
@@ -391,6 +423,7 @@ def stream_group_chat(
                     base_prompt,
                     group,
                     members,
+                    leader=group_leader,
                     can_handoff=can_handoff,
                     is_cli=True,
                     enable_ask_owner=ask_owner_callback is not None,
@@ -598,6 +631,7 @@ def stream_group_chat(
                     base_prompt,
                     group,
                     members,
+                    leader=group_leader,
                     can_handoff=can_handoff,
                     is_cli=False,
                     enable_ask_owner=ask_owner_callback is not None,
@@ -725,7 +759,10 @@ def stream_group_chat(
                         + f"\n原始用户问题：{question}"
                     )
                     next_items.append((ho["target_bot"], handoff_prompt))
-                queue = next_items + queue
+                # 若被 handoff 的目标本来还在初始全员排队中，去重避免同一轮重复发言
+                handed_ids = {t_bot["id"] for t_bot, _ in next_items}
+                deduped_queue = [(b, q) for (b, q) in queue if not (b["id"] in handed_ids and q == question)]
+                queue = next_items + deduped_queue
 
         yield {
             "type": "done",
