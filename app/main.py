@@ -405,21 +405,37 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
             group = group_store.get_group(str(group_id))
             eff_proj_id = (group.get("project_id") if group else None) or project_id
             group_context = _merge_project_context(eff_proj_id, {"inbox_item_id": item_id})
+            group_workspace = None
+            if eff_proj_id:
+                try:
+                    proj = project_store.get_project(str(eff_proj_id))
+                    if proj and proj.get("workspace_path"):
+                        group_workspace = str(proj["workspace_path"]).strip() or None
+                except Exception:
+                    group_workspace = None
             last_answer = ""
             last_bot_id = bot_id
             err_msg = ""
+            group_reasked = False
             stream = stream_group_chat(
                 group_id=str(group_id),
                 question=resume_prompt,
                 bot_store=bot_store,
                 group_store=group_store,
                 user_context=group_context,
+                workspace_root=group_workspace,
+                approval_manager=approval_manager,
+                project_id=eff_proj_id,
+                ask_owner_callback=_create_or_reask_owner_item,
+                active_inbox_item_id=item_id,
             )
             try:
                 for ev in stream:
                     if ev.get("type") == "bot_done":
                         last_answer = str(ev.get("answer") or "")
                         last_bot_id = ev.get("bot_id") or last_bot_id
+                    elif ev.get("type") == "inbox_created":
+                        group_reasked = True
                     elif ev.get("type") == "error" and ev.get("message"):
                         err_msg = str(ev["message"])
             finally:
@@ -427,6 +443,8 @@ def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
                 if callable(close):
                     close()
 
+            if group_reasked:
+                return
             if err_msg and not last_answer:
                 inbox_store.append_timeline_entry(
                     item_id,
@@ -1179,7 +1197,18 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
                 detail=f"未知的模型 ID：{request.model_id}。可选值见 GET /models。",
             )
 
-    group_context = _merge_project_context(group.get("project_id"), request.user_context)
+    eff_project_id = group.get("project_id")
+    group_context = _merge_project_context(eff_project_id, request.user_context)
+    group_workspace: str | None = None
+    if request.write_scope and request.write_scope.strip():
+        group_workspace = request.write_scope.strip()
+    elif eff_project_id:
+        try:
+            proj = project_store.get_project(str(eff_project_id))
+            if proj and proj.get("workspace_path"):
+                group_workspace = str(proj["workspace_path"]).strip() or None
+        except Exception:
+            group_workspace = None
     group_started = time.perf_counter()
 
     async def events():
@@ -1190,10 +1219,16 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
             group_store=group_store,
             model_id=request.model_id,
             user_context=group_context,
+            workspace_root=group_workspace,
+            permission_mode=request.permission_mode,
+            approval_manager=approval_manager,
+            project_id=eff_project_id,
+            ask_owner_callback=_create_or_reask_owner_item,
         )
         last_bot_answer = ""
         last_bot_id: str | None = None
         had_handoff = False
+        created_inbox_count = 0
         try:
             while True:
                 event = await run_in_threadpool(_next_event, stream)
@@ -1205,16 +1240,19 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
                     last_bot_id = event.get("bot_id") or last_bot_id
                 elif ev_type == "handoff":
                     had_handoff = True
+                elif ev_type == "inbox_created":
+                    created_inbox_count += 1
                 if ev_type in ("done", "error"):
                     _record_stream_inbox_event(
                         event,
                         started_at=group_started,
                         bot_id=last_bot_id,
-                        project_id=group.get("project_id"),
+                        project_id=eff_project_id,
                         group_id=group_id,
                         group_name=group.get("name"),
                         summary_text=last_bot_answer,
                         had_handoff=had_handoff,
+                        suppress_result=created_inbox_count > 0,
                     )
                 yield _sse(event).encode("utf-8")
         finally:

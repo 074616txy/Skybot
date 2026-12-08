@@ -273,6 +273,14 @@ export interface GroupChatRequest {
   question: string
   model_id?: string | null
   user_context?: Record<string, unknown>
+  permission_mode?: PermissionMode
+  write_scope?: string | null
+}
+
+export interface GroupRelayNode {
+  botId: string
+  status: 'done' | 'active' | 'queued'
+  task?: string
 }
 
 export interface SSEGroupStatusEvent extends SSEStatusEvent {

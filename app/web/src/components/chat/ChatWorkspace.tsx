@@ -55,6 +55,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const groupPhase = useChatStreamStore(s => s.groupPhase)
   const groupActiveBotId = useChatStreamStore(s => s.groupActiveBotId)
   const groupToolDetail = useChatStreamStore(s => s.groupToolDetail)
+  const groupRelayChain = useChatStreamStore(s => s.groupRelayChain)
   const groupRunning = useChatStreamStore(s => !!s.groupController)
 
   const models = useChatStreamStore(s => s.models)
@@ -92,6 +93,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const activeGroup = groups.find(g => g.id === activeGroupId)
   const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : undefined
+  const groupProject = activeGroup?.project_id ? projects.find(p => p.id === activeGroup.project_id) : undefined
+  const bannerProject = isGroup ? groupProject : activeProject
   const enabledBotRecords = bots.filter(b => b.enabled)
   const groupMemberRecords = activeGroup?.member_ids?.length
     ? activeGroup.member_ids
@@ -201,6 +204,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         bot={bot}
         avatarBot={avatarBot}
         teamBots={registeredTeamBots}
+        isGroup={isGroup}
+        groupName={activeGroup?.name}
+        projectName={groupProject?.name}
+        groupMembers={groupMembers}
+        groupRelayChain={groupRelayChain}
         phase={phase}
         toolDetail={toolDetail}
         errorDetail={lastMessage?.error?.message}
@@ -210,6 +218,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleTrace={() => setShowTrace(v => !v)}
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
+        onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
         topNeedsYou={topNeedsYou}
         topInProgress={topInProgress}
         needsYouCount={inboxCounts.needs_you}
@@ -219,16 +228,18 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onOpenInbox={() => setActiveView('inbox')}
         onNavigateToInboxSource={handleNavigateFromOutpost}
       />
-      {/* 项目专属单聊上下文提示条：明确区分于 Bot 个人主聊天并展示绑定目录 */}
-      {!isGroup && activeProject && (
+      {/* 项目上下文提示条：单聊项目对话与项目群聊均展示归属项目与共享工作目录 */}
+      {bannerProject && (
         <div className="px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
-            <span className="shrink-0">项目：{activeProject.name}</span>
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
+            <span className="shrink-0">
+              {isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}`}
+            </span>
             <span className="text-zinc-600 shrink-0">·</span>
-            {activeProject.workspace_path ? (
-              <span className="text-zinc-400 font-mono truncate" title={activeProject.workspace_path}>
-                {activeProject.workspace_path}
+            {bannerProject.workspace_path ? (
+              <span className="text-zinc-400 font-mono truncate" title={bannerProject.workspace_path}>
+                {bannerProject.workspace_path}
               </span>
             ) : (
               <span className="text-[#F59E0B] truncate">未绑定本地文件夹（仅聊天模式）</span>

@@ -1,29 +1,42 @@
 # app/orchestration/group_runner.py
 # =====================================================
-# P2（种子版）多 Bot 群聊编排引擎：@路由 + local_handoff 接力
+# 多 Bot 群聊编排引擎（对齐 Orca 编排内核 + Skybot 项目空间管辖模型）：
 #
 # 核心机制：
 #   1. @路由：按出现顺序解析消息中的 @Bot名 / @bot_id；未 @ 时优先交给 Leader，其次首位成员。
-#   2. local_handoff 工具：群聊模式动态挂载，允许发言 Bot 把子任务移交给群内其他 Bot。
-#   3. 防死循环硬红线：禁止自己转给自己、禁止转给群外 Bot，单次用户触发最多 3 跳接力。
-#   4. 复用 Skybot.stream_chat：每个 Bot 仍用自己的 SOUL.md、MEMORY.md、绑定模型和全套工具。
+#   2. 双引擎驱动：群内成员既支持 API 模型（Skybot.stream_chat），也支持本地 CLI（agy/codex/claude/gemini/opencode）。
+#   3. 项目空间共享工作目录：优先使用群聊所属项目空间的 workspace_path，透传 permission_mode 与 approval_manager。
+#   4. 接力与主动协作：
+#      - API Bot：原生工具 `local_handoff` + `local_ask_owner`；
+#      - CLI Bot：文本协议块 `[SKYBOT_HANDOFF]` + `[SKYBOT_ASK_OWNER]`；
+#   5. 防死循环硬红线：禁止自己转给自己、禁止转给群外 Bot，单次用户触发最多 3 跳接力。
 # =====================================================
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
 from datetime import datetime
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
+from app.agents.local_cli import stream_local_cli_chat
 from app.agents.skybot import Skybot
 from app.bots.store import BotStore
 from app.core import models
 from app.groups.store import GroupStore
 from app.memory.session_memory import SessionMemory
+from app.tools.owner_ask import (
+    ASK_OWNER_TOOL_DEFINITION,
+    ASK_OWNER_TOOL_NAME,
+    AskOwnerArgs,
+    PROACTIVE_OWNER_GUIDE_API,
+    PROACTIVE_OWNER_GUIDE_CLI,
+    extract_cli_ask_owner_blocks,
+)
 from app.tools.validation import ToolOutcome, run_with_validation
 
 logger = logging.getLogger(__name__)
@@ -31,6 +44,11 @@ logger = logging.getLogger(__name__)
 # 防死循环硬上限：单次用户提问最多允许 3 次交接接力
 MAX_HANDOFF_DEPTH = 3
 HANDOFF_TOOL_NAME = "local_handoff"
+
+_CLI_HANDOFF_RE = re.compile(
+    r"\[SKYBOT_HANDOFF\]\s*(.*?)\s*\[/SKYBOT_HANDOFF\]",
+    re.DOTALL | re.IGNORECASE,
+)
 
 
 class HandoffArgs(BaseModel):
@@ -131,12 +149,67 @@ def _find_member(ref: str, members: list[dict[str, Any]]) -> dict[str, Any] | No
     return None
 
 
+def extract_cli_handoff_blocks(text: str) -> tuple[str, list[dict[str, Any]]]:
+    """从本地 CLI 文本回复中提取 [SKYBOT_HANDOFF]...[/SKYBOT_HANDOFF] 协议块。"""
+    if not text or "[SKYBOT_HANDOFF]" not in text.upper():
+        return text, []
+
+    parsed: list[dict[str, Any]] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        raw_inner = match.group(1).strip()
+        if raw_inner.startswith("```"):
+            lines = raw_inner.splitlines()
+            if len(lines) >= 2 and lines[0].startswith("```"):
+                lines = lines[1:]
+                if lines and lines[-1].strip().startswith("```"):
+                    lines = lines[:-1]
+                raw_inner = "\n".join(lines).strip()
+        try:
+            payload = json.loads(raw_inner)
+            validated = HandoffArgs(**payload)
+        except Exception:
+            return match.group(0)
+        parsed.append(validated.model_dump())
+        return ""
+
+    cleaned = _CLI_HANDOFF_RE.sub(_replace, text).strip()
+    if parsed and not cleaned:
+        cleaned = f"已安排把下一步任务移交给 {parsed[-1]['to_bot']}。"
+    return cleaned, parsed
+
+
+def _resolve_turn_permission_mode(cur_bot: dict[str, Any], request_mode: str | None) -> str:
+    """群聊单回合权限解析：请求显式档位 > Bot 默认档位 > accept_edits。"""
+    if request_mode and request_mode != "same_as_chat":
+        return str(request_mode)
+    bot_perm = cur_bot.get("permission_mode")
+    if bot_perm and bot_perm != "same_as_chat":
+        return str(bot_perm)
+    return "accept_edits"
+
+
+def _resolve_turn_workspace_root(cur_bot: dict[str, Any], project_workspace_root: str | None) -> str | None:
+    """群聊单回合工作目录解析：优先使用群聊所属项目空间的 workspace_path（由项目管理 Bot），其次 Bot write_scope。"""
+    if project_workspace_root and str(project_workspace_root).strip():
+        return str(project_workspace_root).strip()
+    scope = cur_bot.get("write_scope")
+    if scope and str(scope).strip():
+        return str(scope).strip()
+    return None
+
+
 def _build_group_system_prompt(
     bot: dict[str, Any],
     base_prompt: str | None,
     group: dict[str, Any],
     members: list[dict[str, Any]],
+    *,
     can_handoff: bool,
+    is_cli: bool = False,
+    enable_ask_owner: bool = False,
+    project_name: str | None = None,
+    workspace_root: str | None = None,
 ) -> str:
     others = [m for m in members if m["id"] != bot["id"]]
     teammates_text = (
@@ -152,16 +225,36 @@ def _build_group_system_prompt(
 
     group_section = [
         f"## 群聊协作上下文（群名：{group['name']}）",
-        f"你当前在多 Bot 群聊中发言，你的身份是 **{bot['name']}**（id: `{bot['id']}`）。",
-        f"群内其他成员：\n{teammates_text}",
-        "历史消息中带有 `[成员名]` 前缀的是其他成员之前的发言，请结合上下文直接给出你的贡献，不要重复别人已经说过的废话。",
+        f"你当前在多 Bot 项目群聊中发言，你的身份是 **{bot['name']}**（id: `{bot['id']}`）。",
     ]
+    if project_name or workspace_root:
+        proj_line = f"所属项目空间：{project_name or group.get('project_id') or '默认项目'}"
+        if workspace_root:
+            proj_line += f"（共享工作目录：`{workspace_root}`）"
+        group_section.append(proj_line)
+    group_section.extend(
+        [
+            f"群内其他成员：\n{teammates_text}",
+            "历史消息中带有 `[成员名]` 前缀的是其他成员之前的发言，请结合上下文直接给出你的贡献，不要重复别人已经说过的废话。",
+        ]
+    )
     if can_handoff and others:
-        group_section.append(
-            f"如确实需要把任务交给群内某位成员继续，可调用 `{HANDOFF_TOOL_NAME}` 工具（传入目标 `to_bot`、`task` 和简短 `reason`）；"
-            "若你自己能直接完成，直接回答即可，不要无故移交。"
-        )
+        if is_cli:
+            group_section.append(
+                "如确实需要把下一步任务移交给群内某位成员继续，请在回复末尾单独附加固定格式指令：\n"
+                "[SKYBOT_HANDOFF]{\"to_bot\":\"目标成员id或名称\",\"task\":\"交接的具体任务\",\"reason\":\"简短原因\"}[/SKYBOT_HANDOFF]\n"
+                "若你自己能直接完成，直接回答即可，不要无故移交。"
+            )
+        else:
+            group_section.append(
+                f"如确实需要把任务交给群内某位成员继续，可调用 `{HANDOFF_TOOL_NAME}` 工具（传入目标 `to_bot`、`task` 和简短 `reason`）；"
+                "若你自己能直接完成，直接回答即可，不要无故移交。"
+            )
     parts.append("\n".join(group_section))
+
+    if enable_ask_owner:
+        parts.append(PROACTIVE_OWNER_GUIDE_CLI if is_cli else PROACTIVE_OWNER_GUIDE_API)
+
     return "\n\n".join(parts)
 
 
@@ -201,6 +294,12 @@ def stream_group_chat(
     group_store: GroupStore,
     model_id: str | None = None,
     user_context: dict | None = None,
+    workspace_root: str | None = None,
+    permission_mode: str | None = None,
+    approval_manager: Any = None,
+    project_id: str | None = None,
+    ask_owner_callback: Callable[..., dict[str, Any]] | None = None,
+    active_inbox_item_id: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     """执行一次多 Bot 群聊流式编排，按顺序 yield SSE 事件字典。"""
     run_id = uuid.uuid4().hex[:12]
@@ -226,6 +325,14 @@ def stream_group_chat(
             "run_id": run_id,
         }
         return
+
+    eff_project_id = project_id or group.get("project_id")
+    project_name = (
+        str(user_context.get("project_name") or "").strip() or None
+        if isinstance(user_context, dict)
+        else None
+    )
+    group_session_id = f"group-{group_id}"
 
     name_by_id = {b["id"]: b["name"] for b in all_bots}
     initial_targets = resolve_initial_targets(question, members)
@@ -255,124 +362,310 @@ def stream_group_chat(
             cur_bot, turn_question = queue.pop(0)
             bot_id = cur_bot["id"]
             turn_id = uuid.uuid4().hex[:8]
-
-            # 为当前 Bot 解析模型：未显式传 model_id 时各自走自己绑定的 provider/default_model
-            try:
-                profile = models.resolve_for_bot(
-                    model_id,
-                    bot_provider=cur_bot.get("provider"),
-                    bot_default_model=cur_bot.get("default_model"),
-                )
-            except (
-                models.UnknownModelError,
-                models.ModelProviderMismatchError,
-                models.ProviderNotConfiguredError,
-            ) as e:
-                yield {
-                    "type": "error",
-                    "message": f"{cur_bot['name']}：{e}",
-                    "code": "model_resolution_error",
-                    "retryable": False,
-                    "bot_id": bot_id,
-                    "turn_id": turn_id,
-                    "run_id": run_id,
-                }
-                continue
+            cli_agent_id = str(cur_bot.get("cli_agent") or "").strip() or None
+            eff_workspace = _resolve_turn_workspace_root(cur_bot, workspace_root)
+            eff_perm = _resolve_turn_permission_mode(cur_bot, permission_mode)
 
             other_members = [m for m in members if m["id"] != bot_id]
             can_handoff = bool(other_members) and handoffs_used < MAX_HANDOFF_DEPTH
             pending_handoffs: list[dict[str, Any]] = []
-
-            def _make_handoff_executor(
-                _cur_bot=cur_bot,
-                _pending=pending_handoffs,
-                _used_so_far=handoffs_used,
-            ):
-                def _execute(name: str, raw_args: dict) -> ToolOutcome | None:
-                    if name != HANDOFF_TOOL_NAME:
-                        return None
-
-                    def _handler(to_bot: str, task: str, reason: str = "") -> str:
-                        if _used_so_far + len(_pending) >= MAX_HANDOFF_DEPTH:
-                            raise ValueError(
-                                f"本轮交接已达上限（最多 {MAX_HANDOFF_DEPTH} 跳），请直接总结回复用户。"
-                            )
-                        target = _find_member(to_bot, members)
-                        if target is None:
-                            valid = "、".join(f"{m['name']}({m['id']})" for m in members if m["id"] != _cur_bot["id"])
-                            raise ValueError(f"找不到群内成员 {to_bot!r}，可移交对象：{valid}")
-                        if target["id"] == _cur_bot["id"]:
-                            raise ValueError("不能将任务移交给自己，请直接完成或移交给其他群成员。")
-                        _pending.append(
-                            {
-                                "from_bot": _cur_bot["id"],
-                                "to_bot": target["id"],
-                                "target_bot": target,
-                                "task": task.strip(),
-                                "reason": reason.strip(),
-                            }
-                        )
-                        return (
-                            f"已安排把任务「{task.strip()}」移交给 {target['name']}（{target['id']}）。"
-                            "请用一句简短的话告知用户你已完成交接即可，无需替对方执行。"
-                        )
-
-                    return run_with_validation(
-                        tool_name=HANDOFF_TOOL_NAME,
-                        model=HandoffArgs,
-                        handler=_handler,
-                        raw_args=raw_args,
-                    )
-
-                return _execute
+            turn_created_inbox: list[dict[str, Any]] = []
 
             base_prompt = bot_store.build_bot_system_prompt(bot_id)
-            group_prompt = _build_group_system_prompt(
-                cur_bot, base_prompt, group, members, can_handoff=can_handoff
-            )
             mem_messages = _history_to_memory_messages(rolling_history, name_by_id, limit=12)
-            # 群聊每次回合用临时内存 SessionMemory（持久化由 group_store 统一落盘，不污染单聊 session）
-            temp_memory = SessionMemory(max_rounds=10, initial_messages=mem_messages)
-            agent = Skybot(
-                memory=temp_memory,
-                extra_tools=[HANDOFF_TOOL_DEFINITION] if can_handoff else None,
-                extra_tool_executor=_make_handoff_executor() if can_handoff else None,
-            )
 
             turn_answer: str | None = None
             turn_trace: list[dict[str, Any]] = []
-            active_stream = agent.stream_chat(
-                question=turn_question,
-                user_context=user_context,
-                profile=profile,
-                system_prompt=group_prompt,
-                bot_id=bot_id,
-            )
-            try:
-                for ev in active_stream:
-                    ev_type = ev.get("type")
-                    if ev_type == "done":
-                        turn_answer = str(ev.get("answer") or "")
-                        turn_trace = list(ev.get("trace") or [])
+
+            if cli_agent_id:
+                group_prompt = _build_group_system_prompt(
+                    cur_bot,
+                    base_prompt,
+                    group,
+                    members,
+                    can_handoff=can_handoff,
+                    is_cli=True,
+                    enable_ask_owner=ask_owner_callback is not None,
+                    project_name=project_name,
+                    workspace_root=eff_workspace,
+                )
+                effective_cli_model = model_id or cur_bot.get("default_model")
+                active_stream = stream_local_cli_chat(
+                    agent_id=cli_agent_id,
+                    question=turn_question,
+                    history=mem_messages,
+                    system_prompt=group_prompt,
+                    user_context=user_context,
+                    bot_id=bot_id,
+                    workspace_root=eff_workspace,
+                    permission_mode=eff_perm,
+                    model_id=effective_cli_model,
+                    approval_manager=approval_manager,
+                    session_id=group_session_id,
+                    project_id=eff_project_id,
+                )
+                try:
+                    for ev in active_stream:
+                        ev_type = ev.get("type")
+                        if ev_type == "done":
+                            raw_ans = str(ev.get("answer") or "")
+                            turn_trace = list(ev.get("trace") or [])
+                            cleaned_ans, ask_blocks = extract_cli_ask_owner_blocks(raw_ans)
+                            cleaned_ans, ho_blocks = extract_cli_handoff_blocks(cleaned_ans)
+
+                            if ask_owner_callback is not None:
+                                for blk in ask_blocks:
+                                    rec = ask_owner_callback(
+                                        title=blk["title"],
+                                        context=blk["context"],
+                                        ask_type=blk.get("ask_type") or "decision",
+                                        options=blk.get("options"),
+                                        recommended_index=blk.get("recommended_index", 0),
+                                        bot_id=bot_id,
+                                        session_id=group_session_id,
+                                        project_id=eff_project_id,
+                                        group_id=group_id,
+                                        active_inbox_item_id=active_inbox_item_id,
+                                    )
+                                    turn_created_inbox.append(rec)
+                                    yield {
+                                        "type": "inbox_created",
+                                        "item_id": rec["id"],
+                                        "kind": rec["kind"],
+                                        "title": rec["title"],
+                                        "bot_id": bot_id,
+                                        "turn_id": turn_id,
+                                        "run_id": run_id,
+                                    }
+
+                            if can_handoff:
+                                for ho_blk in ho_blocks:
+                                    if handoffs_used + len(pending_handoffs) >= MAX_HANDOFF_DEPTH:
+                                        break
+                                    target = _find_member(ho_blk["to_bot"], members)
+                                    if target is None or target["id"] == bot_id:
+                                        continue
+                                    pending_handoffs.append(
+                                        {
+                                            "from_bot": bot_id,
+                                            "to_bot": target["id"],
+                                            "target_bot": target,
+                                            "task": str(ho_blk["task"]).strip(),
+                                            "reason": str(ho_blk.get("reason") or "").strip(),
+                                        }
+                                    )
+
+                            turn_answer = cleaned_ans
+                            yield {
+                                "type": "bot_done",
+                                "answer": turn_answer,
+                                "trace": turn_trace,
+                                "bot_id": bot_id,
+                                "turn_id": turn_id,
+                                "run_id": run_id,
+                            }
+                        else:
+                            patched = dict(ev)
+                            patched["run_id"] = run_id
+                            patched["bot_id"] = bot_id
+                            patched["turn_id"] = turn_id
+                            yield patched
+                finally:
+                    close = getattr(active_stream, "close", None)
+                    if callable(close):
+                        close()
+                    active_stream = None
+            else:
+                # 为当前 API Bot 解析模型：未显式传 model_id 时各自走自己绑定的 provider/default_model
+                try:
+                    profile = models.resolve_for_bot(
+                        model_id,
+                        bot_provider=cur_bot.get("provider"),
+                        bot_default_model=cur_bot.get("default_model"),
+                    )
+                except (
+                    models.UnknownModelError,
+                    models.ModelProviderMismatchError,
+                    models.ProviderNotConfiguredError,
+                ) as e:
+                    yield {
+                        "type": "error",
+                        "message": f"{cur_bot['name']}：{e}",
+                        "code": "model_resolution_error",
+                        "retryable": False,
+                        "bot_id": bot_id,
+                        "turn_id": turn_id,
+                        "run_id": run_id,
+                    }
+                    continue
+
+                def _make_group_tool_executor(
+                    _cur_bot=cur_bot,
+                    _pending=pending_handoffs,
+                    _used_so_far=handoffs_used,
+                    _created_out=turn_created_inbox,
+                ):
+                    def _execute(name: str, raw_args: dict) -> ToolOutcome | None:
+                        if name == HANDOFF_TOOL_NAME and can_handoff:
+                            def _handoff_handler(to_bot: str, task: str, reason: str = "") -> str:
+                                if _used_so_far + len(_pending) >= MAX_HANDOFF_DEPTH:
+                                    raise ValueError(
+                                        f"本轮交接已达上限（最多 {MAX_HANDOFF_DEPTH} 跳），请直接总结回复用户。"
+                                    )
+                                target = _find_member(to_bot, members)
+                                if target is None:
+                                    valid = "、".join(
+                                        f"{m['name']}({m['id']})" for m in members if m["id"] != _cur_bot["id"]
+                                    )
+                                    raise ValueError(f"找不到群内成员 {to_bot!r}，可移交对象：{valid}")
+                                if target["id"] == _cur_bot["id"]:
+                                    raise ValueError("不能将任务移交给自己，请直接完成或移交给其他群成员。")
+                                _pending.append(
+                                    {
+                                        "from_bot": _cur_bot["id"],
+                                        "to_bot": target["id"],
+                                        "target_bot": target,
+                                        "task": task.strip(),
+                                        "reason": reason.strip(),
+                                    }
+                                )
+                                return (
+                                    f"已安排把任务「{task.strip()}」移交给 {target['name']}（{target['id']}）。"
+                                    "请用一句简短的话告知用户你已完成交接即可，无需替对方执行。"
+                                )
+
+                            return run_with_validation(
+                                tool_name=HANDOFF_TOOL_NAME,
+                                model=HandoffArgs,
+                                handler=_handoff_handler,
+                                raw_args=raw_args,
+                            )
+
+                        if name == ASK_OWNER_TOOL_NAME and ask_owner_callback is not None:
+                            def _ask_handler(
+                                title: str,
+                                context: str,
+                                ask_type: str = "decision",
+                                options: list[str] | None = None,
+                                recommended_index: int | None = 0,
+                            ) -> str:
+                                rec = ask_owner_callback(
+                                    title=title,
+                                    context=context,
+                                    ask_type=ask_type,
+                                    options=options,
+                                    recommended_index=recommended_index,
+                                    bot_id=_cur_bot["id"],
+                                    session_id=group_session_id,
+                                    project_id=eff_project_id,
+                                    group_id=group_id,
+                                    active_inbox_item_id=active_inbox_item_id,
+                                )
+                                _created_out.append(rec)
+                                return (
+                                    f"已将该{'操作请求' if ask_type == 'action' else '决策'}事项"
+                                    f"「{rec['title']}」（ID: {rec['id']}）推送到主人的收件箱与顶部灵动岛。"
+                                    "请用一两句简洁的话告知主人你已停在此处等待他回应即可。"
+                                )
+
+                            return run_with_validation(
+                                tool_name=ASK_OWNER_TOOL_NAME,
+                                model=AskOwnerArgs,
+                                handler=_ask_handler,
+                                raw_args=raw_args,
+                            )
+
+                        return None
+
+                    return _execute
+
+                extra_tools: list[dict[str, Any]] = []
+                if can_handoff:
+                    extra_tools.append(HANDOFF_TOOL_DEFINITION)
+                if ask_owner_callback is not None:
+                    extra_tools.append(ASK_OWNER_TOOL_DEFINITION)
+
+                group_prompt = _build_group_system_prompt(
+                    cur_bot,
+                    base_prompt,
+                    group,
+                    members,
+                    can_handoff=can_handoff,
+                    is_cli=False,
+                    enable_ask_owner=ask_owner_callback is not None,
+                    project_name=project_name,
+                    workspace_root=eff_workspace,
+                )
+                # 群聊每次回合用临时内存 SessionMemory（持久化由 group_store 统一落盘，不污染单聊 session）
+                temp_memory = SessionMemory(max_rounds=10, initial_messages=mem_messages)
+                agent = Skybot(
+                    memory=temp_memory,
+                    extra_tools=extra_tools or None,
+                    extra_tool_executor=_make_group_tool_executor() if extra_tools else None,
+                )
+
+                active_stream = agent.stream_chat(
+                    question=turn_question,
+                    user_context=user_context,
+                    profile=profile,
+                    system_prompt=group_prompt,
+                    bot_id=bot_id,
+                    workspace_root=eff_workspace,
+                    permission_mode=eff_perm,
+                    approval_manager=approval_manager,
+                    session_id=group_session_id,
+                    project_id=eff_project_id,
+                )
+                emitted_inbox_idx = 0
+                try:
+                    for ev in active_stream:
+                        while emitted_inbox_idx < len(turn_created_inbox):
+                            rec = turn_created_inbox[emitted_inbox_idx]
+                            emitted_inbox_idx += 1
+                            yield {
+                                "type": "inbox_created",
+                                "item_id": rec["id"],
+                                "kind": rec["kind"],
+                                "title": rec["title"],
+                                "bot_id": bot_id,
+                                "turn_id": turn_id,
+                                "run_id": run_id,
+                            }
+                        ev_type = ev.get("type")
+                        if ev_type == "done":
+                            turn_answer = str(ev.get("answer") or "")
+                            turn_trace = list(ev.get("trace") or [])
+                            yield {
+                                "type": "bot_done",
+                                "answer": turn_answer,
+                                "trace": turn_trace,
+                                "bot_id": bot_id,
+                                "turn_id": turn_id,
+                                "run_id": run_id,
+                            }
+                        else:
+                            patched = dict(ev)
+                            patched["run_id"] = run_id
+                            patched["bot_id"] = bot_id
+                            patched["turn_id"] = turn_id
+                            yield patched
+                    while emitted_inbox_idx < len(turn_created_inbox):
+                        rec = turn_created_inbox[emitted_inbox_idx]
+                        emitted_inbox_idx += 1
                         yield {
-                            "type": "bot_done",
-                            "answer": turn_answer,
-                            "trace": turn_trace,
+                            "type": "inbox_created",
+                            "item_id": rec["id"],
+                            "kind": rec["kind"],
+                            "title": rec["title"],
                             "bot_id": bot_id,
                             "turn_id": turn_id,
                             "run_id": run_id,
                         }
-                    else:
-                        patched = dict(ev)
-                        patched["run_id"] = run_id
-                        patched["bot_id"] = bot_id
-                        patched["turn_id"] = turn_id
-                        yield patched
-            finally:
-                close = getattr(active_stream, "close", None)
-                if callable(close):
-                    close()
-                active_stream = None
+                finally:
+                    close = getattr(active_stream, "close", None)
+                    if callable(close):
+                        close()
+                    active_stream = None
 
             if not user_added_to_rolling:
                 rolling_history.append(user_record)

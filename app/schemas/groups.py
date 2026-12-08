@@ -55,3 +55,5 @@ class GroupChatRequest(BaseModel):
     question: str = Field(..., min_length=1)
     model_id: Optional[str] = None
     user_context: Optional[dict] = None
+    permission_mode: Optional[Literal["readonly", "accept_edits", "yolo", "same_as_chat"]] = None
+    write_scope: Optional[str] = None

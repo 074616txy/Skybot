@@ -15,10 +15,13 @@ from fastapi.testclient import TestClient
 
 import app.agents.skybot as skybot_module
 import app.main as main_module
+import app.orchestration.group_runner as group_runner_module
 from app.bots.store import BotStore
 from app.core.llm.types import StreamDoneEvent, TextDeltaEvent, ToolCallData, ToolCallsReadyEvent
 from app.groups.store import GroupStore
+from app.inbox.store import InboxStore
 from app.orchestration.group_runner import MAX_HANDOFF_DEPTH, resolve_initial_targets
+from app.projects.store import ProjectStore
 
 PASSED: list[str] = []
 
@@ -85,12 +88,17 @@ def run_integration_tests():
         tmp_path = Path(tmp)
         orig_bot_store = main_module.bot_store
         orig_group_store = main_module.group_store
+        orig_project_store = main_module.project_store
+        orig_inbox_store = main_module.inbox_store
         orig_provider = skybot_module.get_provider
         orig_tools = skybot_module.aihot_mcp.get_tools_definition
+        orig_cli_stream = group_runner_module.stream_local_cli_chat
 
         try:
             main_module.bot_store = BotStore(base_dir=tmp_path / "bots")
             main_module.group_store = GroupStore(base_dir=tmp_path / "groups")
+            main_module.project_store = ProjectStore(base_dir=tmp_path / "projects")
+            main_module.inbox_store = InboxStore(storage_path=tmp_path / "inbox" / "items.json")
             skybot_module.aihot_mcp.get_tools_definition = lambda: []
 
             client = TestClient(main_module.app)
@@ -220,7 +228,84 @@ def run_integration_tests():
                 str(loop_done),
             )
 
-            # 6. 清空群聊消息 + 删除自定义群聊
+            # 6. 群聊项目工作目录透传 + 本地 CLI Bot ([SKYBOT_ASK_OWNER] + [SKYBOT_HANDOFF]) + API Bot 混合接力
+            proj_dir = tmp_path / "demo-proj"
+            proj_dir.mkdir()
+            p_res = client.post(
+                "/projects",
+                json={"id": "proj-alpha", "name": "Demo项目", "workspace_path": str(proj_dir)},
+            )
+            check("创建带工作目录的项目成功", p_res.status_code == 201, p_res.text)
+
+            client.post(
+                "/bots",
+                json={"id": "cli-lead", "name": "CLI队长", "role": "架构", "cli_agent": "agy", "is_leader": True},
+            )
+            g_mix = client.post(
+                "/groups",
+                json={
+                    "id": "mix-team",
+                    "name": "混合实战群",
+                    "project_id": "proj-alpha",
+                    "member_ids": ["cli-lead", "beta"],
+                },
+            )
+            check("创建混合 CLI+API 项目群聊成功", g_mix.status_code == 201, g_mix.text)
+
+            cli_calls: list[dict] = []
+
+            def _fake_cli_stream(**kwargs):
+                cli_calls.append(kwargs)
+                yield {"type": "status", "phase": "thinking"}
+                raw_reply = (
+                    "我已查完项目目录，需要主人确认部署环境，同时先让贝塔准备脚本。\n"
+                    "[SKYBOT_ASK_OWNER]{\"title\":\"确认是否发布到测试环境\",\"context\":\"本地构建已通过\",\"ask_type\":\"decision\",\"options\":[\"同意发布\",\"暂缓\"]}[/SKYBOT_ASK_OWNER]\n"
+                    "[SKYBOT_HANDOFF]{\"to_bot\":\"beta\",\"task\":\"整理发布检查清单\",\"reason\":\"贝塔负责执行清单\"}[/SKYBOT_HANDOFF]"
+                )
+                yield {"type": "delta", "text": "我已查完项目目录，需要主人确认部署环境，同时先让贝塔准备脚本。"}
+                yield {"type": "done", "answer": raw_reply, "trace": []}
+
+            group_runner_module.stream_local_cli_chat = _fake_cli_stream
+            skybot_module.get_provider = lambda profile: _ScriptedStreamProvider(_multi_at_handler)
+
+            r_mix = client.post(
+                "/groups/mix-team/chat/stream",
+                json={"question": "@CLI队长 检查一下项目并交接", "permission_mode": "readonly"},
+            )
+            check("混合群聊流式 200", r_mix.status_code == 200, r_mix.text)
+            mix_evs = parse_sse(r_mix.content.decode("utf-8"))
+            check(
+                "CLI Bot 收到项目工作目录与权限档位",
+                len(cli_calls) == 1
+                and cli_calls[0]["agent_id"] == "agy"
+                and cli_calls[0]["workspace_root"] == str(proj_dir)
+                and cli_calls[0]["permission_mode"] == "readonly",
+                str(cli_calls),
+            )
+            inbox_evs = [d for n, d in mix_evs if n == "inbox_created"]
+            check("CLI Bot 群聊触发 inbox_created 事件", len(inbox_evs) == 1 and inbox_evs[0]["bot_id"] == "cli-lead", str(inbox_evs))
+            mix_handoffs = [d for n, d in mix_evs if n == "handoff"]
+            check(
+                "CLI Bot [SKYBOT_HANDOFF] 成功接力给 API Bot beta",
+                len(mix_handoffs) == 1 and mix_handoffs[0]["from_bot"] == "cli-lead" and mix_handoffs[0]["to_bot"] == "beta",
+                str(mix_handoffs),
+            )
+            mix_dones = [d for n, d in mix_evs if n == "bot_done"]
+            check(
+                "CLI Bot 与 API Bot 依次完成且协议块已剥离",
+                [d["bot_id"] for d in mix_dones] == ["cli-lead", "beta"]
+                and "[SKYBOT_ASK_OWNER]" not in mix_dones[0]["answer"]
+                and "[SKYBOT_HANDOFF]" not in mix_dones[0]["answer"],
+                str(mix_dones),
+            )
+            inbox_list = client.get("/inbox").json()["items"]
+            check(
+                "群聊主动请示已落盘进收件箱并关联 group_id 与 project_id",
+                any(i["group_id"] == "mix-team" and i["project_id"] == "proj-alpha" and i["status"] == "needs_you" for i in inbox_list),
+                str(inbox_list),
+            )
+
+            # 7. 清空群聊消息 + 删除自定义群聊
             cleared = client.delete("/groups/sprint-1/messages")
             check("DELETE /groups/{id}/messages 清空历史成功", cleared.status_code == 200 and cleared.json()["messages"] == [])
             deleted = client.delete("/groups/sprint-1")
@@ -228,8 +313,11 @@ def run_integration_tests():
         finally:
             main_module.bot_store = orig_bot_store
             main_module.group_store = orig_group_store
+            main_module.project_store = orig_project_store
+            main_module.inbox_store = orig_inbox_store
             skybot_module.get_provider = orig_provider
             skybot_module.aihot_mcp.get_tools_definition = orig_tools
+            group_runner_module.stream_local_cli_chat = orig_cli_stream
 
 
 if __name__ == "__main__":

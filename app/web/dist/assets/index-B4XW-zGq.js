@@ -14745,7 +14745,7 @@ async function streamGroupChat(groupId, req, handlers, signal) {
   let buf = "";
   let terminal = false;
   function processChunk(chunk) {
-    var _a2, _b;
+    var _a2, _b, _c, _d, _e;
     const frames = (buf + chunk).split(/\r?\n\r?\n/);
     buf = frames.pop() ?? "";
     for (const frame of frames) {
@@ -14768,6 +14768,9 @@ async function streamGroupChat(groupId, req, handlers, signal) {
       if (type === "status") (_a2 = handlers.onStatus) == null ? void 0 : _a2.call(handlers, payload);
       else if (type === "delta") handlers.onDelta(payload);
       else if (type === "trace") (_b = handlers.onTrace) == null ? void 0 : _b.call(handlers, payload);
+      else if (type === "approval_required") (_c = handlers.onApprovalRequired) == null ? void 0 : _c.call(handlers, payload);
+      else if (type === "approval_resolved") (_d = handlers.onApprovalResolved) == null ? void 0 : _d.call(handlers, payload);
+      else if (type === "inbox_created") (_e = handlers.onInboxCreated) == null ? void 0 : _e.call(handlers, payload);
       else if (type === "bot_done") handlers.onBotDone(payload);
       else if (type === "handoff") handlers.onHandoff(payload);
       else if (type === "error") handlers.onError(payload);
@@ -15228,6 +15231,7 @@ const useChatStreamStore = create((set, get) => ({
   groupPhase: "idle",
   groupActiveBotId: null,
   groupToolDetail: "",
+  groupRelayChain: [],
   groupController: null,
   loadGroups: async () => {
     try {
@@ -15239,10 +15243,11 @@ const useChatStreamStore = create((set, get) => ({
     }
   },
   openGroupChat: (groupId = DEFAULT_GROUP_ID) => {
-    set({
+    set((s) => ({
       chatMode: "group",
-      activeGroupId: groupId
-    });
+      activeGroupId: groupId,
+      groupRelayChain: s.activeGroupId === groupId ? s.groupRelayChain : []
+    }));
     void get().loadGroups();
     void get().loadGroupMessages(groupId);
   },
@@ -15302,7 +15307,7 @@ const useChatStreamStore = create((set, get) => ({
     void get().loadGroups();
   },
   sendGroupMessage: async (question) => {
-    const { activeGroupId: groupId, groupController } = get();
+    const { activeGroupId: groupId, groupController, permissionMode } = get();
     if (!question.trim() || groupController) return;
     const userMsg = { id: makeId(), kind: "user", text: question, time: nowTime() };
     const ctrl = new AbortController();
@@ -15312,8 +15317,43 @@ const useChatStreamStore = create((set, get) => ({
       groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], userMsg] },
       groupPhase: "thinking",
       groupToolDetail: "",
+      groupRelayChain: [],
       groupController: ctrl
     }));
+    function markRelayActive(botId) {
+      set((s) => {
+        if (s.groupController !== ctrl || ctrl.signal.aborted) return s;
+        const chain = [...s.groupRelayChain];
+        const idx = chain.findIndex((n) => n.botId === botId && n.status !== "done");
+        if (idx >= 0) {
+          chain[idx] = { ...chain[idx], status: "active" };
+        } else {
+          chain.push({ botId, status: "active" });
+        }
+        return { groupRelayChain: chain };
+      });
+    }
+    function markRelayDone(botId) {
+      set((s) => {
+        if (s.groupController !== ctrl || ctrl.signal.aborted) return s;
+        const chain = [...s.groupRelayChain];
+        const idx = chain.findIndex((n) => n.botId === botId && n.status !== "done");
+        if (idx >= 0) {
+          chain[idx] = { ...chain[idx], status: "done" };
+        } else {
+          chain.push({ botId, status: "done" });
+        }
+        return { groupRelayChain: chain };
+      });
+    }
+    function enqueueRelayTarget(toBot, task) {
+      set((s) => {
+        if (s.groupController !== ctrl || ctrl.signal.aborted) return s;
+        return {
+          groupRelayChain: [...s.groupRelayChain, { botId: toBot, status: "queued", task }]
+        };
+      });
+    }
     function ensureTurnBubble(turnKey, botId) {
       let msgId = turnMsgIds[turnKey];
       if (!msgId) {
@@ -15331,6 +15371,7 @@ const useChatStreamStore = create((set, get) => ({
           groupActiveBotId: botId,
           groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], bubble] }
         } : s);
+        markRelayActive(botId);
       }
       return msgId;
     }
@@ -15355,7 +15396,7 @@ const useChatStreamStore = create((set, get) => ({
     }
     await streamGroupChat(
       groupId,
-      { question, model_id: null },
+      { question, model_id: null, permission_mode: permissionMode },
       {
         onStatus: (e) => {
           const botId = e.bot_id ?? DEFAULT_BOT_ID;
@@ -15380,6 +15421,44 @@ const useChatStreamStore = create((set, get) => ({
           const msgId = ensureTurnBubble(turnKey, botId);
           patchTurnBubble(msgId, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }));
         },
+        onApprovalRequired: (e) => {
+          const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID;
+          const card = {
+            id: `approval-${e.approval_id}`,
+            kind: "approval",
+            botId,
+            text: e.summary,
+            approvalId: e.approval_id,
+            approvalTool: e.tool,
+            approvalArgs: e.args,
+            approvalStatus: "pending",
+            time: nowTime()
+          };
+          set((s) => s.groupController === ctrl && !ctrl.signal.aborted ? {
+            groupActiveBotId: botId,
+            groupPhase: "tool_running",
+            groupToolDetail: `等待审批：${e.tool}`,
+            groupMessages: {
+              ...s.groupMessages,
+              [groupId]: [...s.groupMessages[groupId] ?? [], card]
+            }
+          } : s);
+          void useInboxStore.getState().loadInbox();
+        },
+        onApprovalResolved: (e) => {
+          set((s) => ({
+            groupMessages: {
+              ...s.groupMessages,
+              [groupId]: (s.groupMessages[groupId] ?? []).map(
+                (m) => m.kind === "approval" && m.approvalId === e.approval_id ? { ...m, approvalStatus: e.decision } : m
+              )
+            }
+          }));
+          void useInboxStore.getState().loadInbox();
+        },
+        onInboxCreated: () => {
+          void useInboxStore.getState().loadInbox();
+        },
         onBotDone: (e) => {
           const msgId = ensureTurnBubble(e.turn_id, e.bot_id);
           patchTurnBubble(msgId, (m) => {
@@ -15391,6 +15470,7 @@ const useChatStreamStore = create((set, get) => ({
               isStreaming: false
             };
           });
+          markRelayDone(e.bot_id);
         },
         onHandoff: (e) => {
           const strip = {
@@ -15409,6 +15489,7 @@ const useChatStreamStore = create((set, get) => ({
             groupToolDetail: `${e.from_bot} → ${e.to_bot}`,
             groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], strip] }
           } : s);
+          enqueueRelayTarget(e.to_bot, e.task);
         },
         onError: (e) => {
           const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID;
@@ -15540,7 +15621,13 @@ const useChatStreamStore = create((set, get) => ({
           (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
         );
       }
-      return { messages: next };
+      const nextGroups = {};
+      for (const [gid, list] of Object.entries(s.groupMessages)) {
+        nextGroups[gid] = list.map(
+          (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+        );
+      }
+      return { messages: next, groupMessages: nextGroups };
     });
     try {
       await resolveApprovalApi(approvalId, decision);
@@ -15706,7 +15793,13 @@ registerApprovalSyncListener((approvalId, decision) => {
         (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
       );
     }
-    return { messages: next };
+    const nextGroups = {};
+    for (const [gid, list] of Object.entries(s.groupMessages)) {
+      nextGroups[gid] = list.map(
+        (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+      );
+    }
+    return { messages: next, groupMessages: nextGroups };
   });
 });
 /**
@@ -17452,6 +17545,11 @@ function IslandPill({
   bot,
   avatarBot,
   teamBots,
+  isGroup = false,
+  groupName,
+  projectName,
+  groupMembers,
+  groupRelayChain,
   subOverride,
   isOutpost,
   isWorkingOutpost,
@@ -17463,6 +17561,8 @@ function IslandPill({
   onResolveInboxItem,
   onOpenInbox,
   onNavigateToInboxSource,
+  onManageGroupMembers,
+  onOpenProjectFiles,
   onCycleState,
   onOpenBot,
   onAbort
@@ -17533,7 +17633,12 @@ function IslandPill({
   ].join(", ");
   const isRunning = st.id === "coding" || st.id === "chatting" || st.id === "thinking" || st.id === "searching" || st.id === "handoff";
   const working = demo ? TEAM_BOTS.find((b) => b.status === "running") ?? TEAM_BOTS[1] : avatarBot ?? bot;
-  const dockBots = demo ? TEAM_BOTS : teamBots && teamBots.length > 0 ? teamBots : [bot];
+  const effectiveGroupMembers = isGroup && groupMembers && groupMembers.length > 0 ? groupMembers : void 0;
+  const dockBots = demo ? TEAM_BOTS : effectiveGroupMembers ?? (teamBots && teamBots.length > 0 ? teamBots : [bot]);
+  const extraGroupDots = !demo && isGroup && !isOutpost && effectiveGroupMembers ? effectiveGroupMembers.filter((m) => m.id !== working.id).slice(0, 2) : [];
+  const pillLabel = !demo && isGroup && !isOutpost && !isWorkingOutpost && st.id === "ready" ? `TEAM · ${(effectiveGroupMembers == null ? void 0 : effectiveGroupMembers.length) ?? dockBots.length}` : st.label;
+  const memberById = new Map(dockBots.map((m) => [m.id, m]));
+  const activeRelayChain = !demo && isGroup && groupRelayChain && groupRelayChain.length > 0 ? groupRelayChain : null;
   function handleQuickResolve(item, payload) {
     onResolveInboxItem == null ? void 0 : onResolveInboxItem(item, payload);
     setOpen(false);
@@ -17573,7 +17678,7 @@ function IslandPill({
         className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: false, glow }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "span",
             {
               onClick: (e) => {
@@ -17581,7 +17686,18 @@ function IslandPill({
                 onOpenBot(working.id);
               },
               className: "relative z-10 flex items-center",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name })
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name }),
+                extraGroupDots.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex items-center -ml-1", children: extraGroupDots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "span",
+                  {
+                    title: m.name,
+                    className: "w-2.5 h-2.5 rounded-full border border-[#020205] -ml-0.5 shrink-0",
+                    style: { backgroundColor: m.color, opacity: 0.88 }
+                  },
+                  m.id
+                )) })
+              ]
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -17590,7 +17706,7 @@ function IslandPill({
               className: "relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none",
               style: { textShadow: "0 1px 3px rgba(0,0,0,0.95)" },
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: st.label }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: pillLabel }),
                 isOutpost && needsYouCount > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0", children: [
                   "+",
                   needsYouCount - 1
@@ -17674,6 +17790,67 @@ function IslandPill({
                 !demo && isWorkingOutpost && topInProgress && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#A855F7]/10 border border-[#A855F7]/30 px-3 py-2 flex flex-col gap-1", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] font-medium text-zinc-100 truncate", children: topInProgress.title }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-purple-200/80 leading-relaxed", children: "Bot 已收到你的回应，正在后台继续推进…" })
+                ] }) }),
+                !demo && isGroup && !isOutpost && !isWorkingOutpost && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col gap-2", children: activeRelayChain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap items-center gap-1.5 text-[11px] font-mono", children: activeRelayChain.map((node, idx) => {
+                    const member = memberById.get(node.botId);
+                    const label = (member == null ? void 0 : member.name) ?? node.botId;
+                    const isNodeDone = node.status === "done";
+                    const isNodeActive = node.status === "active";
+                    return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1", children: [
+                      idx > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          style: { color: isNodeActive ? glow : isNodeDone ? (member == null ? void 0 : member.color) ?? "#E4E4E7" : "#71717A" },
+                          title: node.task || label,
+                          children: label
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          style: { color: isNodeDone ? "#10B981" : isNodeActive ? glow : "#52525B" },
+                          className: isNodeActive ? "animate-pulse" : "",
+                          children: isNodeDone ? "✓" : isNodeActive ? "●" : "○"
+                        }
+                      )
+                    ] }, `${node.botId}-${idx}`);
+                  }) }),
+                  isRunning && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-[3px] rounded-full bg-white/[0.07] overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "div",
+                    {
+                      className: "h-full rounded-full",
+                      style: {
+                        width: `${Math.min(92, Math.max(28, Math.round((activeRelayChain.filter((n) => n.status === "done").length + 0.5) / activeRelayChain.length * 100)))}%`,
+                        background: `linear-gradient(to right, ${glow}aa, ${glow})`,
+                        boxShadow: `0 0 6px ${glow}88`,
+                        animation: "progressPulse 2s ease-in-out infinite"
+                      }
+                    }
+                  ) })
+                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2 flex flex-col gap-1.5", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-400", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: projectName ? `项目：${projectName}` : "项目群聊" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: groupName || "团队群聊" })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap items-center gap-1.5", children: dockBots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => {
+                        onOpenBot(m.id);
+                        setOpen(false);
+                      },
+                      className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0", style: { backgroundColor: m.color } }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.name }),
+                        m.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[9px] text-[#F59E0B]", children: "★" })
+                      ]
+                    },
+                    m.id
+                  )) })
                 ] }) }),
                 demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex flex-col gap-2", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[11px] font-mono", children: [
@@ -17761,7 +17938,32 @@ function IslandPill({
                 ] }) }) : onAbort ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
                   onAbort();
                   setOpen(false);
-                }, className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "✕ 终止" }) }) : demo && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: st.id === "approve" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                }, className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer", children: isGroup ? "✕ 终止本轮群聊" : "✕ 终止" }) }) : !demo && isGroup && !isWorkingOutpost && (onManageGroupMembers || onOpenProjectFiles) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: [
+                  onManageGroupMembers && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => {
+                        onManageGroupMembers();
+                        setOpen(false);
+                      },
+                      className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer",
+                      children: "👥 管理群成员"
+                    }
+                  ),
+                  onOpenProjectFiles && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => {
+                        onOpenProjectFiles();
+                        setOpen(false);
+                      },
+                      className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer",
+                      children: "📁 项目文件"
+                    }
+                  )
+                ] }) : demo && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: st.id === "approve" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "✓ 批准执行" }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 拦截" })
                 ] }) : st.id === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -17985,6 +18187,11 @@ function TopBar({
   bot,
   avatarBot,
   teamBots,
+  isGroup = false,
+  groupName,
+  projectName,
+  groupMembers,
+  groupRelayChain,
   phase,
   toolDetail,
   errorDetail,
@@ -17994,6 +18201,7 @@ function TopBar({
   onToggleTrace,
   onToggleHandoff,
   onOpenRightDrawer,
+  onManageGroupMembers,
   topNeedsYou,
   topInProgress,
   needsYouCount = 0,
@@ -18010,7 +18218,7 @@ function TopBar({
   const isWorkingOutpost = !demo && !isOutpost && (phase === "idle" || phase === "error") && !!topInProgress;
   const st = demo ? ISLAND_STATES[demoIdx] : isApprovalOutpost ? APPROVE_OUTPOST_STATE : isDecisionOutpost ? NEEDS_YOU_OUTPOST_STATE : isWorkingOutpost ? WORKING_OUTPOST_STATE : LIVE_STATES[phase];
   const activeAvatarBot = avatarBot ?? bot;
-  const subOverride = isOutpost && topNeedsYou ? `${topNeedsYou.project_name || "个人对话"} · ${topNeedsYou.bot_name || activeAvatarBot.name}` : isWorkingOutpost && topInProgress ? `正在推进：${topInProgress.title}` : phase === "tool_running" && toolDetail ? `正在调用 ${toolDetail}` : phase === "error" ? errorDetail : void 0;
+  const subOverride = isOutpost && topNeedsYou ? `${topNeedsYou.project_name || "个人对话"} · ${topNeedsYou.bot_name || activeAvatarBot.name}` : isWorkingOutpost && topInProgress ? `正在推进：${topInProgress.title}` : phase === "tool_running" && toolDetail ? isGroup ? `${bot.name} · 正在调用 ${toolDetail}` : `正在调用 ${toolDetail}` : phase === "handoff" && toolDetail ? `任务交接：${toolDetail}` : phase === "error" ? errorDetail : isGroup ? phase === "idle" ? `${projectName || "项目空间"} · ${groupName || "团队群聊"} · ${(groupMembers == null ? void 0 : groupMembers.length) ?? 0} 位成员待命` : `${bot.name} · ${LIVE_STATES[phase].sub}` : void 0;
   const cycleDemo = () => setDemoIdx((i) => (i + 1) % ISLAND_STATES.length);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: `
@@ -18048,6 +18256,11 @@ function TopBar({
           bot,
           avatarBot: activeAvatarBot,
           teamBots,
+          isGroup,
+          groupName,
+          projectName,
+          groupMembers,
+          groupRelayChain,
           subOverride,
           isOutpost,
           isWorkingOutpost,
@@ -18059,6 +18272,8 @@ function TopBar({
           onResolveInboxItem,
           onOpenInbox,
           onNavigateToInboxSource,
+          onManageGroupMembers,
+          onOpenProjectFiles: () => onOpenRightDrawer("files"),
           onCycleState: cycleDemo,
           onOpenBot: (id) => onOpenRightDrawer("bot", id),
           onAbort
@@ -20306,6 +20521,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const groupPhase = useChatStreamStore((s) => s.groupPhase);
   const groupActiveBotId = useChatStreamStore((s) => s.groupActiveBotId);
   const groupToolDetail = useChatStreamStore((s) => s.groupToolDetail);
+  const groupRelayChain = useChatStreamStore((s) => s.groupRelayChain);
   const groupRunning = useChatStreamStore((s) => !!s.groupController);
   const models = useChatStreamStore((s) => s.models);
   const botProvider = useChatStreamStore((s) => s.botProviderByBot[selectedBotId] ?? "any");
@@ -20340,6 +20556,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const topInProgress = selectTopInProgress(inboxItems);
   const activeGroup = groups.find((g) => g.id === activeGroupId);
   const activeProject = activeProjectId ? projects.find((p) => p.id === activeProjectId) : void 0;
+  const groupProject = (activeGroup == null ? void 0 : activeGroup.project_id) ? projects.find((p) => p.id === activeGroup.project_id) : void 0;
+  const bannerProject = isGroup ? groupProject : activeProject;
   const enabledBotRecords = bots.filter((b) => b.enabled);
   const groupMemberRecords = ((_a = activeGroup == null ? void 0 : activeGroup.member_ids) == null ? void 0 : _a.length) ? activeGroup.member_ids.map((mid) => enabledBotRecords.find((b) => b.id === mid)).filter((b) => !!b) : enabledBotRecords;
   const groupMembers = groupMemberRecords.map(
@@ -20428,6 +20646,11 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             bot,
             avatarBot,
             teamBots: registeredTeamBots,
+            isGroup,
+            groupName: activeGroup == null ? void 0 : activeGroup.name,
+            projectName: groupProject == null ? void 0 : groupProject.name,
+            groupMembers,
+            groupRelayChain,
             phase,
             toolDetail,
             errorDetail: (_b = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _b.message,
@@ -20437,6 +20660,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             onToggleTrace: () => setShowTrace((v) => !v),
             onToggleHandoff: () => setShowHandoff((v) => !v),
             onOpenRightDrawer,
+            onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
             topNeedsYou,
             topInProgress,
             needsYouCount: inboxCounts.needs_you,
@@ -20449,14 +20673,11 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             onNavigateToInboxSource: handleNavigateFromOutpost
           }
         ),
-        !isGroup && activeProject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-1.5 h-1.5 rounded-full shrink-0 ${activeProject.workspace_path ? "bg-[#10B981]" : "bg-[#F59E0B]"}` }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "shrink-0", children: [
-            "项目：",
-            activeProject.name
-          ] }),
+        bannerProject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pt-12 pb-1.5 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? "bg-[#10B981]" : "bg-[#F59E0B]"}` }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "shrink-0", children: isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}` }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600 shrink-0", children: "·" }),
-          activeProject.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-400 font-mono truncate", title: activeProject.workspace_path, children: activeProject.workspace_path }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F59E0B] truncate", children: "未绑定本地文件夹（仅聊天模式）" })
+          bannerProject.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-400 font-mono truncate", title: bannerProject.workspace_path, children: bannerProject.workspace_path }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F59E0B] truncate", children: "未绑定本地文件夹（仅聊天模式）" })
         ] }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           MessageStream,

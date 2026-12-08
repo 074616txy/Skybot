@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   GroupMessageRecord,
+  GroupRelayNode,
   GroupSummary,
   LiveMessage,
   LiveTraceStep,
@@ -161,7 +162,7 @@ interface ChatStreamState {
   createProject: (payload: ProjectCreatePayload) => Promise<ProjectRecord>
   deleteProject: (projectId: string) => Promise<void>
 
-  // P2：真实多 Bot 群聊状态与动作
+  // P2 群聊状态与动作
   groups: GroupSummary[]
   activeGroupId: string
   groupMessages: Record<string, LiveMessage[]>
@@ -169,6 +170,7 @@ interface ChatStreamState {
   groupPhase: StreamPhase
   groupActiveBotId: string | null
   groupToolDetail: string
+  groupRelayChain: GroupRelayNode[]
   groupController: AbortController | null
   loadGroups: () => Promise<GroupSummary[]>
   openGroupChat: (groupId?: string) => void
@@ -320,6 +322,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   groupPhase: 'idle',
   groupActiveBotId: null,
   groupToolDetail: '',
+  groupRelayChain: [],
   groupController: null,
 
   loadGroups: async () => {
@@ -333,10 +336,11 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   },
 
   openGroupChat: (groupId = DEFAULT_GROUP_ID) => {
-    set({
+    set(s => ({
       chatMode: 'group',
       activeGroupId: groupId,
-    })
+      groupRelayChain: s.activeGroupId === groupId ? s.groupRelayChain : [],
+    }))
     void get().loadGroups()
     void get().loadGroupMessages(groupId)
   },
@@ -404,7 +408,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   },
 
   sendGroupMessage: async (question) => {
-    const { activeGroupId: groupId, groupController } = get()
+    const { activeGroupId: groupId, groupController, permissionMode } = get()
     if (!question.trim() || groupController) return
 
     const userMsg: LiveMessage = { id: makeId(), kind: 'user', text: question, time: nowTime() }
@@ -416,8 +420,46 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       groupMessages: { ...s.groupMessages, [groupId]: [...(s.groupMessages[groupId] ?? []), userMsg] },
       groupPhase: 'thinking',
       groupToolDetail: '',
+      groupRelayChain: [],
       groupController: ctrl,
     }))
+
+    function markRelayActive(botId: string) {
+      set(s => {
+        if (s.groupController !== ctrl || ctrl.signal.aborted) return s
+        const chain = [...s.groupRelayChain]
+        const idx = chain.findIndex(n => n.botId === botId && n.status !== 'done')
+        if (idx >= 0) {
+          chain[idx] = { ...chain[idx], status: 'active' }
+        } else {
+          chain.push({ botId, status: 'active' })
+        }
+        return { groupRelayChain: chain }
+      })
+    }
+
+    function markRelayDone(botId: string) {
+      set(s => {
+        if (s.groupController !== ctrl || ctrl.signal.aborted) return s
+        const chain = [...s.groupRelayChain]
+        const idx = chain.findIndex(n => n.botId === botId && n.status !== 'done')
+        if (idx >= 0) {
+          chain[idx] = { ...chain[idx], status: 'done' }
+        } else {
+          chain.push({ botId, status: 'done' })
+        }
+        return { groupRelayChain: chain }
+      })
+    }
+
+    function enqueueRelayTarget(toBot: string, task: string) {
+      set(s => {
+        if (s.groupController !== ctrl || ctrl.signal.aborted) return s
+        return {
+          groupRelayChain: [...s.groupRelayChain, { botId: toBot, status: 'queued', task }],
+        }
+      })
+    }
 
     function ensureTurnBubble(turnKey: string, botId: string) {
       let msgId = turnMsgIds[turnKey]
@@ -438,6 +480,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
               groupMessages: { ...s.groupMessages, [groupId]: [...(s.groupMessages[groupId] ?? []), bubble] },
             }
           : s))
+        markRelayActive(botId)
       }
       return msgId
     }
@@ -469,7 +512,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
     await streamGroupChat(
       groupId,
-      { question, model_id: null },
+      { question, model_id: null, permission_mode: permissionMode },
       {
         onStatus: e => {
           const botId = e.bot_id ?? DEFAULT_BOT_ID
@@ -498,6 +541,48 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           const msgId = ensureTurnBubble(turnKey, botId)
           patchTurnBubble(msgId, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] }))
         },
+        onApprovalRequired: e => {
+          const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID
+          const card: LiveMessage = {
+            id: `approval-${e.approval_id}`,
+            kind: 'approval',
+            botId,
+            text: e.summary,
+            approvalId: e.approval_id,
+            approvalTool: e.tool,
+            approvalArgs: e.args,
+            approvalStatus: 'pending',
+            time: nowTime(),
+          }
+          set(s => (s.groupController === ctrl && !ctrl.signal.aborted
+            ? {
+                groupActiveBotId: botId,
+                groupPhase: 'tool_running',
+                groupToolDetail: `等待审批：${e.tool}`,
+                groupMessages: {
+                  ...s.groupMessages,
+                  [groupId]: [...(s.groupMessages[groupId] ?? []), card],
+                },
+              }
+            : s))
+          void useInboxStore.getState().loadInbox()
+        },
+        onApprovalResolved: e => {
+          set(s => ({
+            groupMessages: {
+              ...s.groupMessages,
+              [groupId]: (s.groupMessages[groupId] ?? []).map(m =>
+                m.kind === 'approval' && m.approvalId === e.approval_id
+                  ? { ...m, approvalStatus: e.decision }
+                  : m,
+              ),
+            },
+          }))
+          void useInboxStore.getState().loadInbox()
+        },
+        onInboxCreated: () => {
+          void useInboxStore.getState().loadInbox()
+        },
         onBotDone: e => {
           const msgId = ensureTurnBubble(e.turn_id, e.bot_id)
           patchTurnBubble(msgId, m => ({
@@ -506,6 +591,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}),
             isStreaming: false,
           }))
+          markRelayDone(e.bot_id)
         },
         onHandoff: e => {
           const strip: LiveMessage = {
@@ -526,6 +612,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
                 groupMessages: { ...s.groupMessages, [groupId]: [...(s.groupMessages[groupId] ?? []), strip] },
               }
             : s))
+          enqueueRelayTarget(e.to_bot, e.task)
         },
         onError: e => {
           const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID
@@ -668,7 +755,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   setPermissionMode: (mode) => set({ permissionMode: mode }),
 
   resolveApproval: async (approvalId, decision) => {
-    // 乐观更新卡片状态，防止重复点击
+    // 乐观更新单聊与群聊卡片状态，防止重复点击
     set(s => {
       const next: Record<string, LiveMessage[]> = {}
       for (const [sid, list] of Object.entries(s.messages)) {
@@ -678,7 +765,15 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             : m,
         )
       }
-      return { messages: next }
+      const nextGroups: Record<string, LiveMessage[]> = {}
+      for (const [gid, list] of Object.entries(s.groupMessages)) {
+        nextGroups[gid] = list.map(m =>
+          m.kind === 'approval' && m.approvalId === approvalId
+            ? { ...m, approvalStatus: decision }
+            : m,
+        )
+      }
+      return { messages: next, groupMessages: nextGroups }
     })
     try {
       await resolveApprovalApi(approvalId, decision)
@@ -861,6 +956,14 @@ registerApprovalSyncListener((approvalId, decision) => {
           : m,
       )
     }
-    return { messages: next }
+    const nextGroups: Record<string, LiveMessage[]> = {}
+    for (const [gid, list] of Object.entries(s.groupMessages)) {
+      nextGroups[gid] = list.map(m =>
+        m.kind === 'approval' && m.approvalId === approvalId
+          ? { ...m, approvalStatus: decision }
+          : m,
+      )
+    }
+    return { messages: next, groupMessages: nextGroups }
   })
 })

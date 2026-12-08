@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { TEAM_BOTS, type TeamBot } from './chatData'
 import type { StreamPhase } from '../../stores/chatStreamStore'
-import type { InboxItemRecord, InboxResolvePayload } from '../../types/api'
+import type { GroupRelayNode, InboxItemRecord, InboxResolvePayload } from '../../types/api'
 import { OrbAvatar3D } from './OrbAvatar3D'
 
 // 记录已自动弹出的阻塞事项 key（id:updated_at），防止轮询时对用户手动暂存收起的事项反复打扰
@@ -257,8 +257,10 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
-  st, demo, bot, avatarBot, teamBots, subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
+  st, demo, bot, avatarBot, teamBots, isGroup = false, groupName, projectName, groupMembers, groupRelayChain,
+  subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
   resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
+  onManageGroupMembers, onOpenProjectFiles,
   onCycleState, onOpenBot, onAbort,
 }: {
   st: IslandState
@@ -266,6 +268,11 @@ function IslandPill({
   bot: TeamBot
   avatarBot?: TeamBot
   teamBots?: TeamBot[]
+  isGroup?: boolean
+  groupName?: string
+  projectName?: string
+  groupMembers?: TeamBot[]
+  groupRelayChain?: GroupRelayNode[]
   subOverride?: string
   isOutpost?: boolean
   isWorkingOutpost?: boolean
@@ -277,6 +284,8 @@ function IslandPill({
   onResolveInboxItem?: (item: InboxItemRecord, payload: InboxResolvePayload) => void
   onOpenInbox?: () => void
   onNavigateToInboxSource?: (item: InboxItemRecord) => void
+  onManageGroupMembers?: () => void
+  onOpenProjectFiles?: () => void
   onCycleState: () => void
   onOpenBot: (id: string) => void
   onAbort?: () => void
@@ -358,7 +367,18 @@ function IslandPill({
 
   const isRunning = st.id === 'coding' || st.id === 'chatting' || st.id === 'thinking' || st.id === 'searching' || st.id === 'handoff'
   const working = demo ? TEAM_BOTS.find(b => b.status === 'running') ?? TEAM_BOTS[1] : (avatarBot ?? bot)
-  const dockBots = demo ? TEAM_BOTS : (teamBots && teamBots.length > 0 ? teamBots : [bot])
+  const effectiveGroupMembers = isGroup && groupMembers && groupMembers.length > 0 ? groupMembers : undefined
+  const dockBots = demo
+    ? TEAM_BOTS
+    : effectiveGroupMembers ?? (teamBots && teamBots.length > 0 ? teamBots : [bot])
+  const extraGroupDots = !demo && isGroup && !isOutpost && effectiveGroupMembers
+    ? effectiveGroupMembers.filter(m => m.id !== working.id).slice(0, 2)
+    : []
+  const pillLabel = !demo && isGroup && !isOutpost && !isWorkingOutpost && st.id === 'ready'
+    ? `TEAM · ${effectiveGroupMembers?.length ?? dockBots.length}`
+    : st.label
+  const memberById = new Map<string, TeamBot>(dockBots.map(m => [m.id, m]))
+  const activeRelayChain = !demo && isGroup && groupRelayChain && groupRelayChain.length > 0 ? groupRelayChain : null
 
   function handleQuickResolve(item: InboxItemRecord, payload: InboxResolvePayload) {
     onResolveInboxItem?.(item, payload)
@@ -397,19 +417,31 @@ function IslandPill({
         className="relative z-40 flex items-center justify-between px-3 cursor-pointer select-none"
       >
         <StarField dimmed={false} glow={glow} />
-        {/* 左：3D 活体豆豆眼 IP（绑定注册 Bot 头像色） */}
+        {/* 左：3D 活体豆豆眼 IP（单聊绑定当前 Bot，群聊附带成员微缩队列点） */}
         <span
           onClick={e => { e.stopPropagation(); onOpenBot(working.id) }}
           className="relative z-10 flex items-center"
         >
           <OrbAvatar3D color={working.color} size={20} mood={st.id} interactive title={working.name} />
+          {extraGroupDots.length > 0 && (
+            <span className="flex items-center -ml-1">
+              {extraGroupDots.map(m => (
+                <span
+                  key={m.id}
+                  title={m.name}
+                  className="w-2.5 h-2.5 rounded-full border border-[#020205] -ml-0.5 shrink-0"
+                  style={{ backgroundColor: m.color, opacity: 0.88 }}
+                />
+              ))}
+            </span>
+          )}
         </span>
         {/* 中：状态标签 */}
         <span
           className="relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none"
           style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
         >
-          <span className="truncate">{st.label}</span>
+          <span className="truncate">{pillLabel}</span>
           {isOutpost && needsYouCount > 1 && (
             <span className="text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0">
               +{needsYouCount - 1}
@@ -521,6 +553,74 @@ function IslandPill({
                 </div>
               </div>
             )}
+            {/* 群聊真实 A2A 协作接力链 / 项目小队成员排班 */}
+            {!demo && isGroup && !isOutpost && !isWorkingOutpost && (
+              <div className="px-4 pb-3 flex flex-col gap-2">
+                {activeRelayChain ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                      {activeRelayChain.map((node, idx) => {
+                        const member = memberById.get(node.botId)
+                        const label = member?.name ?? node.botId
+                        const isNodeDone = node.status === 'done'
+                        const isNodeActive = node.status === 'active'
+                        return (
+                          <span key={`${node.botId}-${idx}`} className="inline-flex items-center gap-1">
+                            {idx > 0 && <span className="text-zinc-600">──▶</span>}
+                            <span
+                              style={{ color: isNodeActive ? glow : isNodeDone ? (member?.color ?? '#E4E4E7') : '#71717A' }}
+                              title={node.task || label}
+                            >
+                              {label}
+                            </span>
+                            <span
+                              style={{ color: isNodeDone ? '#10B981' : isNodeActive ? glow : '#52525B' }}
+                              className={isNodeActive ? 'animate-pulse' : ''}
+                            >
+                              {isNodeDone ? '✓' : isNodeActive ? '●' : '○'}
+                            </span>
+                          </span>
+                        )
+                      })}
+                    </div>
+                    {isRunning && (
+                      <div className="h-[3px] rounded-full bg-white/[0.07] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.min(92, Math.max(28, Math.round((activeRelayChain.filter(n => n.status === 'done').length + 0.5) / activeRelayChain.length * 100)))}%`,
+                            background: `linear-gradient(to right, ${glow}aa, ${glow})`,
+                            boxShadow: `0 0 6px ${glow}88`,
+                            animation: 'progressPulse 2s ease-in-out infinite',
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[10.5px] text-zinc-400">
+                      <span className="truncate">{projectName ? `项目：${projectName}` : '项目群聊'}</span>
+                      <span className="text-zinc-500 shrink-0">{groupName || '团队群聊'}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {dockBots.map(m => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => { onOpenBot(m.id); setOpen(false) }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-200 transition-colors cursor-pointer"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: m.color }} />
+                          <span>{m.name}</span>
+                          {m.isLeader && <span className="text-[9px] text-[#F59E0B]">★</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             {demo && <div className="px-4 pb-3 flex flex-col gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-mono">
                 <span className="text-[#F5E6C8]">白珑</span>
@@ -613,7 +713,30 @@ function IslandPill({
               </div>
             ) : onAbort ? (
               <div className="px-4 pb-3 flex items-center justify-center">
-                <button type="button" onClick={() => { onAbort(); setOpen(false) }} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors">✕ 终止</button>
+                <button type="button" onClick={() => { onAbort(); setOpen(false) }} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer">
+                  {isGroup ? '✕ 终止本轮群聊' : '✕ 终止'}
+                </button>
+              </div>
+            ) : !demo && isGroup && !isWorkingOutpost && (onManageGroupMembers || onOpenProjectFiles) ? (
+              <div className="px-4 pb-3 flex items-center justify-center gap-2">
+                {onManageGroupMembers && (
+                  <button
+                    type="button"
+                    onClick={() => { onManageGroupMembers(); setOpen(false) }}
+                    className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    👥 管理群成员
+                  </button>
+                )}
+                {onOpenProjectFiles && (
+                  <button
+                    type="button"
+                    onClick={() => { onOpenProjectFiles(); setOpen(false) }}
+                    className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer"
+                  >
+                    📁 项目文件
+                  </button>
+                )}
               </div>
             ) : demo && <div className="px-4 pb-3 flex items-center justify-center gap-2">
               {st.id === 'approve' ? (
@@ -782,8 +905,9 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 
 // ── TopBar ───────────────────────────────────────────────────────────────────
 export function TopBar({
-  demo, bot, avatarBot, teamBots, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
-  onToggleTrace, onToggleHandoff, onOpenRightDrawer,
+  demo, bot, avatarBot, teamBots, isGroup = false, groupName, projectName, groupMembers, groupRelayChain,
+  phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
+  onToggleTrace, onToggleHandoff, onOpenRightDrawer, onManageGroupMembers,
   topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
   onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
 }: {
@@ -791,6 +915,11 @@ export function TopBar({
   bot: TeamBot
   avatarBot?: TeamBot
   teamBots?: TeamBot[]
+  isGroup?: boolean
+  groupName?: string
+  projectName?: string
+  groupMembers?: TeamBot[]
+  groupRelayChain?: GroupRelayNode[]
   phase: StreamPhase
   toolDetail?: string
   errorDetail?: string
@@ -798,6 +927,7 @@ export function TopBar({
   showTrace: boolean; showHandoff: boolean
   onToggleTrace: () => void; onToggleHandoff: () => void
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
+  onManageGroupMembers?: () => void
   topNeedsYou?: InboxItemRecord | null
   topInProgress?: InboxItemRecord | null
   needsYouCount?: number
@@ -830,10 +960,16 @@ export function TopBar({
     : isWorkingOutpost && topInProgress
       ? `正在推进：${topInProgress.title}`
       : phase === 'tool_running' && toolDetail
-        ? `正在调用 ${toolDetail}`
-        : phase === 'error'
-          ? errorDetail
-          : undefined
+        ? (isGroup ? `${bot.name} · 正在调用 ${toolDetail}` : `正在调用 ${toolDetail}`)
+        : phase === 'handoff' && toolDetail
+          ? `任务交接：${toolDetail}`
+          : phase === 'error'
+            ? errorDetail
+            : isGroup
+              ? (phase === 'idle'
+                ? `${projectName || '项目空间'} · ${groupName || '团队群聊'} · ${groupMembers?.length ?? 0} 位成员待命`
+                : `${bot.name} · ${LIVE_STATES[phase].sub}`)
+              : undefined
   const cycleDemo = () => setDemoIdx(i => (i + 1) % ISLAND_STATES.length)
 
   return (
@@ -875,6 +1011,11 @@ export function TopBar({
           bot={bot}
           avatarBot={activeAvatarBot}
           teamBots={teamBots}
+          isGroup={isGroup}
+          groupName={groupName}
+          projectName={projectName}
+          groupMembers={groupMembers}
+          groupRelayChain={groupRelayChain}
           subOverride={subOverride}
           isOutpost={isOutpost}
           isWorkingOutpost={isWorkingOutpost}
@@ -886,6 +1027,8 @@ export function TopBar({
           onResolveInboxItem={onResolveInboxItem}
           onOpenInbox={onOpenInbox}
           onNavigateToInboxSource={onNavigateToInboxSource}
+          onManageGroupMembers={onManageGroupMembers}
+          onOpenProjectFiles={() => onOpenRightDrawer('files')}
           onCycleState={cycleDemo}
           onOpenBot={id => onOpenRightDrawer('bot', id)}
           onAbort={onAbort}

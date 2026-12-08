@@ -312,6 +312,9 @@ export interface GroupStreamHandlers {
   onStatus?: (e: SSEGroupStatusEvent) => void
   onDelta:   (e: SSEGroupDeltaEvent)  => void
   onTrace?:  (e: SSEGroupTraceEvent)  => void
+  onApprovalRequired?: (e: SSEApprovalRequiredEvent) => void
+  onApprovalResolved?: (e: SSEApprovalResolvedEvent) => void
+  onInboxCreated?: (e: SSEInboxCreatedEvent) => void
   onBotDone: (e: SSEGroupBotDoneEvent) => void
   onHandoff: (e: SSEHandoffEvent) => void
   onDone:    (e: SSEGroupDoneEvent)   => void
@@ -378,6 +381,9 @@ export async function streamGroupChat(
       if (type === 'status') handlers.onStatus?.(payload as unknown as SSEGroupStatusEvent)
       else if (type === 'delta') handlers.onDelta(payload as unknown as SSEGroupDeltaEvent)
       else if (type === 'trace') handlers.onTrace?.(payload as unknown as SSEGroupTraceEvent)
+      else if (type === 'approval_required') handlers.onApprovalRequired?.(payload as unknown as SSEApprovalRequiredEvent)
+      else if (type === 'approval_resolved') handlers.onApprovalResolved?.(payload as unknown as SSEApprovalResolvedEvent)
+      else if (type === 'inbox_created') handlers.onInboxCreated?.(payload as unknown as SSEInboxCreatedEvent)
       else if (type === 'bot_done') handlers.onBotDone(payload as unknown as SSEGroupBotDoneEvent)
       else if (type === 'handoff') handlers.onHandoff(payload as unknown as SSEHandoffEvent)
       else if (type === 'error') handlers.onError(payload as unknown as SSEErrorEvent)
