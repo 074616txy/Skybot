@@ -136,6 +136,7 @@ def test_backend_last_message_previews() -> None:
 def test_frontend_route_a_contracts_and_bundle() -> None:
     src_dir = main_module.WEB_DIR / "src"
     sidebar_ts = (src_dir / "components" / "SecondarySidebar.tsx").read_text(encoding="utf-8")
+    styles_css = (src_dir / "styles.css").read_text(encoding="utf-8")
     rail_ts = (src_dir / "components" / "NavRail.tsx").read_text(encoding="utf-8")
     app_ts = (src_dir / "App.tsx").read_text(encoding="utf-8")
 
@@ -147,8 +148,21 @@ def test_frontend_route_a_contracts_and_bundle() -> None:
         "onCollapse",
         "session_kind === 'task'",
         "助手事项",
+        'data-sidebar-tabs="true"',
+        'data-tab-indicator="true"',
+        "data-primary-tab",
+        'data-project-subtabs="true"',
+        'data-subtab-indicator="true"',
+        "data-project-card",
+        "data-project-back",
+        "animate-page-enter-right",
+        "animate-page-enter-left",
+        "grid-rows-[1fr]",
     ):
         check(f"SecondarySidebar.tsx 包含 {marker!r}", marker in sidebar_ts)
+
+    for kf in ("skybot-page-enter-right", "skybot-page-enter-left"):
+        check(f"styles.css 包含关键帧 {kf!r}", kf in styles_css)
 
     check("SecondarySidebar.tsx 移除旧版臃肿 TeamSection/ProjectFolder", "TeamSection" not in sidebar_ts and "ProjectFolder" not in sidebar_ts)
     check("NavRail.tsx 包含 inbox 视图与 needs_you 角标", "'inbox'" in rail_ts and "needs_you" in rail_ts)
@@ -166,11 +180,17 @@ def test_frontend_route_a_contracts_and_bundle() -> None:
     client = TestClient(main_module.app)
     ui_html = client.get("/ui").text
     js_match = re.search(r'src="(/ui/static/[^"]+\.js)"', ui_html)
+    css_match = re.search(r'href="(/ui/static/[^"]+\.css)"', ui_html)
     check("构建页面声明 JS 入口", js_match is not None)
+    check("构建页面声明 CSS 入口", css_match is not None)
     if js_match:
         js_text = client.get(js_match.group(1)).text
-        for phrase in ("搜索消息、助手或项目", "stream-with-project-filters", "展开消息栏"):
-            check(f"构建产物 JS 包含路线 A 标记/文案 {phrase!r}", phrase in js_text)
+        for phrase in ("搜索消息、助手或项目", "stream-with-project-filters", "展开消息栏", "项目列表", "animate-page-enter-right"):
+            check(f"构建产物 JS 包含标记/文案 {phrase!r}", phrase in js_text)
+    if css_match:
+        css_text = client.get(css_match.group(1)).text
+        for phrase in ("skybot-page-enter-right", "skybot-page-enter-left"):
+            check(f"构建产物 CSS 包含动画 {phrase!r}", phrase in css_text)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type RefObject,
+} from 'react'
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CornerDownLeft,
   Crown,
   Folder,
+  FolderOpen,
   Globe,
   Hash,
   Home,
@@ -35,20 +46,36 @@ import type {
   SessionSummary,
 } from '../types/api'
 
-type FilterMode = 'all' | 'dm' | string
+type PrimaryTab = 'all' | 'dm' | 'projects'
+type ProjectSubTab = 'list' | 'groups' | 'chats'
+type TransitionDir = 'right' | 'left'
 type BotStatus = 'online' | 'running' | 'idle'
+
+const PRIMARY_TABS: ReadonlyArray<{ id: PrimaryTab; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'dm', label: '私信' },
+  { id: 'projects', label: '项目' },
+]
+
+const PROJECT_SUB_TABS: ReadonlyArray<{ id: ProjectSubTab; label: string }> = [
+  { id: 'list', label: '项目列表' },
+  { id: 'groups', label: '群聊' },
+  { id: 'chats', label: '单聊' },
+]
 
 const NEW_BOT_COLORS = ['#10B981', '#C4B5FD', '#93C5FD', '#FDBA74', '#FDA4AF', '#F5E6C8']
 const RECENT_PERSONAL_CHATS_LIMIT = 3
-const STORAGE_FILTER_KEY = 'skybot.sidebar_filter'
+const STORAGE_TAB_KEY = 'skybot.sidebar_tab'
 
 function homeSessionId(botId: string): string {
   return `skybot-${botId}`
 }
 
-function loadStoredFilter(): FilterMode {
+function loadStoredTab(): PrimaryTab {
   try {
-    return localStorage.getItem(STORAGE_FILTER_KEY) || 'all'
+    const val = localStorage.getItem(STORAGE_TAB_KEY)
+    if (val === 'all' || val === 'dm' || val === 'projects') return val
+    return 'all'
   } catch {
     return 'all'
   }
@@ -96,6 +123,55 @@ function extractLivePreview(msgs?: LiveMessage[]): string {
     if (candidate) return candidate
   }
   return ''
+}
+
+function useSlidingIndicator<T extends string>(
+  activeKey: T,
+  containerRef: RefObject<HTMLDivElement | null>,
+  itemRefs: MutableRefObject<Partial<Record<T, HTMLButtonElement | null>>>,
+  enabled = true,
+) {
+  const [rect, setRect] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  })
+  const [animate, setAnimate] = useState(false)
+
+  const measure = useCallback(() => {
+    if (!enabled) return
+    const btn = itemRefs.current[activeKey]
+    if (!btn) return
+    const nextLeft = btn.offsetLeft
+    const nextWidth = btn.offsetWidth
+    if (nextWidth <= 0) return
+    setRect(prev => {
+      if (prev.ready && prev.left === nextLeft && prev.width === nextWidth) return prev
+      return { left: nextLeft, width: nextWidth, ready: true }
+    })
+  }, [activeKey, enabled, itemRefs])
+
+  useLayoutEffect(() => {
+    measure()
+    if (!enabled) {
+      setAnimate(false)
+      return
+    }
+    const raf = requestAnimationFrame(() => setAnimate(true))
+    return () => cancelAnimationFrame(raf)
+  }, [measure, enabled])
+
+  useEffect(() => {
+    if (!enabled) return
+    const el = containerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measure())
+    observer.observe(el)
+    if (el.parentElement) observer.observe(el.parentElement)
+    return () => observer.disconnect()
+  }, [containerRef, enabled, measure])
+
+  return { ...rect, animate }
 }
 
 function BotAvatar({
@@ -169,8 +245,23 @@ interface GroupStreamEntry extends StreamEntryBase {
 
 type StreamEntry = BotStreamEntry | TaskStreamEntry | ProjectChatStreamEntry | GroupStreamEntry
 
+interface ProjectCardSummary {
+  project: ProjectRecord
+  groupCount: number
+  chatCount: number
+  timeIso: string
+  sortTs: number
+  preview: string
+  searchText: string
+}
+
 export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
-  const [filterMode, setFilterMode] = useState<FilterMode>(loadStoredFilter)
+  const [activeTab, setActiveTab] = useState<PrimaryTab>(loadStoredTab)
+  const [projectSubTab, setProjectSubTab] = useState<ProjectSubTab>('list')
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [transitionDir, setTransitionDir] = useState<TransitionDir>('right')
+  const [hasNavigated, setHasNavigated] = useState(false)
+
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedBots, setExpandedBots] = useState<Record<string, boolean>>({})
   const [showOlderBots, setShowOlderBots] = useState<Record<string, boolean>>({})
@@ -200,6 +291,10 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
 
   const plusMenuRef = useRef<HTMLDivElement>(null)
   const projectMenuRef = useRef<HTMLDivElement>(null)
+  const primaryTabsRef = useRef<HTMLDivElement | null>(null)
+  const primaryBtnRefs = useRef<Partial<Record<PrimaryTab, HTMLButtonElement | null>>>({})
+  const subTabsRef = useRef<HTMLDivElement | null>(null)
+  const subBtnRefs = useRef<Partial<Record<ProjectSubTab, HTMLButtonElement | null>>>({})
 
   const projects = useChatStreamStore(s => s.projects)
   const sessions = useChatStreamStore(s => s.sessions)
@@ -247,18 +342,15 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_FILTER_KEY, filterMode)
+      localStorage.setItem(STORAGE_TAB_KEY, activeTab)
     } catch {}
-  }, [filterMode])
+  }, [activeTab])
 
-  // 当项目被删除时自动回退到「全部」
   useEffect(() => {
-    if (filterMode !== 'all' && filterMode !== 'dm' && projects.length > 0) {
-      if (!projects.some(p => p.id === filterMode)) {
-        setFilterMode('all')
-      }
+    if (selectedProjectId && projects.length > 0 && !projects.some(p => p.id === selectedProjectId)) {
+      setSelectedProjectId(null)
     }
-  }, [filterMode, projects])
+  }, [projects, selectedProjectId])
 
   useEffect(() => {
     if (!creatingBot) return
@@ -292,10 +384,18 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     }
   }, [plusMenuOpen, projectMenuOpen])
 
-  const selectedProject: ProjectRecord | undefined =
-    filterMode !== 'all' && filterMode !== 'dm'
-      ? projects.find(p => p.id === filterMode)
-      : undefined
+  const selectedProject: ProjectRecord | undefined = useMemo(
+    () => (selectedProjectId ? projects.find(p => p.id === selectedProjectId) : undefined),
+    [projects, selectedProjectId],
+  )
+
+  const primaryRect = useSlidingIndicator(activeTab, primaryTabsRef, primaryBtnRefs, true)
+  const subRect = useSlidingIndicator(
+    projectSubTab,
+    subTabsRef,
+    subBtnRefs,
+    activeTab === 'projects' && !selectedProject,
+  )
 
   const projectMap = useMemo(() => {
     const map: Record<string, ProjectRecord> = {}
@@ -311,7 +411,6 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
 
   const enabledBots = useMemo(() => bots.filter(b => b.enabled), [bots])
 
-  // 若当前打开了尚未落盘的新个人/项目单聊，切入对应 Bot 展开或流展示
   const isUnsavedActiveSession = useMemo(() => {
     if (chatMode !== 'single' || !activeSessionId) return false
     if (sessions.some(s => s.session_id === activeSessionId)) return false
@@ -319,12 +418,67 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     return true
   }, [activeProjectId, activeSessionId, chatMode, selectedBotId, sessions])
 
+  function handleSelectPrimaryTab(next: PrimaryTab) {
+    if (next === activeTab) {
+      if (next === 'projects' && selectedProjectId !== null) {
+        setTransitionDir('left')
+        setHasNavigated(true)
+        setSelectedProjectId(null)
+        setPickingProjectBot(false)
+      }
+      return
+    }
+    const order: PrimaryTab[] = ['all', 'dm', 'projects']
+    setTransitionDir(order.indexOf(next) > order.indexOf(activeTab) ? 'right' : 'left')
+    setHasNavigated(true)
+    setActiveTab(next)
+    setPickingProjectBot(false)
+    setProjectMenuOpen(false)
+  }
+
+  function handleSelectProjectSubTab(next: ProjectSubTab) {
+    if (next === projectSubTab) return
+    const order: ProjectSubTab[] = ['list', 'groups', 'chats']
+    setTransitionDir(order.indexOf(next) > order.indexOf(projectSubTab) ? 'right' : 'left')
+    setHasNavigated(true)
+    setProjectSubTab(next)
+    setPickingProjectBot(false)
+  }
+
+  function handleEnterProject(projectId: string) {
+    setTransitionDir('right')
+    setHasNavigated(true)
+    setActiveTab('projects')
+    setSelectedProjectId(projectId)
+    setPickingProjectBot(false)
+    setProjectMenuOpen(false)
+  }
+
+  function handleBackToProjectList() {
+    setTransitionDir('left')
+    setHasNavigated(true)
+    setSelectedProjectId(null)
+    setProjectSubTab('list')
+    setPickingProjectBot(false)
+  }
+
   const streamEntries = useMemo<StreamEntry[]>(() => {
     const entries: StreamEntry[] = []
-    const isSpecificProject = !!selectedProject
 
-    // 1. Bot 主私信（all 与 dm 可见）
-    if (!isSpecificProject) {
+    const showBots = activeTab === 'all' || activeTab === 'dm'
+    const showTasks =
+      activeTab === 'all'
+      || activeTab === 'dm'
+      || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'chats'))
+    const showProjectChats =
+      activeTab === 'all'
+      || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'chats'))
+    const showGroups =
+      activeTab === 'all'
+      || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'groups'))
+
+    // 1. Bot 主私信
+    if (showBots) {
       for (const botRec of enabledBots) {
         const homeId = homeSessionId(botRec.id)
         const homeSession = sessions.find(s => s.session_id === homeId)
@@ -370,48 +524,56 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     }
 
     // 2. 助手事项子会话（task）
-    for (const s of sessions) {
-      if (s.session_kind !== 'task' || s.archived) continue
-      if (filterMode === 'dm' && s.project_id) continue
-      if (isSpecificProject && s.project_id !== filterMode) continue
+    if (showTasks) {
+      for (const s of sessions) {
+        if (s.session_kind !== 'task' || s.archived) continue
+        if (activeTab === 'dm' && s.project_id) continue
+        if (activeTab === 'projects') {
+          if (selectedProject) {
+            if (s.project_id !== selectedProject.id) continue
+          } else if (!s.project_id) {
+            continue
+          }
+        }
 
-      const botRec = s.bot_id ? botMap[s.bot_id] : undefined
-      const projName = s.project_id ? projectMap[s.project_id]?.name : undefined
-      const linkedInbox = s.inbox_item_id
-        ? inboxItems.find(it => it.id === s.inbox_item_id)
-        : undefined
-      const livePreview = extractLivePreview(messagesBySession[s.session_id])
-      const preview =
-        livePreview
-        || collapseText(s.last_message_preview)
-        || collapseText(linkedInbox?.body)
-        || s.title
-      const timeIso = s.updated_at
-      const sortTs = Date.parse(timeIso || '') || 0
+        const botRec = s.bot_id ? botMap[s.bot_id] : undefined
+        const projName = s.project_id ? projectMap[s.project_id]?.name : undefined
+        const linkedInbox = s.inbox_item_id
+          ? inboxItems.find(it => it.id === s.inbox_item_id)
+          : undefined
+        const livePreview = extractLivePreview(messagesBySession[s.session_id])
+        const preview =
+          livePreview
+          || collapseText(s.last_message_preview)
+          || collapseText(linkedInbox?.body)
+          || s.title
+        const timeIso = s.updated_at
+        const sortTs = Date.parse(timeIso || '') || 0
 
-      entries.push({
-        key: `task:${s.session_id}`,
-        kind: 'task',
-        session: s,
-        botRecord: botRec,
-        projectName: projName,
-        needsYou: linkedInbox?.status === 'needs_you',
-        preview,
-        timeIso,
-        sortTs,
-        rank: 2,
-        searchText: [s.title, preview, botRec?.name, projName, '助手事项']
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase(),
-      })
+        entries.push({
+          key: `task:${s.session_id}`,
+          kind: 'task',
+          session: s,
+          botRecord: botRec,
+          projectName: projName,
+          needsYou: linkedInbox?.status === 'needs_you',
+          preview,
+          timeIso,
+          sortTs,
+          rank: 2,
+          searchText: [s.title, preview, botRec?.name, projName, '助手事项']
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase(),
+        })
+      }
     }
 
-    // 3. 项目隔离单聊（project_id 非空且非 task）
-    if (filterMode !== 'dm') {
+    // 3. 项目隔离单聊
+    if (showProjectChats) {
       for (const s of sessions) {
         if (!s.project_id || s.session_kind === 'task' || s.archived) continue
-        if (isSpecificProject && s.project_id !== filterMode) continue
+        if (activeTab === 'projects' && selectedProject && s.project_id !== selectedProject.id) continue
 
         const botRec = s.bot_id ? botMap[s.bot_id] : undefined
         const projName = projectMap[s.project_id]?.name
@@ -440,10 +602,9 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
         })
       }
 
-      // 刚新建但尚未落盘的项目单聊，立即展示保证有反馈
       if (isUnsavedActiveSession && activeProjectId) {
-        const matchesFilter = !isSpecificProject || activeProjectId === filterMode
-        if (matchesFilter) {
+        const matchesProject = !selectedProject || activeProjectId === selectedProject.id
+        if (matchesProject) {
           const botRec = botMap[selectedBotId]
           const projName = projectMap[activeProjectId]?.name
           const nowIso = new Date().toISOString()
@@ -469,11 +630,14 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
           })
         }
       }
+    }
 
-      // 4. 项目群聊
+    // 4. 项目群聊
+    if (showGroups) {
       for (const g of groups) {
         const gProjectId = g.project_id || DEFAULT_PROJECT_ID
-        if (isSpecificProject && gProjectId !== filterMode) continue
+        if (activeTab === 'projects' && selectedProject && gProjectId !== selectedProject.id) continue
+
         const projName = projectMap[gProjectId]?.name
         const livePreview = extractLivePreview(groupMessages[g.id])
         const preview =
@@ -513,23 +677,88 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   }, [
     activeProjectId,
     activeSessionId,
+    activeTab,
     botMap,
     controllers,
     enabledBots,
-    filterMode,
     groupMessages,
     groups,
     inboxItems,
     isUnsavedActiveSession,
     messagesBySession,
     projectMap,
+    projectSubTab,
     searchQuery,
     selectedBotId,
     selectedProject,
     sessions,
   ])
 
-  /** 对齐 Orca「浏览文件夹...」：直接调系统原生文件夹选择器，选中即加入并切换到该项目筛选 */
+  const projectCards = useMemo<ProjectCardSummary[]>(() => {
+    const cards: ProjectCardSummary[] = []
+    for (const proj of projects) {
+      const projGroups = groups.filter(g => (g.project_id || DEFAULT_PROJECT_ID) === proj.id)
+      const projChats = sessions.filter(s => s.project_id === proj.id && !s.archived)
+
+      let latestIso = proj.updated_at || proj.created_at
+      let latestTs = Date.parse(latestIso || '') || 0
+      let latestPreview = ''
+
+      for (const g of projGroups) {
+        const gIso = g.updated_at || g.created_at
+        const gTs = Date.parse(gIso || '') || 0
+        const live = extractLivePreview(groupMessages[g.id])
+        const snippet = live || collapseText(g.last_message_preview)
+        if (snippet && gTs >= latestTs) {
+          latestTs = gTs
+          latestIso = gIso
+          latestPreview = `${g.name}: ${snippet}`
+        }
+      }
+      for (const s of projChats) {
+        const sTs = Date.parse(s.updated_at || '') || 0
+        const live = extractLivePreview(messagesBySession[s.session_id])
+        const snippet = live || collapseText(s.last_message_preview)
+        if (snippet && sTs >= latestTs) {
+          latestTs = sTs
+          latestIso = s.updated_at
+          latestPreview = `${s.title}: ${snippet}`
+        }
+      }
+
+      const preview = latestPreview || proj.workspace_path || '未绑定本地目录'
+      cards.push({
+        project: proj,
+        groupCount: projGroups.length,
+        chatCount: projChats.length,
+        timeIso: latestIso,
+        sortTs: latestTs,
+        preview,
+        searchText: [
+          proj.name,
+          proj.workspace_path,
+          preview,
+          ...projGroups.map(g => g.name),
+          ...projChats.map(s => s.title),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase(),
+      })
+    }
+
+    const q = searchQuery.trim().toLowerCase()
+    const filtered = q ? cards.filter(c => c.searchText.includes(q)) : cards
+    filtered.sort((a, b) => {
+      if (b.sortTs !== a.sortTs) return b.sortTs - a.sortTs
+      if (a.project.id === DEFAULT_PROJECT_ID) return -1
+      if (b.project.id === DEFAULT_PROJECT_ID) return 1
+      return a.project.name.localeCompare(b.project.name)
+    })
+    return filtered
+  }, [groupMessages, groups, messagesBySession, projects, searchQuery, sessions])
+
+  /** 对齐 Orca「浏览文件夹...」：直接调系统原生文件夹选择器，选中即加入并滑入该项目详情页 */
   async function handleBrowseFolder() {
     if (pickingFolder) return
     setPlusMenuOpen(false)
@@ -544,7 +773,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
           name: folderName,
           workspace_path: res.path,
         })
-        setFilterMode(created.id)
+        handleEnterProject(created.id)
       }
     } catch (err) {
       setProjErr((err as Error).message)
@@ -555,11 +784,14 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
 
   function handleMenuNewChat() {
     setPlusMenuOpen(false)
-    if (selectedProject) {
+    if (activeTab === 'projects' && selectedProject) {
       setPickingProjectBot(true)
       return
     }
     createNewSession(undefined, null)
+    if (activeTab === 'projects') {
+      handleSelectPrimaryTab('all')
+    }
     setActiveView('chat')
   }
 
@@ -587,8 +819,11 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       setNewProvider('any')
       setNewCliAgent('')
       setCreatingBot(false)
-      if (selectedProject) {
-        setFilterMode('all')
+      if (activeTab === 'projects') {
+        setTransitionDir('left')
+        setHasNavigated(true)
+        setActiveTab('all')
+        setSelectedProjectId(null)
       }
       openSingleChat(created.id, homeSessionId(created.id), null)
       setActiveView('chat')
@@ -602,11 +837,381 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   async function handleDeleteSelectedProject() {
     if (!selectedProject || selectedProject.id === DEFAULT_PROJECT_ID) return
     const targetId = selectedProject.id
-    setFilterMode('all')
+    handleBackToProjectList()
     await deleteProject(targetId)
     void loadGroups()
     void loadSessions()
   }
+
+  function renderProjectBadge(projectId: string | null | undefined, projectName?: string) {
+    const showBadge = activeTab !== 'projects' || !selectedProject
+    if (!showBadge || !projectId || !projectName) return null
+    return (
+      <button
+        type="button"
+        onClick={e => {
+          e.stopPropagation()
+          handleEnterProject(projectId)
+        }}
+        title={`进入项目「${projectName}」`}
+        className="px-1.5 py-0.2 rounded bg-[#161616] border border-[#262626] hover:border-[#10B981]/45 text-[10px] text-zinc-400 hover:text-zinc-200 shrink-0 max-w-[76px] truncate transition-colors cursor-pointer"
+      >
+        {projectName}
+      </button>
+    )
+  }
+
+  function renderStreamEntry(entry: StreamEntry) {
+    if (entry.kind === 'bot') {
+      const botRec = entry.botRecord
+      const homeId = homeSessionId(botRec.id)
+      const hasUnsavedPersonalBranch =
+        isUnsavedActiveSession
+        && !activeProjectId
+        && selectedBotId === botRec.id
+        && activeSessionId !== homeId
+      const isPersonalBotChat =
+        activeView === 'chat'
+        && chatMode === 'single'
+        && !activeProjectId
+        && selectedBotId === botRec.id
+      const isSelected = isPersonalBotChat && (
+        activeSessionId === homeId
+        || entry.branches.some(b => b.session_id === activeSessionId)
+        || hasUnsavedPersonalBranch
+      )
+      const branchActive = entry.branches.some(b => b.session_id === activeSessionId) || hasUnsavedPersonalBranch
+      const showBranches = !!expandedBots[botRec.id] || (isPersonalBotChat && branchActive)
+      const showOlder = !!showOlderBots[botRec.id]
+      const recentBranches = entry.branches.slice(0, RECENT_PERSONAL_CHATS_LIMIT)
+      const olderBranches = entry.branches.slice(RECENT_PERSONAL_CHATS_LIMIT)
+
+      return (
+        <div key={entry.key} className="flex flex-col">
+          <div
+            onClick={() => {
+              openSingleChat(botRec.id, homeId, null)
+              setActiveView('chat')
+            }}
+            className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
+              isSelected
+                ? 'bg-[#161616] border-[#262626] text-zinc-100'
+                : 'border-transparent hover:bg-[#141416] text-zinc-300'
+            }`}
+          >
+            <BotAvatar color={botRec.theme_color || '#10B981'} size={34} status={entry.teamBot.status} />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-[13px] font-medium text-zinc-100 truncate">
+                    {botRec.name}
+                  </span>
+                  {botRec.is_leader && <Crown size={11.5} className="text-[#F59E0B] shrink-0" />}
+                </div>
+                <span className="text-[10.5px] text-zinc-500 shrink-0">
+                  {formatCompactTime(entry.timeIso)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 mt-0.5">
+                <span className="text-[12px] text-zinc-400 truncate flex-1">
+                  {entry.preview}
+                </span>
+                {entry.branches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation()
+                      setExpandedBots(prev => ({ ...prev, [botRec.id]: !showBranches }))
+                    }}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1C1C20] border border-[#28282e] text-[10px] text-zinc-400 hover:text-zinc-200 shrink-0 cursor-pointer"
+                  >
+                    <span>{entry.branches.length} 条分支</span>
+                    {showBranches ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {showBranches && (entry.branches.length > 0 || hasUnsavedPersonalBranch) && (
+            <div className="ml-6 pl-2.5 border-l border-[#262626] my-1 flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  openSingleChat(botRec.id, homeId, null)
+                  setActiveView('chat')
+                }}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-left text-[11.5px] transition-colors cursor-pointer ${
+                  isPersonalBotChat && activeSessionId === homeId
+                    ? 'bg-[#161616] text-zinc-100 font-medium'
+                    : 'text-zinc-400 hover:bg-[#141416] hover:text-zinc-200'
+                }`}
+              >
+                <Home size={11} className="text-[#10B981] shrink-0" />
+                <span className="truncate">主聊天</span>
+              </button>
+
+              {hasUnsavedPersonalBranch && (
+                <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#161616] text-zinc-100 text-[11.5px]">
+                  <MessageCircle size={11} className="text-[#10B981] shrink-0" />
+                  <span className="truncate flex-1">新对话</span>
+                </div>
+              )}
+
+              {recentBranches.map(item => {
+                const branchSel = isPersonalBotChat && activeSessionId === item.session_id
+                return (
+                  <div
+                    key={item.session_id}
+                    onClick={() => {
+                      openSingleChat(botRec.id, item.session_id, null)
+                      setActiveView('chat')
+                    }}
+                    className={`group/br flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                      branchSel
+                        ? 'bg-[#161616] text-zinc-100'
+                        : 'text-zinc-400 hover:bg-[#141416] hover:text-zinc-200'
+                    }`}
+                  >
+                    <MessageCircle size={11} className="shrink-0 text-zinc-600" />
+                    <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
+                    {item.session_kind === 'task' && (
+                      <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
+                        助手事项
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      title="删除会话"
+                      onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                      className="p-0.5 rounded opacity-0 group-hover/br:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                )
+              })}
+
+              {olderBranches.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowOlderBots(prev => ({ ...prev, [botRec.id]: !showOlder }))}
+                    className="text-left px-2 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+                  >
+                    {showOlder ? '收起更早对话' : `显示 ${olderBranches.length} 条更早对话`}
+                  </button>
+                  {showOlder && olderBranches.map(item => {
+                    const branchSel = isPersonalBotChat && activeSessionId === item.session_id
+                    return (
+                      <div
+                        key={item.session_id}
+                        onClick={() => {
+                          openSingleChat(botRec.id, item.session_id, null)
+                          setActiveView('chat')
+                        }}
+                        className={`group/br flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                          branchSel
+                            ? 'bg-[#161616] text-zinc-100'
+                            : 'text-zinc-500 hover:bg-[#141416] hover:text-zinc-200'
+                        }`}
+                      >
+                        <MessageCircle size={11} className="shrink-0 text-zinc-600" />
+                        <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
+                        <button
+                          type="button"
+                          title="删除会话"
+                          onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                          className="p-0.5 rounded opacity-0 group-hover/br:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (entry.kind === 'task') {
+      const item = entry.session
+      const targetBot = (item.bot_id && botMap[item.bot_id]) ? item.bot_id : (bots[0]?.id ?? 'bot')
+      const isSelected = activeView === 'chat' && chatMode === 'single' && activeSessionId === item.session_id
+      return (
+        <div
+          key={entry.key}
+          onClick={() => {
+            openSingleChat(targetBot, item.session_id, item.project_id ?? null)
+            setActiveView('chat')
+          }}
+          className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
+            isSelected
+              ? 'bg-[#161616] border-[#262626] text-zinc-100'
+              : 'border-transparent hover:bg-[#141416] text-zinc-300'
+          }`}
+        >
+          <BotAvatar
+            color={entry.botRecord?.theme_color ?? '#10B981'}
+            size={34}
+            status={controllers[targetBot] ? 'running' : undefined}
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[13px] font-medium text-zinc-100 truncate">
+                  {item.title}
+                </span>
+                {item.session_kind === 'task' && (
+                  <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
+                    助手事项
+                  </span>
+                )}
+                {entry.needsYou && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" title="等你回答" />
+                )}
+              </div>
+              <span className="text-[10.5px] text-zinc-500 shrink-0">
+                {formatCompactTime(entry.timeIso)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1.5 mt-0.5">
+              <span className="text-[12px] text-zinc-400 truncate flex-1">
+                {entry.preview}
+              </span>
+              {renderProjectBadge(item.project_id, entry.projectName)}
+              <button
+                type="button"
+                title="删除会话"
+                onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    if (entry.kind === 'project-chat') {
+      const item = entry.session
+      const targetBot = (item.bot_id && botMap[item.bot_id]) ? item.bot_id : (bots[0]?.id ?? 'bot')
+      const isSelected = activeView === 'chat' && chatMode === 'single' && activeSessionId === item.session_id
+      return (
+        <div
+          key={entry.key}
+          onClick={() => {
+            openSingleChat(targetBot, item.session_id, item.project_id ?? null)
+            setActiveView('chat')
+          }}
+          className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
+            isSelected
+              ? 'bg-[#161616] border-[#262626] text-zinc-100'
+              : 'border-transparent hover:bg-[#141416] text-zinc-300'
+          }`}
+        >
+          <BotAvatar color={entry.botRecord?.theme_color ?? '#10B981'} size={34} />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-zinc-100 truncate">
+                {item.title}
+              </span>
+              <span className="text-[10.5px] text-zinc-500 shrink-0">
+                {formatCompactTime(entry.timeIso)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-1.5 mt-0.5">
+              <span className="text-[12px] text-zinc-400 truncate flex-1">
+                {entry.preview}
+              </span>
+              {renderProjectBadge(item.project_id, entry.projectName)}
+              <button
+                type="button"
+                title="删除项目单聊"
+                onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    const grp = entry.group
+    const gProjectId = grp.project_id || DEFAULT_PROJECT_ID
+    const isSelected = activeView === 'chat' && chatMode === 'group' && activeGroupId === grp.id
+    return (
+      <div
+        key={entry.key}
+        onClick={() => {
+          openGroupChat(grp.id)
+          setActiveView('chat')
+        }}
+        className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
+          isSelected
+            ? 'bg-[#161616] border-[#262626] text-zinc-100'
+            : 'border-transparent hover:bg-[#141416] text-zinc-300'
+        }`}
+      >
+        <div className="relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0">
+          <Hash size={15} className={isSelected ? 'text-[#10B981]' : 'text-zinc-400'} />
+          {isSelected && groupRunning && (
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#F59E0B] ring-2 ring-[#0A0A0A] animate-pulse" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-zinc-100 truncate">
+              {grp.name}
+            </span>
+            <span className="text-[10.5px] text-zinc-500 shrink-0">
+              {formatCompactTime(entry.timeIso)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1.5 mt-0.5">
+            <span className="text-[12px] text-zinc-400 truncate flex-1">
+              {entry.preview}
+            </span>
+            {renderProjectBadge(gProjectId, entry.projectName)}
+            <button
+              type="button"
+              title="拉人 / 管理群成员"
+              onClick={e => { e.stopPropagation(); setEditingGroup(grp) }}
+              className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-zinc-200 transition-all shrink-0 cursor-pointer"
+            >
+              <Users size={12} />
+            </button>
+            {grp.id !== DEFAULT_GROUP_ID && (
+              <button
+                type="button"
+                title="删除群聊"
+                onClick={e => { e.stopPropagation(); void deleteGroup(grp.id) }}
+                className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const isProjectRootList = activeTab === 'projects' && !selectedProject && projectSubTab === 'list'
+  const pageKey = activeTab === 'projects'
+    ? `projects:${selectedProject?.id ?? projectSubTab}`
+    : activeTab
+  const pageAnimClass = !hasNavigated
+    ? ''
+    : transitionDir === 'right'
+      ? 'animate-page-enter-right'
+      : 'animate-page-enter-left'
 
   return (
     <aside
@@ -657,7 +1262,11 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                   className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-100 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
                 >
                   <MessageSquarePlus size={14} className="text-[#10B981] shrink-0" />
-                  <span className="flex-1">{selectedProject ? `在「${selectedProject.name}」新建单聊` : '新建对话'}</span>
+                  <span className="flex-1">
+                    {activeTab === 'projects' && selectedProject
+                      ? `在「${selectedProject.name}」新建单聊`
+                      : '新建对话'}
+                  </span>
                 </button>
 
                 <button
@@ -766,686 +1375,475 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
         </div>
       </div>
 
-      {/* 3. 单行项目与范围筛选胶囊 */}
-      <div className="px-3 py-1.5 shrink-0" ref={projectMenuRef}>
-        <div className="relative flex items-center gap-1.5">
-          <div
-            data-sidebar-filters="true"
-            className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto [&::-webkit-scrollbar]:hidden py-0.5"
-            style={{ scrollbarWidth: 'none' }}
-          >
-            <button
-              type="button"
-              data-project-pill="all"
-              onClick={() => { setFilterMode('all'); setPickingProjectBot(false) }}
-              className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
-                filterMode === 'all'
-                  ? 'bg-[#222226] text-zinc-100 border-[#34343c]'
-                  : 'bg-transparent text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-[#161616]'
-              }`}
-            >
-              全部
-            </button>
-
-            <button
-              type="button"
-              data-project-pill="dm"
-              onClick={() => { setFilterMode('dm'); setPickingProjectBot(false) }}
-              className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
-                filterMode === 'dm'
-                  ? 'bg-[#222226] text-zinc-100 border-[#34343c]'
-                  : 'bg-transparent text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-[#161616]'
-              }`}
-            >
-              私信
-            </button>
-
-            {projects.map(proj => {
-              const selected = filterMode === proj.id
-              return (
-                <button
-                  key={proj.id}
-                  type="button"
-                  data-project-pill={proj.id}
-                  title={proj.workspace_path ? `${proj.name} · ${proj.workspace_path}` : proj.name}
-                  onClick={() => { setFilterMode(proj.id); setPickingProjectBot(false) }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
-                    selected
-                      ? 'bg-[#10B981]/15 text-[#6EE7B7] border-[#10B981]/35'
-                      : 'bg-[#141416] text-zinc-400 border-[#262626] hover:text-zinc-200 hover:border-zinc-600'
-                  }`}
-                >
-                  {proj.workspace_path && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
-                  )}
-                  <span className="max-w-[96px] truncate">{proj.name}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          <button
-            type="button"
-            title="添加项目"
-            aria-label="添加项目"
-            onClick={() => {
-              setProjectMenuOpen(v => !v)
-              setPlusMenuOpen(false)
-              setProjErr(null)
-            }}
-            className="w-6 h-6 rounded-full bg-[#141416] border border-[#262626] hover:border-zinc-500 text-zinc-400 hover:text-zinc-100 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          >
-            <Plus size={12} />
-          </button>
-
-          {projectMenuOpen && (
-            <div
-              role="menu"
-              aria-label="添加项目"
-              className="absolute right-0 top-8 z-40 w-[220px] rounded-xl bg-[#141619] border border-[#26292E] shadow-2xl p-1.5 flex flex-col gap-0.5"
-            >
-              <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-zinc-500">
-                <span>添加项目</span>
-                <span className="text-zinc-400">{platformLabel}</span>
-              </div>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => { void handleBrowseFolder() }}
-                className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-100 bg-[#22262C]/70 hover:bg-[#2A2F37] transition-colors cursor-pointer text-left"
-              >
-                <Folder size={14} className="text-zinc-400 shrink-0" />
-                <span className="flex-1">浏览文件夹...</span>
-                <CornerDownLeft size={12} className="text-zinc-500 shrink-0" />
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => { setProjectMenuOpen(false); setCloneProjectOpen(true) }}
-                className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-200 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
-              >
-                <Globe size={14} className="text-zinc-400 shrink-0" />
-                <span className="flex-1">从 URL 克隆...</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => { setProjectMenuOpen(false); setCreateProjectOpen(true) }}
-                className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-200 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
-              >
-                <Plus size={14} className="text-zinc-400 shrink-0" />
-                <span className="flex-1">创建新项目...</span>
-              </button>
-            </div>
+      {/* 3. 固定 3 项主 Tab（动态圆角矩形滑块平移） */}
+      <div className="px-3 py-1.5 border-b border-[#262626]/60 shrink-0 flex items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="消息视图切换"
+          data-sidebar-tabs="true"
+          ref={primaryTabsRef}
+          className="relative inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#111114] border border-[#222228]"
+        >
+          {primaryRect.ready && (
+            <span
+              aria-hidden="true"
+              data-tab-indicator="true"
+              style={{
+                width: primaryRect.width,
+                transform: `translate3d(${primaryRect.left}px, 0, 0)`,
+                transition: primaryRect.animate
+                  ? 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), width 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease'
+                  : 'none',
+              }}
+              className="absolute top-0.5 bottom-0.5 left-0 rounded-lg bg-[#22222A] border border-[#34343F] pointer-events-none shadow-sm"
+            />
           )}
+          {PRIMARY_TABS.map(tab => {
+            const selected = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                ref={el => { primaryBtnRefs.current[tab.id] = el }}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                data-primary-tab={tab.id}
+                onClick={() => handleSelectPrimaryTab(tab.id)}
+                className={`relative z-10 px-3 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors duration-200 cursor-pointer ${
+                  selected ? 'text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
         </div>
 
-        {/* 仅在选中具体项目胶囊时显示 1 行轻量上下文条 */}
-        {selectedProject && (
-          <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-[#141416] border border-[#222226] flex items-center justify-between gap-2 text-[11px]">
-            <span
-              className="text-zinc-500 font-mono truncate flex-1 min-w-0"
-              title={selectedProject.workspace_path || '未绑定本地目录'}
-            >
-              {selectedProject.workspace_path || '未绑定本地目录'}
-            </span>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPickingProjectBot(v => !v)}
-                className="px-1.5 py-0.5 rounded text-zinc-300 hover:text-[#10B981] hover:bg-[#1C1C20] transition-colors cursor-pointer"
-              >
-                +单聊
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreateGroupOpen(true)}
-                className="px-1.5 py-0.5 rounded text-zinc-300 hover:text-[#10B981] hover:bg-[#1C1C20] transition-colors cursor-pointer"
-              >
-                +群聊
-              </button>
-              {selectedProject.id !== DEFAULT_PROJECT_ID && (
-                <button
-                  type="button"
-                  title="删除项目"
-                  onClick={() => { void handleDeleteSelectedProject() }}
-                  className="p-0.5 rounded text-zinc-500 hover:text-[#EF4444] hover:bg-[#1C1C20] transition-colors cursor-pointer"
-                >
-                  <Trash2 size={11.5} />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {pickingFolder && (
-          <div className="mt-1 px-1 text-[11px] text-[#10B981]">正在打开系统文件夹选择器…</div>
-        )}
-        {projErr && (
-          <div className="mt-1 px-1 text-[11px] text-[#EF4444]">{projErr}</div>
-        )}
-
-        {/* 项目内选择 Bot 开启专属单聊 */}
-        {selectedProject && pickingProjectBot && (
-          <div className="mt-1.5 p-2 rounded-xl bg-[#161616] border border-[#262626] flex flex-col gap-1">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] text-zinc-400">
-                在「{selectedProject.name}」新建单聊
-              </span>
-              <button
-                type="button"
-                onClick={() => setPickingProjectBot(false)}
-                className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </div>
-            {enabledBots.map(b => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => handleStartProjectSingle(b.id, selectedProject.id)}
-                className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#202026] text-left transition-colors cursor-pointer"
-              >
-                <BotAvatar color={b.theme_color} size={18} />
-                <span className="text-[12px] text-zinc-100 truncate flex-1">{b.name}</span>
-                <span className="text-[10.5px] text-zinc-500 truncate max-w-[78px]">{b.role}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* 紧凑创建助手表单 */}
-        {creatingBot && (
-          <form
-            onSubmit={handleCreateBotSubmit}
-            className="mt-1.5 p-2.5 rounded-xl bg-[#161616] border border-[#262626] flex flex-col gap-1.5"
-          >
-            <div className="flex items-center justify-between text-[11.5px] text-zinc-300 font-medium">
-              <span>新建助手</span>
-              <button
-                type="button"
-                onClick={() => setCreatingBot(false)}
-                className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </div>
-            <input
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              placeholder="助手名称（如 汇总）"
-              autoFocus
-              className="w-full text-[12px] px-2.5 py-1.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-            />
-            <input
-              value={newRole}
-              onChange={e => setNewRole(e.target.value)}
-              placeholder="角色定位（可选）"
-              className="w-full text-[11.5px] px-2.5 py-1 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-            />
-            <select
-              value={newCliAgent}
-              onChange={e => setNewCliAgent(e.target.value)}
-              aria-label="选择运行引擎"
-              className="w-full text-[11.5px] px-2 py-1 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/60"
-            >
-              <option value="">API 引擎（按量 / Vault 密钥）</option>
-              {localAgents.map(a => (
-                <option key={a.id} value={a.id}>本地订阅直连：{a.name}（{a.command}）</option>
-              ))}
-            </select>
-            {!newCliAgent && (
-              <select
-                value={newProvider}
-                onChange={e => setNewProvider(e.target.value as BotProvider)}
-                aria-label="绑定模型厂商"
-                className="w-full text-[11.5px] px-2 py-1 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/60"
-              >
-                {PROVIDER_OPTIONS.map(opt => (
-                  <option key={opt.id} value={opt.id}>{opt.label}</option>
-                ))}
-              </select>
-            )}
-            <div className="flex items-center justify-between pt-0.5">
-              <div className="flex items-center gap-1.5">
-                {NEW_BOT_COLORS.map(c => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setNewColor(c)}
-                    style={{ backgroundColor: c, borderColor: newColor === c ? '#fff' : 'transparent' }}
-                    className="w-3.5 h-3.5 rounded-full border cursor-pointer"
-                  />
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCreatingBot(false)}
-                  className="text-[11px] px-2 py-0.5 rounded text-zinc-500 hover:text-zinc-300 cursor-pointer"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  disabled={!newName.trim() || submittingBot}
-                  className="text-[11px] px-2.5 py-0.5 rounded-md bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40 cursor-pointer"
-                >
-                  {submittingBot ? '创建中…' : '创建'}
-                </button>
-              </div>
-            </div>
-            {createBotErr && <div className="text-[11px] text-[#EF4444]">{createBotErr}</div>}
-          </form>
+        {activeTab === 'projects' && projects.length > 0 && !selectedProject && (
+          <span className="text-[11px] text-zinc-500 shrink-0">
+            {projects.length} 个项目
+          </span>
         )}
       </div>
 
-      {/* 4. 极简消息流 */}
-      <div
-        data-stream-list="true"
-        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-2.5 pb-3 flex flex-col gap-1"
-      >
-        {streamEntries.length === 0 ? (
-          searchQuery.trim() ? (
-            <div className="mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2">
-              <span className="text-[12.5px] text-zinc-400">未找到匹配的对话或助手</span>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="text-[11.5px] text-[#10B981] hover:underline cursor-pointer"
-              >
-                清空搜索
-              </button>
+      {/* 4. 二级子栏：切入「项目」时平滑展开（子分类滑块 / 项目详情面包屑） */}
+      <div className="relative shrink-0" ref={projectMenuRef}>
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            activeTab === 'projects'
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="px-3 py-1.5 border-b border-[#262626]/60 bg-[#0D0D10]">
+              {!selectedProject ? (
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="项目分类视图"
+                    data-project-subtabs="true"
+                    ref={subTabsRef}
+                    className="relative inline-flex items-center gap-0.5"
+                  >
+                    {subRect.ready && (
+                      <span
+                        aria-hidden="true"
+                        data-subtab-indicator="true"
+                        style={{
+                          width: subRect.width,
+                          transform: `translate3d(${subRect.left}px, 0, 0)`,
+                          transition: subRect.animate
+                            ? 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), width 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease'
+                            : 'none',
+                        }}
+                        className="absolute top-0 bottom-0 left-0 rounded-md bg-[#1B1B22] border border-[#2C2C36] pointer-events-none"
+                      />
+                    )}
+                    {PROJECT_SUB_TABS.map(st => {
+                      const selected = projectSubTab === st.id
+                      return (
+                        <button
+                          key={st.id}
+                          ref={el => { subBtnRefs.current[st.id] = el }}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          data-project-subtab={st.id}
+                          onClick={() => handleSelectProjectSubTab(st.id)}
+                          className={`relative z-10 px-2 py-1 rounded-md text-[11.5px] font-medium whitespace-nowrap transition-colors duration-200 cursor-pointer ${
+                            selected ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    title="添加项目"
+                    aria-label="添加项目"
+                    onClick={() => {
+                      setProjectMenuOpen(v => !v)
+                      setPlusMenuOpen(false)
+                      setProjErr(null)
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#141418] border border-[#262626] hover:border-zinc-500 text-[11px] text-zinc-300 hover:text-zinc-100 shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Plus size={11} />
+                    <span>项目</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      data-project-back="true"
+                      onClick={handleBackToProjectList}
+                      className="inline-flex items-center gap-0.5 text-[11.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft size={13} />
+                      <span>返回</span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-center">
+                      {selectedProject.workspace_path && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+                      )}
+                      <span className="text-[12px] font-medium text-zinc-100 truncate">
+                        {selectedProject.name}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setPickingProjectBot(v => !v)}
+                        className="px-1.5 py-0.5 rounded text-zinc-300 hover:text-[#10B981] hover:bg-[#1C1C20] transition-colors cursor-pointer"
+                      >
+                        +单聊
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreateGroupOpen(true)}
+                        className="px-1.5 py-0.5 rounded text-zinc-300 hover:text-[#10B981] hover:bg-[#1C1C20] transition-colors cursor-pointer"
+                      >
+                        +群聊
+                      </button>
+                      {selectedProject.id !== DEFAULT_PROJECT_ID && (
+                        <button
+                          type="button"
+                          title="删除项目"
+                          onClick={() => { void handleDeleteSelectedProject() }}
+                          className="p-0.5 rounded text-zinc-500 hover:text-[#EF4444] hover:bg-[#1C1C20] transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={11.5} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    className="text-[10.5px] font-mono text-zinc-500 truncate px-0.5"
+                    title={selectedProject.workspace_path || '未绑定本地目录'}
+                  >
+                    {selectedProject.workspace_path || '未绑定本地目录'}
+                  </div>
+                </div>
+              )}
             </div>
-          ) : selectedProject ? (
-            <div className="mt-4 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] flex flex-col items-center text-center gap-2.5">
-              <span className="text-[13px] font-medium text-zinc-200">
-                「{selectedProject.name}」还没有对话
-              </span>
-              <span className="text-[11.5px] text-zinc-500">
-                在当前项目下开启专属单聊或群聊，上下文会与个人主聊天自动隔离
-              </span>
-              <div className="flex items-center gap-2 pt-1">
+          </div>
+        </div>
+
+        {/* 挂在 overflow-hidden 外层，确保下拉菜单不被裁剪 */}
+        {activeTab === 'projects' && !selectedProject && projectMenuOpen && (
+          <div
+            role="menu"
+            aria-label="添加项目"
+            className="absolute right-3 top-9 z-40 w-[220px] rounded-xl bg-[#141619] border border-[#26292E] shadow-2xl p-1.5 flex flex-col gap-0.5"
+          >
+            <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-zinc-500">
+              <span>添加项目</span>
+              <span className="text-zinc-400">{platformLabel}</span>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { void handleBrowseFolder() }}
+              className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-100 bg-[#22262C]/70 hover:bg-[#2A2F37] transition-colors cursor-pointer text-left"
+            >
+              <Folder size={14} className="text-zinc-400 shrink-0" />
+              <span className="flex-1">浏览文件夹...</span>
+              <CornerDownLeft size={12} className="text-zinc-500 shrink-0" />
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setProjectMenuOpen(false); setCloneProjectOpen(true) }}
+              className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-200 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
+            >
+              <Globe size={14} className="text-zinc-400 shrink-0" />
+              <span className="flex-1">从 URL 克隆...</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setProjectMenuOpen(false); setCreateProjectOpen(true) }}
+              className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-[12.5px] text-zinc-200 hover:bg-[#22262C] transition-colors cursor-pointer text-left"
+            >
+              <Plus size={14} className="text-zinc-400 shrink-0" />
+              <span className="flex-1">创建新项目...</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 状态提示 & 表单浮层区（项目选择器 / 新建助手） */}
+      {(pickingFolder || projErr || (activeTab === 'projects' && selectedProject && pickingProjectBot) || creatingBot) && (
+        <div className="px-3 pt-1.5 shrink-0 flex flex-col gap-1.5">
+          {pickingFolder && (
+            <div className="px-1 text-[11px] text-[#10B981]">正在打开系统文件夹选择器…</div>
+          )}
+          {projErr && (
+            <div className="px-1 text-[11px] text-[#EF4444]">{projErr}</div>
+          )}
+
+          {activeTab === 'projects' && selectedProject && pickingProjectBot && (
+            <div className="p-2 rounded-xl bg-[#161616] border border-[#262626] flex flex-col gap-1">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] text-zinc-400">
+                  在「{selectedProject.name}」新建单聊
+                </span>
                 <button
                   type="button"
-                  onClick={() => setPickingProjectBot(true)}
-                  className="px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 text-[11.5px] text-[#10B981] hover:bg-[#10B981]/25 transition-colors cursor-pointer"
+                  onClick={() => setPickingProjectBot(false)}
+                  className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
                 >
-                  选助手开始单聊
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreateGroupOpen(true)}
-                  className="px-2.5 py-1 rounded-lg bg-[#1C1C20] border border-[#2A2A32] text-[11.5px] text-zinc-200 hover:border-zinc-500 transition-colors cursor-pointer"
-                >
-                  建项目群聊
+                  <X size={12} />
                 </button>
               </div>
+              {enabledBots.map(b => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => handleStartProjectSingle(b.id, selectedProject.id)}
+                  className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#202026] text-left transition-colors cursor-pointer"
+                >
+                  <BotAvatar color={b.theme_color} size={18} />
+                  <span className="text-[12px] text-zinc-100 truncate flex-1">{b.name}</span>
+                  <span className="text-[10.5px] text-zinc-500 truncate max-w-[78px]">{b.role}</span>
+                </button>
+              ))}
             </div>
-          ) : (
-            <div className="mt-6 px-3 py-5 text-center text-[12px] text-zinc-500">
-              暂无消息，点击右上角 + 开始对话
-            </div>
-          )
-        ) : (
-          streamEntries.map(entry => {
-            if (entry.kind === 'bot') {
-              const botRec = entry.botRecord
-              const homeId = homeSessionId(botRec.id)
-              const hasUnsavedPersonalBranch =
-                isUnsavedActiveSession
-                && !activeProjectId
-                && selectedBotId === botRec.id
-                && activeSessionId !== homeId
-              const isPersonalBotChat =
-                activeView === 'chat'
-                && chatMode === 'single'
-                && !activeProjectId
-                && selectedBotId === botRec.id
-              const isSelected = isPersonalBotChat && (
-                activeSessionId === homeId
-                || entry.branches.some(b => b.session_id === activeSessionId)
-                || hasUnsavedPersonalBranch
-              )
-              const branchActive = entry.branches.some(b => b.session_id === activeSessionId) || hasUnsavedPersonalBranch
-              const showBranches = !!expandedBots[botRec.id] || (isPersonalBotChat && branchActive)
-              const showOlder = !!showOlderBots[botRec.id]
-              const recentBranches = entry.branches.slice(0, RECENT_PERSONAL_CHATS_LIMIT)
-              const olderBranches = entry.branches.slice(RECENT_PERSONAL_CHATS_LIMIT)
+          )}
 
-              return (
-                <div key={entry.key} className="flex flex-col">
-                  <div
-                    onClick={() => {
-                      openSingleChat(botRec.id, homeId, null)
-                      setActiveView('chat')
-                    }}
-                    className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
-                      isSelected
+          {creatingBot && (
+            <form
+              onSubmit={handleCreateBotSubmit}
+              className="p-2.5 rounded-xl bg-[#161616] border border-[#262626] flex flex-col gap-1.5"
+            >
+              <div className="flex items-center justify-between text-[11.5px] text-zinc-300 font-medium">
+                <span>新建助手</span>
+                <button
+                  type="button"
+                  onClick={() => setCreatingBot(false)}
+                  className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <input
+                value={newName}
+                onChange={e => setNewName(e.target.value)}
+                placeholder="助手名称（如 汇总）"
+                autoFocus
+                className="w-full text-[12px] px-2.5 py-1.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+              />
+              <input
+                value={newRole}
+                onChange={e => setNewRole(e.target.value)}
+                placeholder="角色定位（可选）"
+                className="w-full text-[11.5px] px-2.5 py-1 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+              />
+              <select
+                value={newCliAgent}
+                onChange={e => setNewCliAgent(e.target.value)}
+                aria-label="选择运行引擎"
+                className="w-full text-[11.5px] px-2 py-1 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/60"
+              >
+                <option value="">API 引擎（按量 / Vault 密钥）</option>
+                {localAgents.map(a => (
+                  <option key={a.id} value={a.id}>本地订阅直连：{a.name}（{a.command}）</option>
+                ))}
+              </select>
+              {!newCliAgent && (
+                <select
+                  value={newProvider}
+                  onChange={e => setNewProvider(e.target.value as BotProvider)}
+                  aria-label="绑定模型厂商"
+                  className="w-full text-[11.5px] px-2 py-1 rounded-lg bg-[#0A0A0A] border border-[#262626] text-zinc-200 outline-none focus:border-[#10B981]/60"
+                >
+                  {PROVIDER_OPTIONS.map(opt => (
+                    <option key={opt.id} value={opt.id}>{opt.label}</option>
+                  ))}
+                </select>
+              )}
+              <div className="flex items-center justify-between pt-0.5">
+                <div className="flex items-center gap-1.5">
+                  {NEW_BOT_COLORS.map(c => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setNewColor(c)}
+                      style={{ backgroundColor: c, borderColor: newColor === c ? '#fff' : 'transparent' }}
+                      className="w-3.5 h-3.5 rounded-full border cursor-pointer"
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCreatingBot(false)}
+                    className="text-[11px] px-2 py-0.5 rounded text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!newName.trim() || submittingBot}
+                    className="text-[11px] px-2.5 py-0.5 rounded-md bg-[#10B981] text-[#0A0A0A] font-medium disabled:opacity-40 cursor-pointer"
+                  >
+                    {submittingBot ? '创建中…' : '创建'}
+                  </button>
+                </div>
+              </div>
+              {createBotErr && <div className="text-[11px] text-[#EF4444]">{createBotErr}</div>}
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* 5. 可切换页面内容流（支持左右方向滑入动画） */}
+      <div
+        data-stream-list="true"
+        className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2.5 pb-3 pt-1"
+      >
+        <div key={pageKey} className={`flex flex-col gap-1 ${pageAnimClass}`}>
+          {isProjectRootList ? (
+            projectCards.length === 0 ? (
+              searchQuery.trim() ? (
+                <div className="mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2">
+                  <span className="text-[12.5px] text-zinc-400">未找到匹配的项目</span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-[11.5px] text-[#10B981] hover:underline cursor-pointer"
+                  >
+                    清空搜索
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-6 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] text-center flex flex-col items-center gap-2">
+                  <span className="text-[13px] font-medium text-zinc-200">还没有项目工作区</span>
+                  <span className="text-[11.5px] text-zinc-500">点击右上角 + 项目，选择本地目录或从 URL 克隆</span>
+                </div>
+              )
+            ) : (
+              projectCards.map(card => {
+                const { project } = card
+                const isActiveProj =
+                  (chatMode === 'single' && activeProjectId === project.id)
+                  || (chatMode === 'group' && groups.some(g => g.id === activeGroupId && (g.project_id || DEFAULT_PROJECT_ID) === project.id))
+                return (
+                  <button
+                    key={project.id}
+                    type="button"
+                    data-project-card={project.id}
+                    onClick={() => handleEnterProject(project.id)}
+                    className={`w-full rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border text-left ${
+                      isActiveProj
                         ? 'bg-[#161616] border-[#262626] text-zinc-100'
                         : 'border-transparent hover:bg-[#141416] text-zinc-300'
                     }`}
                   >
-                    <BotAvatar color={botRec.theme_color || '#10B981'} size={34} status={entry.teamBot.status} />
+                    <div className="relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0">
+                      {project.workspace_path ? (
+                        <FolderOpen size={15} className="text-[#10B981]" />
+                      ) : (
+                        <Folder size={15} className="text-zinc-400" />
+                      )}
+                    </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1 min-w-0">
-                          <span className="text-[13px] font-medium text-zinc-100 truncate">
-                            {botRec.name}
-                          </span>
-                          {botRec.is_leader && <Crown size={11.5} className="text-[#F59E0B] shrink-0" />}
-                        </div>
-                        <span className="text-[10.5px] text-zinc-500 shrink-0">
-                          {formatCompactTime(entry.timeIso)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 mt-0.5">
-                        <span className="text-[12px] text-zinc-400 truncate flex-1">
-                          {entry.preview}
-                        </span>
-                        {entry.branches.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation()
-                              setExpandedBots(prev => ({ ...prev, [botRec.id]: !showBranches }))
-                            }}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1C1C20] border border-[#28282e] text-[10px] text-zinc-400 hover:text-zinc-200 shrink-0 cursor-pointer"
-                          >
-                            <span>{entry.branches.length} 条分支</span>
-                            {showBranches ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {showBranches && (entry.branches.length > 0 || hasUnsavedPersonalBranch) && (
-                    <div className="ml-6 pl-2.5 border-l border-[#262626] my-1 flex flex-col gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          openSingleChat(botRec.id, homeId, null)
-                          setActiveView('chat')
-                        }}
-                        className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-left text-[11.5px] transition-colors cursor-pointer ${
-                          isPersonalBotChat && activeSessionId === homeId
-                            ? 'bg-[#161616] text-zinc-100 font-medium'
-                            : 'text-zinc-400 hover:bg-[#141416] hover:text-zinc-200'
-                        }`}
-                      >
-                        <Home size={11} className="text-[#10B981] shrink-0" />
-                        <span className="truncate">主聊天</span>
-                      </button>
-
-                      {hasUnsavedPersonalBranch && (
-                        <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#161616] text-zinc-100 text-[11.5px]">
-                          <MessageCircle size={11} className="text-[#10B981] shrink-0" />
-                          <span className="truncate flex-1">新对话</span>
-                        </div>
-                      )}
-
-                      {recentBranches.map(item => {
-                        const branchSel = isPersonalBotChat && activeSessionId === item.session_id
-                        return (
-                          <div
-                            key={item.session_id}
-                            onClick={() => {
-                              openSingleChat(botRec.id, item.session_id, null)
-                              setActiveView('chat')
-                            }}
-                            className={`group/br flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
-                              branchSel
-                                ? 'bg-[#161616] text-zinc-100'
-                                : 'text-zinc-400 hover:bg-[#141416] hover:text-zinc-200'
-                            }`}
-                          >
-                            <MessageCircle size={11} className="shrink-0 text-zinc-600" />
-                            <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
-                            {item.session_kind === 'task' && (
-                              <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
-                                助手事项
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              title="删除会话"
-                              onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
-                              className="p-0.5 rounded opacity-0 group-hover/br:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
-                            >
-                              <X size={11} />
-                            </button>
-                          </div>
-                        )
-                      })}
-
-                      {olderBranches.length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setShowOlderBots(prev => ({ ...prev, [botRec.id]: !showOlder }))}
-                            className="text-left px-2 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
-                          >
-                            {showOlder ? '收起更早对话' : `显示 ${olderBranches.length} 条更早对话`}
-                          </button>
-                          {showOlder && olderBranches.map(item => {
-                            const branchSel = isPersonalBotChat && activeSessionId === item.session_id
-                            return (
-                              <div
-                                key={item.session_id}
-                                onClick={() => {
-                                  openSingleChat(botRec.id, item.session_id, null)
-                                  setActiveView('chat')
-                                }}
-                                className={`group/br flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
-                                  branchSel
-                                    ? 'bg-[#161616] text-zinc-100'
-                                    : 'text-zinc-500 hover:bg-[#141416] hover:text-zinc-200'
-                                }`}
-                              >
-                                <MessageCircle size={11} className="shrink-0 text-zinc-600" />
-                                <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
-                                <button
-                                  type="button"
-                                  title="删除会话"
-                                  onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
-                                  className="p-0.5 rounded opacity-0 group-hover/br:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
-                                >
-                                  <X size={11} />
-                                </button>
-                              </div>
-                            )
-                          })}
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            }
-
-            if (entry.kind === 'task') {
-              const item = entry.session
-              const targetBot = (item.bot_id && botMap[item.bot_id]) ? item.bot_id : (bots[0]?.id ?? 'bot')
-              const isSelected = activeView === 'chat' && chatMode === 'single' && activeSessionId === item.session_id
-              return (
-                <div
-                  key={entry.key}
-                  onClick={() => {
-                    openSingleChat(targetBot, item.session_id, item.project_id ?? null)
-                    setActiveView('chat')
-                  }}
-                  className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
-                    isSelected
-                      ? 'bg-[#161616] border-[#262626] text-zinc-100'
-                      : 'border-transparent hover:bg-[#141416] text-zinc-300'
-                  }`}
-                >
-                  <BotAvatar
-                    color={entry.botRecord?.theme_color ?? '#10B981'}
-                    size={34}
-                    status={controllers[targetBot] ? 'running' : undefined}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-[13px] font-medium text-zinc-100 truncate">
-                          {item.title}
+                          {project.name}
                         </span>
-                        {item.session_kind === 'task' && (
-                          <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
-                            助手事项
-                          </span>
-                        )}
-                        {entry.needsYou && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" title="等你回答" />
-                        )}
+                        <div className="flex items-center gap-1 shrink-0 text-[10.5px] text-zinc-500">
+                          <span>{card.groupCount} 群 · {card.chatCount} 聊</span>
+                          {card.timeIso && <span>· {formatCompactTime(card.timeIso)}</span>}
+                          <ChevronRight size={12} className="text-zinc-500" />
+                        </div>
                       </div>
-                      <span className="text-[10.5px] text-zinc-500 shrink-0">
-                        {formatCompactTime(entry.timeIso)}
-                      </span>
+                      <div className="text-[12px] text-zinc-400 truncate mt-0.5">
+                        {card.preview}
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                      <span className="text-[12px] text-zinc-400 truncate flex-1">
-                        {entry.preview}
-                      </span>
-                      {filterMode === 'all' && entry.projectName && (
-                        <span className="px-1.5 py-0.2 rounded bg-[#161616] border border-[#262626] text-[10px] text-zinc-500 shrink-0 max-w-[74px] truncate">
-                          {entry.projectName}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        title="删除会话"
-                        onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
-                        className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )
-            }
-
-            if (entry.kind === 'project-chat') {
-              const item = entry.session
-              const targetBot = (item.bot_id && botMap[item.bot_id]) ? item.bot_id : (bots[0]?.id ?? 'bot')
-              const isSelected = activeView === 'chat' && chatMode === 'single' && activeSessionId === item.session_id
-              return (
-                <div
-                  key={entry.key}
-                  onClick={() => {
-                    openSingleChat(targetBot, item.session_id, item.project_id ?? null)
-                    setActiveView('chat')
-                  }}
-                  className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
-                    isSelected
-                      ? 'bg-[#161616] border-[#262626] text-zinc-100'
-                      : 'border-transparent hover:bg-[#141416] text-zinc-300'
-                  }`}
+                  </button>
+                )
+              })
+            )
+          ) : streamEntries.length === 0 ? (
+            searchQuery.trim() ? (
+              <div className="mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2">
+                <span className="text-[12.5px] text-zinc-400">未找到匹配的对话或助手</span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-[11.5px] text-[#10B981] hover:underline cursor-pointer"
                 >
-                  <BotAvatar
-                    color={entry.botRecord?.theme_color ?? '#10B981'}
-                    size={34}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium text-zinc-100 truncate">
-                        {item.title}
-                      </span>
-                      <span className="text-[10.5px] text-zinc-500 shrink-0">
-                        {formatCompactTime(entry.timeIso)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                      <span className="text-[12px] text-zinc-400 truncate flex-1">
-                        {entry.preview}
-                      </span>
-                      {filterMode === 'all' && entry.projectName && (
-                        <span className="px-1.5 py-0.2 rounded bg-[#161616] border border-[#262626] text-[10px] text-zinc-500 shrink-0 max-w-[74px] truncate">
-                          {entry.projectName}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        title="删除项目单聊"
-                        onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
-                        className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )
-            }
-
-            // entry.kind === 'group'
-            const grp = entry.group
-            const isSelected = activeView === 'chat' && chatMode === 'group' && activeGroupId === grp.id
-            return (
-              <div
-                key={entry.key}
-                onClick={() => {
-                  openGroupChat(grp.id)
-                  setActiveView('chat')
-                }}
-                className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
-                  isSelected
-                    ? 'bg-[#161616] border-[#262626] text-zinc-100'
-                    : 'border-transparent hover:bg-[#141416] text-zinc-300'
-                }`}
-              >
-                <div className="relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0">
-                  <Hash size={15} className={isSelected ? 'text-[#10B981]' : 'text-zinc-400'} />
-                  {isSelected && groupRunning && (
-                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#F59E0B] ring-2 ring-[#0A0A0A] animate-pulse" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-medium text-zinc-100 truncate">
-                      {grp.name}
-                    </span>
-                    <span className="text-[10.5px] text-zinc-500 shrink-0">
-                      {formatCompactTime(entry.timeIso)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                    <span className="text-[12px] text-zinc-400 truncate flex-1">
-                      {entry.preview}
-                    </span>
-                    {filterMode === 'all' && entry.projectName && (
-                      <span className="px-1.5 py-0.2 rounded bg-[#161616] border border-[#262626] text-[10px] text-zinc-500 shrink-0 max-w-[74px] truncate">
-                        {entry.projectName}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      title="拉人 / 管理群成员"
-                      onClick={e => { e.stopPropagation(); setEditingGroup(grp) }}
-                      className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-zinc-200 transition-all shrink-0 cursor-pointer"
-                    >
-                      <Users size={12} />
-                    </button>
-                    {grp.id !== DEFAULT_GROUP_ID && (
-                      <button
-                        type="button"
-                        title="删除群聊"
-                        onClick={e => { e.stopPropagation(); void deleteGroup(grp.id) }}
-                        className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
+                  清空搜索
+                </button>
+              </div>
+            ) : activeTab === 'projects' && selectedProject ? (
+              <div className="mt-4 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] flex flex-col items-center text-center gap-2.5">
+                <span className="text-[13px] font-medium text-zinc-200">
+                  「{selectedProject.name}」还没有对话
+                </span>
+                <span className="text-[11.5px] text-zinc-500">
+                  在当前项目下开启专属单聊或群聊，上下文会与个人主聊天自动隔离
+                </span>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPickingProjectBot(true)}
+                    className="px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 text-[11.5px] text-[#10B981] hover:bg-[#10B981]/25 transition-colors cursor-pointer"
+                  >
+                    选助手开始单聊
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreateGroupOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-[#1C1C20] border border-[#2A2A32] text-[11.5px] text-zinc-200 hover:border-zinc-500 transition-colors cursor-pointer"
+                  >
+                    建项目群聊
+                  </button>
                 </div>
               </div>
+            ) : (
+              <div className="mt-6 px-3 py-5 text-center text-[12px] text-zinc-500">
+                {activeTab === 'projects' && projectSubTab === 'groups'
+                  ? '暂无项目群聊，可进入具体项目或点击右上角 + 创建群聊'
+                  : activeTab === 'projects' && projectSubTab === 'chats'
+                    ? '暂无项目单聊，进入具体项目后可开启隔离单聊'
+                    : '暂无消息，点击右上角 + 开始对话'}
+              </div>
             )
-          })
-        )}
+          ) : (
+            streamEntries.map(renderStreamEntry)
+          )}
+        </div>
       </div>
 
       {/* 弹窗挂载：新建群聊 / 编辑群成员 / 新建项目 / 克隆项目 */}
@@ -1478,7 +1876,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
         onClose={() => setCreateProjectOpen(false)}
         onCreated={proj => {
           void loadProjects()
-          setFilterMode(proj.id)
+          handleEnterProject(proj.id)
         }}
       />
 
@@ -1487,7 +1885,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
         onClose={() => setCloneProjectOpen(false)}
         onCreated={proj => {
           void loadProjects()
-          setFilterMode(proj.id)
+          handleEnterProject(proj.id)
         }}
       />
     </aside>
