@@ -228,6 +228,8 @@ class Skybot:
         approval_manager: ApprovalManager | None = None,
         session_id: str | None = None,
         project_id: str | None = None,
+        turn_tools: list[dict] | None = None,
+        turn_tool_executor=None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -256,6 +258,8 @@ class Skybot:
         tools = list(self._load_tools())
         if workspace_root:
             tools += list(WORKSPACE_TOOL_DEFINITIONS)
+        if turn_tools:
+            tools += list(turn_tools)
         # 流式与非流式共用同一个 Provider 入口；profile=None 仍用默认档
         resolved = profile if profile is not None else resolve_model(None)
         provider = get_provider(resolved)
@@ -314,6 +318,7 @@ class Skybot:
                         approval_manager=approval_manager,
                         session_id=session_id,
                         project_id=project_id,
+                        turn_tool_executor=turn_tool_executor,
                     )
 
             if not answer:
@@ -410,6 +415,7 @@ class Skybot:
         approval_manager: ApprovalManager | None = None,
         session_id: str | None = None,
         project_id: str | None = None,
+        turn_tool_executor=None,
     ):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
@@ -516,7 +522,9 @@ class Skybot:
 
         # 只统计"真正执行工具"的耗时：参数解析、校验失败等都在 _execute_tool 内部或之前
         started = time.perf_counter()
-        outcome = self._execute_tool(tool_name, tool_args, workspace_root=workspace_root)
+        outcome = turn_tool_executor(tool_name, tool_args) if callable(turn_tool_executor) else None
+        if outcome is None:
+            outcome = self._execute_tool(tool_name, tool_args, workspace_root=workspace_root)
         duration_ms = int(round((time.perf_counter() - started) * 1000))
         if outcome.ok:
             item = {

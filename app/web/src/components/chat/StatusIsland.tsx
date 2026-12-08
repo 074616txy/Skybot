@@ -66,6 +66,13 @@ const NEEDS_YOU_OUTPOST_STATE: IslandState = {
   sub: '需要你的决策',
 }
 
+const WORKING_OUTPOST_STATE: IslandState = {
+  id: 'thinking',
+  label: 'WORKING',
+  glow: '#A855F7',
+  sub: '后台推进中',
+}
+
 // ── 状态图标（纯内联 SVG）────────────────────────────────────────────────────
 function StateIcon({ id, glow }: { id: StateId; glow: string }) {
   if (id === 'error') return (
@@ -246,7 +253,7 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
-  st, demo, bot, subOverride, isOutpost, topNeedsYou, needsYouCount = 0, inboxBadgeCount = 0,
+  st, demo, bot, subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
   resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
   onCycleState, onOpenBot, onAbort,
 }: {
@@ -255,7 +262,9 @@ function IslandPill({
   bot: TeamBot
   subOverride?: string
   isOutpost?: boolean
+  isWorkingOutpost?: boolean
   topNeedsYou?: InboxItemRecord | null
+  topInProgress?: InboxItemRecord | null
   needsYouCount?: number
   inboxBadgeCount?: number
   resolvingInboxIds?: Record<string, boolean>
@@ -408,6 +417,11 @@ function IslandPill({
                         {topNeedsYou.tool_name}
                       </span>
                     )}
+                    {topNeedsYou.kind === 'action' && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#FCD34D] shrink-0">
+                        需你操作
+                      </span>
+                    )}
                     <span className="text-[12px] font-medium text-zinc-100 truncate">
                       {topNeedsYou.title}
                     </span>
@@ -417,6 +431,18 @@ function IslandPill({
                       {topNeedsYou.body}
                     </div>
                   )}
+                </div>
+              </div>
+            )}
+            {!demo && isWorkingOutpost && topInProgress && (
+              <div className="px-4 pb-3 flex flex-col gap-1.5">
+                <div className="rounded-xl bg-[#A855F7]/10 border border-[#A855F7]/30 px-3 py-2 flex flex-col gap-1">
+                  <div className="text-[12px] font-medium text-zinc-100 truncate">
+                    {topInProgress.title}
+                  </div>
+                  <div className="text-[11px] text-purple-200/80 leading-relaxed">
+                    Bot 已收到你的回应，正在后台继续推进…
+                  </div>
                 </div>
               </div>
             )}
@@ -475,7 +501,7 @@ function IslandPill({
                         key={opt.id}
                         type="button"
                         disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                        onClick={() => onResolveInboxItem(topNeedsYou, { option_id: opt.id })}
+                        onClick={() => onResolveInboxItem(topNeedsYou, { option_id: opt.id, resume_bot: true })}
                         className={[
                           'rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border',
                           isPrimary
@@ -494,7 +520,7 @@ function IslandPill({
                     <button
                       type="button"
                       disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'confirm', decision: 'approved' })}
+                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'confirm', decision: 'approved', resume_bot: true })}
                       className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
                     >
                       ✓ 确认继续
@@ -502,7 +528,7 @@ function IslandPill({
                     <button
                       type="button"
                       disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'defer', decision: 'rejected' })}
+                      onClick={() => onResolveInboxItem(topNeedsYou, { option_id: 'defer', decision: 'rejected', resume_bot: false })}
                       className="bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer"
                     >
                       ✕ 暂缓
@@ -557,25 +583,29 @@ function IslandPill({
               </div>
               {!demo && (
                 <div className="flex items-center gap-2">
-                  {isOutpost && topNeedsYou && (topNeedsYou.session_id || topNeedsYou.group_id || topNeedsYou.bot_id) && onNavigateToInboxSource && (
-                    <button
-                      type="button"
-                      onClick={() => { onNavigateToInboxSource(topNeedsYou); setOpen(false) }}
-                      className="flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
-                      title="跳转到原项目对话"
-                    >
-                      <ArrowUpRight size={11} />
-                      <span>原对话</span>
-                    </button>
-                  )}
-                  {onOpenInbox && (inboxBadgeCount > 0 || isOutpost) && (
+                  {(isOutpost ? topNeedsYou : isWorkingOutpost ? topInProgress : null) && onNavigateToInboxSource && (() => {
+                    const targetItem = isOutpost ? topNeedsYou : topInProgress
+                    if (!targetItem || !(targetItem.session_id || targetItem.group_id || targetItem.bot_id)) return null
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => { onNavigateToInboxSource(targetItem); setOpen(false) }}
+                        className="flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+                        title="跳转到原项目对话"
+                      >
+                        <ArrowUpRight size={11} />
+                        <span>原对话</span>
+                      </button>
+                    )
+                  })()}
+                  {onOpenInbox && (inboxBadgeCount > 0 || isOutpost || isWorkingOutpost) && (
                     <button
                       type="button"
                       onClick={() => { onOpenInbox(); setOpen(false) }}
                       className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] text-zinc-200 transition-colors cursor-pointer"
                     >
                       <Inbox size={10} />
-                      <span>收件箱 ({inboxBadgeCount || needsYouCount}) ↗</span>
+                      <span>收件箱{inboxBadgeCount > 0 ? ` (${inboxBadgeCount})` : ''} ↗</span>
                     </button>
                   )}
                 </div>
@@ -679,7 +709,7 @@ function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }: {
 export function TopBar({
   demo, bot, phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
   onToggleTrace, onToggleHandoff, onOpenRightDrawer,
-  topNeedsYou, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
+  topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
   onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
 }: {
   demo: boolean
@@ -692,6 +722,7 @@ export function TopBar({
   onToggleTrace: () => void; onToggleHandoff: () => void
   onOpenRightDrawer: ChatWorkspaceCallbacks['onOpenRightDrawer']
   topNeedsYou?: InboxItemRecord | null
+  topInProgress?: InboxItemRecord | null
   needsYouCount?: number
   inboxBadgeCount?: number
   resolvingInboxIds?: Record<string, boolean>
@@ -701,22 +732,30 @@ export function TopBar({
 }) {
   const [demoIdx, setDemoIdx] = useState(0)
   const isApprovalOutpost = !demo && topNeedsYou?.kind === 'approval'
-  const isDecisionOutpost = !demo && topNeedsYou?.kind === 'decision' && (phase === 'idle' || phase === 'error')
+  const isDecisionOutpost =
+    !demo &&
+    (topNeedsYou?.kind === 'decision' || topNeedsYou?.kind === 'action') &&
+    (phase === 'idle' || phase === 'error')
   const isOutpost = isApprovalOutpost || isDecisionOutpost
+  const isWorkingOutpost = !demo && !isOutpost && (phase === 'idle' || phase === 'error') && !!topInProgress
   const st = demo
     ? ISLAND_STATES[demoIdx]
     : isApprovalOutpost
       ? APPROVE_OUTPOST_STATE
       : isDecisionOutpost
         ? NEEDS_YOU_OUTPOST_STATE
-        : LIVE_STATES[phase]
+        : isWorkingOutpost
+          ? WORKING_OUTPOST_STATE
+          : LIVE_STATES[phase]
   const subOverride = isOutpost && topNeedsYou
     ? `${topNeedsYou.project_name || '个人对话'} · ${topNeedsYou.bot_name || bot.name}`
-    : phase === 'tool_running' && toolDetail
-      ? `正在调用 ${toolDetail}`
-      : phase === 'error'
-        ? errorDetail
-        : undefined
+    : isWorkingOutpost && topInProgress
+      ? `正在推进：${topInProgress.title}`
+      : phase === 'tool_running' && toolDetail
+        ? `正在调用 ${toolDetail}`
+        : phase === 'error'
+          ? errorDetail
+          : undefined
   const cycleDemo = () => setDemoIdx(i => (i + 1) % ISLAND_STATES.length)
 
   return (
@@ -751,7 +790,9 @@ export function TopBar({
           bot={bot}
           subOverride={subOverride}
           isOutpost={isOutpost}
+          isWorkingOutpost={isWorkingOutpost}
           topNeedsYou={topNeedsYou}
+          topInProgress={topInProgress}
           needsYouCount={needsYouCount}
           inboxBadgeCount={inboxBadgeCount}
           resolvingInboxIds={resolvingInboxIds}

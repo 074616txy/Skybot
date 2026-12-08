@@ -6,7 +6,7 @@ import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
-import { selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
+import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
 import type { InboxItemRecord, LiveMessage } from '../../types/api'
 
@@ -88,6 +88,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const resolvingInboxIds = useInboxStore(s => s.resolvingIds)
   const resolveInboxItem = useInboxStore(s => s.resolveItem)
   const topNeedsYou = selectTopNeedsYou(inboxItems)
+  const topInProgress = selectTopInProgress(inboxItems)
 
   const activeGroup = groups.find(g => g.id === activeGroupId)
   const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : undefined
@@ -192,6 +193,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
         topNeedsYou={topNeedsYou}
+        topInProgress={topInProgress}
         needsYouCount={inboxCounts.needs_you}
         inboxBadgeCount={inboxCounts.badge}
         resolvingInboxIds={resolvingInboxIds}

@@ -28,6 +28,7 @@ import type {
   SSEGroupStatusEvent,
   SSEGroupTraceEvent,
   SSEHandoffEvent,
+  SSEInboxCreatedEvent,
   SSEStatusEvent,
   SSETraceEvent,
   SessionMessagesResponse,
@@ -511,6 +512,7 @@ export interface StreamHandlers {
   onTrace?:  (e: SSETraceEvent)  => void
   onApprovalRequired?: (e: SSEApprovalRequiredEvent) => void
   onApprovalResolved?: (e: SSEApprovalResolvedEvent) => void
+  onInboxCreated?: (e: SSEInboxCreatedEvent) => void
   onDone:    (e: SSEDoneEvent)   => void
   onError:   (e: SSEErrorEvent)  => void
 }
@@ -599,6 +601,7 @@ export async function streamChat(
       else if (type === 'trace')  handlers.onTrace?.(payload as unknown as SSETraceEvent)
       else if (type === 'approval_required') handlers.onApprovalRequired?.(payload as unknown as SSEApprovalRequiredEvent)
       else if (type === 'approval_resolved') handlers.onApprovalResolved?.(payload as unknown as SSEApprovalResolvedEvent)
+      else if (type === 'inbox_created') handlers.onInboxCreated?.(payload as unknown as SSEInboxCreatedEvent)
       else if (type === 'done' || type === 'error') {
         terminal = true
         if (type === 'done') handlers.onDone(payload as unknown as SSEDoneEvent)

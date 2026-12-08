@@ -25,6 +25,7 @@ export function registerApprovalSyncListener(fn: ApprovalSyncListener) {
 const EMPTY_COUNTS: InboxCounts = {
   total: 0,
   needs_you: 0,
+  in_progress: 0,
   unread: 0,
   done: 0,
   archived: 0,
@@ -33,10 +34,11 @@ const EMPTY_COUNTS: InboxCounts = {
 
 const KIND_RANK: Record<string, number> = {
   approval: 0,
-  decision: 1,
-  error: 2,
-  mention: 3,
-  result: 4,
+  action: 1,
+  decision: 2,
+  error: 3,
+  mention: 4,
+  result: 5,
 }
 
 const PRIO_RANK: Record<string, number> = {
@@ -57,6 +59,14 @@ export function selectTopNeedsYou(items: InboxItemRecord[]): InboxItemRecord | n
     return (b.updated_at || '').localeCompare(a.updated_at || '')
   })
   return pending[0] ?? null
+}
+
+/** 选出最近一条正在后台推进的事项，供无阻塞项时的灵动岛 WORKING 指示使用。 */
+export function selectTopInProgress(items: InboxItemRecord[]): InboxItemRecord | null {
+  const running = items.filter(it => it.status === 'in_progress')
+  if (!running.length) return null
+  running.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+  return running[0] ?? null
 }
 
 interface InboxState {

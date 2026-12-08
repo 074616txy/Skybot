@@ -9,9 +9,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-InboxKind = Literal["approval", "decision", "result", "mention", "error"]
-InboxStatus = Literal["needs_you", "unread", "done", "archived"]
+InboxKind = Literal["approval", "action", "decision", "result", "mention", "error"]
+InboxStatus = Literal["needs_you", "in_progress", "unread", "done", "archived"]
 InboxPriority = Literal["high", "normal", "low"]
+
+
+class InboxTimelineEntry(BaseModel):
+    id: str
+    actor: Literal["bot", "owner", "system"]
+    actor_name: str
+    text: str
+    status_after: InboxStatus | None = None
+    created_at: str
 
 
 class InboxOption(BaseModel):
@@ -47,6 +56,7 @@ class InboxItemRecord(BaseModel):
     tool_args: dict[str, Any] = Field(default_factory=dict)
     options: list[InboxOption] = Field(default_factory=list)
     resolution: InboxResolution | None = None
+    timeline: list[InboxTimelineEntry] = Field(default_factory=list)
     created_at: str
     updated_at: str
 
@@ -78,6 +88,7 @@ class InboxResolveRequest(BaseModel):
     decision: Literal["approved", "rejected"] | None = None
     reply_text: str = Field(default="", max_length=2000)
     mark_done: bool = True
+    resume_bot: bool = True
 
 
 class InboxPatchRequest(BaseModel):

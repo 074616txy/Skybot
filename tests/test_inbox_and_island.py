@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import threading
@@ -23,8 +24,10 @@ from fastapi.testclient import TestClient
 import app.agents.skybot as skybot_module
 import app.main as main_module
 from app.core.llm.errors import LLMError
+from app.core.llm.types import StreamDoneEvent, TextDeltaEvent, ToolCallData, ToolCallsReadyEvent
 from app.inbox import InboxStore
 from app.main import app, approval_manager, sessions
+from app.tools.owner_ask import ASK_OWNER_TOOL_NAME, extract_cli_ask_owner_blocks
 
 passed = 0
 failed = 0
@@ -257,6 +260,196 @@ def main() -> int:
                     for it in err_items_cli
                 ),
                 str(err_items_cli),
+            )
+
+            print("\n=== 5. Bot 主动请示工具 / CLI 协议与后台唤醒续跑闭环 ===")
+            raw_cli = (
+                "环境变量已修正，但需要你重启软件才能继承新变量。\n\n"
+                "[SKYBOT_ASK_OWNER]\n"
+                "```json\n"
+                '{"title":"请重启客户端继承新环境变量","context":"DEEPSEEK_API_KEY 已写入用户变量","ask_type":"action","options":["重启好了，继续","暂缓"]}\n'
+                "```\n"
+                "[/SKYBOT_ASK_OWNER]"
+            )
+            cleaned_cli, parsed_blocks = extract_cli_ask_owner_blocks(raw_cli)
+            check(
+                "extract_cli_ask_owner_blocks 正确提取 action 块并剥离原始标记",
+                "[SKYBOT_ASK_OWNER]" not in cleaned_cli
+                and "环境变量已修正" in cleaned_cli
+                and len(parsed_blocks) == 1
+                and parsed_blocks[0]["ask_type"] == "action"
+                and parsed_blocks[0]["options"] == ["重启好了，继续", "暂缓"],
+                f"cleaned={cleaned_cli!r}, blocks={parsed_blocks}",
+            )
+
+            # 模拟多轮主动协作 Provider：
+            # Turn 1 (用户提问): 调用 local_ask_owner 发起 action
+            # Turn 2 (主人回应 -> 后台续跑第1次): 再次调用 local_ask_owner 发起第2步 decision，测试原地切回 needs_you
+            # Turn 3 (主人再次回应 -> 后台续跑第2次): 直接给出最终答复，测试推进到 unread
+            class _ProactiveWorkflowProvider:
+                def __init__(self) -> None:
+                    self.stage = 0
+
+                def stream(self, request, profile):
+                    self.stage += 1
+                    if self.stage == 1:
+                        yield ToolCallsReadyEvent(
+                            tool_calls=[
+                                ToolCallData(
+                                    id="call_ask_1",
+                                    name=ASK_OWNER_TOOL_NAME,
+                                    raw_arguments=json.dumps(
+                                        {
+                                            "title": "请重启 Orca 后通知我继续",
+                                            "context": "已完成本地变量修正，需重启进程加载",
+                                            "ask_type": "action",
+                                            "options": ["已重启完成，继续", "稍后"],
+                                            "recommended_index": 0,
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                )
+                            ]
+                        )
+                        yield StreamDoneEvent()
+                        return
+                    if self.stage == 2:
+                        yield TextDeltaEvent(text="已创建需要你操作的事项，等待你回应后继续。")
+                        yield StreamDoneEvent()
+                        return
+                    if self.stage == 3:
+                        # 后台续跑第1轮：再次发起下一步方案选择
+                        yield ToolCallsReadyEvent(
+                            tool_calls=[
+                                ToolCallData(
+                                    id="call_ask_2",
+                                    name=ASK_OWNER_TOOL_NAME,
+                                    raw_arguments=json.dumps(
+                                        {
+                                            "title": "环境变量已生效，是否顺便运行集成验证？",
+                                            "context": "检测到新变量已加载，是否立即跑一轮连通性检测？",
+                                            "ask_type": "decision",
+                                            "options": ["运行检测", "直接结束"],
+                                            "recommended_index": 0,
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                )
+                            ]
+                        )
+                        yield StreamDoneEvent()
+                        return
+                    if self.stage == 4:
+                        yield TextDeltaEvent(text="请决定是否运行检测。")
+                        yield StreamDoneEvent()
+                        return
+                    # 后台续跑第2轮：最终完成
+                    yield TextDeltaEvent(text="连通性检测全部通过（200 OK），本次故障已彻底闭环。")
+                    yield StreamDoneEvent()
+
+            proactive_provider = _ProactiveWorkflowProvider()
+            wf_sid = "proactive-workflow-session"
+            with (
+                patch.object(
+                    main_module.bot_store,
+                    "get_bot",
+                    return_value={"id": "bot", "name": "白珑", "provider": "any", "default_model": None, "cli_agent": None},
+                ),
+                patch.object(main_module.bot_store, "build_bot_system_prompt", return_value="你是协同助手"),
+                patch.object(main_module, "_resolve_profile", return_value=dummy_profile),
+                patch.object(skybot_module, "get_provider", return_value=proactive_provider),
+                patch.object(skybot_module.aihot_mcp, "get_tools_definition", return_value=[]),
+            ):
+                wf_res = client.post(
+                    "/chat/stream",
+                    json={"question": "帮我修一下 DeepSeek 连接", "session_id": wf_sid, "bot_id": "bot"},
+                )
+                check(
+                    "Bot 调用 local_ask_owner 时 SSE 下发 inbox_created 事件",
+                    wf_res.status_code == 200 and "event: inbox_created" in wf_res.text,
+                    wf_res.text[:300],
+                )
+
+                wf_needs = client.get("/inbox", params={"status": "needs_you"}).json()["items"]
+                wf_item = next((it for it in wf_needs if it.get("session_id") == wf_sid and it["kind"] == "action"), None)
+                check(
+                    "收件箱创建 action 事项且带初始时间线",
+                    wf_item is not None and len(wf_item.get("timeline", [])) == 1,
+                    str(wf_needs),
+                )
+                assert wf_item is not None
+                wf_id = wf_item["id"]
+
+                # 主人第1次回应 -> 立即返回 in_progress 并触发后台第1次续跑（预期再次发起 decision 回到 needs_you）
+                r_step1 = client.post(
+                    f"/inbox/{wf_id}/resolve",
+                    json={"option_id": "opt-1", "reply_text": "已经重启完啦", "resume_bot": True},
+                )
+                check(
+                    "主人回应后事项立即变为 in_progress 等待后台续跑",
+                    r_step1.status_code == 200 and r_step1.json()["status"] == "in_progress",
+                    r_step1.text,
+                )
+
+                # 等待后台续跑第1轮完成（重新拉回 needs_you）
+                cur = None
+                deadline = time.time() + 4.0
+                while time.time() < deadline:
+                    all_now = client.get("/inbox").json()["items"]
+                    cur = next((it for it in all_now if it["id"] == wf_id), None)
+                    if cur and cur["status"] == "needs_you" and cur["kind"] == "decision":
+                        break
+                    time.sleep(0.03)
+                check(
+                    "后台续跑第1轮再次发起请求后，原地追加时间线并切回 needs_you",
+                    cur is not None
+                    and cur["status"] == "needs_you"
+                    and cur["kind"] == "decision"
+                    and len(cur.get("timeline", [])) >= 3,
+                    str(cur),
+                )
+
+                # 主人第2次回应 -> 后台续跑第2轮产出最终答案 -> 切回 unread 通知主人验收
+                r_step2 = client.post(
+                    f"/inbox/{wf_id}/resolve",
+                    json={"option_id": "opt-1", "resume_bot": True},
+                )
+                check("主人第2次回应后再次进入 in_progress", r_step2.status_code == 200 and r_step2.json()["status"] == "in_progress")
+
+                final_item = None
+                deadline2 = time.time() + 4.0
+                while time.time() < deadline2:
+                    all_now = client.get("/inbox").json()["items"]
+                    final_item = next((it for it in all_now if it["id"] == wf_id), None)
+                    if final_item and final_item["status"] == "unread":
+                        break
+                    time.sleep(0.03)
+                check(
+                    "后台续跑完成后写入最终 Bot 进展并转为 unread 等待验收",
+                    final_item is not None
+                    and final_item["status"] == "unread"
+                    and len(final_item.get("timeline", [])) >= 5
+                    and "200 OK" in final_item["timeline"][-1]["text"],
+                    str(final_item),
+                )
+
+            sessions.delete_session(wf_sid)
+
+            # resume_bot=False 时直接完结为 done
+            no_resume_item = temp_store.create_item(
+                kind="decision",
+                title="仅记录不唤醒",
+                body="无需唤醒 Bot",
+                bot_id="bot",
+            )
+            r_no_resume = client.post(
+                f"/inbox/{no_resume_item['id']}/resolve",
+                json={"option_id": "confirm", "resume_bot": False},
+            )
+            check(
+                "关闭 resume_bot 时直接标为 done 而不切 in_progress",
+                r_no_resume.status_code == 200 and r_no_resume.json()["status"] == "done",
+                r_no_resume.text,
             )
         finally:
             main_module.inbox_store = orig_inbox_store

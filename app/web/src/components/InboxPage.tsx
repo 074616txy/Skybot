@@ -3,8 +3,10 @@ import {
   Archive,
   ArrowUpRight,
   Check,
+  ChevronDown,
   Folder,
   Inbox,
+  Loader2,
   Plus,
   RefreshCw,
   Send,
@@ -19,13 +21,18 @@ import { useChatStreamStore } from '../stores/chatStreamStore'
 import { useInboxStore } from '../stores/inboxStore'
 import type { InboxItemRecord, InboxKind, InboxStatus } from '../types/api'
 
-type FilterTab = 'all' | 'needs_you' | 'unread' | 'archived'
+type FilterTab = 'all' | 'needs_you' | 'in_progress' | 'unread' | 'archived'
 
 const KIND_META: Record<InboxKind, { label: string; badgeClass: string; borderAccent: string }> = {
   approval: {
     label: '高危审批',
     badgeClass: 'bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]',
     borderAccent: 'border-l-2 border-l-[#EF4444]',
+  },
+  action: {
+    label: '需你操作',
+    badgeClass: 'bg-[#F59E0B]/15 border-[#F59E0B]/35 text-[#FCD34D]',
+    borderAccent: 'border-l-2 border-l-[#F59E0B]',
   },
   decision: {
     label: '待你决策',
@@ -87,10 +94,13 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
   const [projectFilter, setProjectFilter] = useState<string>('all')
   const [refreshing, setRefreshing] = useState(false)
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
+  const [resumeBotMap, setResumeBotMap] = useState<Record<string, boolean>>({})
+  const [expandedTimelines, setExpandedTimelines] = useState<Record<string, boolean>>({})
   const [actionErr, setActionErr] = useState<string | null>(null)
 
-  // 新建决策卡表单状态
+  // 新建决策 / 操作卡表单状态
   const [composerOpen, setComposerOpen] = useState(false)
+  const [newKind, setNewKind] = useState<'decision' | 'action'>('decision')
   const [newTitle, setNewTitle] = useState('')
   const [newBody, setNewBody] = useState('')
   const [newBotId, setNewBotId] = useState<string>('')
@@ -111,6 +121,7 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
   const filteredItems = useMemo(() => {
     return items.filter(item => {
       if (tab === 'needs_you' && item.status !== 'needs_you') return false
+      if (tab === 'in_progress' && item.status !== 'in_progress') return false
       if (tab === 'unread' && item.status !== 'unread') return false
       if (tab === 'archived' && item.status !== 'archived') return false
       if (tab === 'all' && item.status === 'archived') return false
@@ -152,7 +163,7 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
         recommended: idx === 0,
       }))
       await createItem({
-        kind: 'decision',
+        kind: newKind,
         priority: 'high',
         title,
         body: newBody.trim(),
@@ -173,7 +184,12 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
 
   async function handleResolve(
     item: InboxItemRecord,
-    payload: { option_id?: string | null; decision?: 'approved' | 'rejected' | null; reply_text?: string },
+    payload: {
+      option_id?: string | null
+      decision?: 'approved' | 'rejected' | null
+      reply_text?: string
+      resume_bot?: boolean
+    },
   ) {
     setActionErr(null)
     try {
@@ -224,6 +240,11 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                     {counts.needs_you} 待拍板
                   </span>
                 )}
+                {counts.in_progress > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#A855F7]/15 border border-[#A855F7]/40 text-purple-300 text-[11px] font-medium">
+                    {counts.in_progress} 进行中
+                  </span>
+                )}
                 {counts.unread > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/35 text-[#6EE7B7] text-[11px] font-medium">
                     {counts.unread} 未读
@@ -271,6 +292,7 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
             {([
               { id: 'all', label: '全部', count: counts.total - counts.archived },
               { id: 'needs_you', label: '待你处理', count: counts.needs_you },
+              { id: 'in_progress', label: '进行中', count: counts.in_progress },
               { id: 'unread', label: '未读', count: counts.unread },
               { id: 'archived', label: '已归档', count: counts.archived },
             ] as { id: FilterTab; label: string; count: number }[]).map(t => {
@@ -363,6 +385,23 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="事项类型"
+                value={newKind}
+                onChange={e => {
+                  const k = e.target.value as 'decision' | 'action'
+                  setNewKind(k)
+                  if (k === 'action' && newOptionsText.trim() === '方案 A, 方案 B') {
+                    setNewOptionsText('已完成，继续, 暂缓处理')
+                  } else if (k === 'decision' && newOptionsText.trim() === '已完成，继续, 暂缓处理') {
+                    setNewOptionsText('方案 A, 方案 B')
+                  }
+                }}
+                className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-300"
+              >
+                <option value="decision">类型：待你决策</option>
+                <option value="action">类型：需你操作</option>
+              </select>
+              <select
                 value={newProjectId}
                 onChange={e => setNewProjectId(e.target.value)}
                 className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-300"
@@ -410,11 +449,13 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
             <div className="text-[13.5px] font-medium text-zinc-300">
               {tab === 'needs_you'
                 ? '太棒了，当前没有阻塞待办！'
-                : tab === 'unread'
-                  ? '没有未读消息'
-                  : tab === 'archived'
-                    ? '暂无已归档记录'
-                    : '收件箱清爽空置中'}
+                : tab === 'in_progress'
+                  ? '暂无后台推进中的事项'
+                  : tab === 'unread'
+                    ? '没有未读消息'
+                    : tab === 'archived'
+                      ? '暂无已归档记录'
+                      : '收件箱清爽空置中'}
             </div>
             <p className="text-[12px] text-zinc-500 max-w-md">
               高危审批阻塞、Bot 异常报错、长时间后台任务交付或手动创建的决策卡都会汇集到这里，重要阻塞项会同步推送到顶部灵动岛。
@@ -433,7 +474,9 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                 key={item.id}
                 className={[
                   'rounded-xl bg-[#121214] border border-[#262626] p-4 flex flex-col gap-2.5 transition-colors',
-                  item.status === 'needs_you' || item.status === 'unread' ? 'bg-[#151518]' : 'opacity-85',
+                  item.status === 'needs_you' || item.status === 'unread' || item.status === 'in_progress'
+                    ? 'bg-[#151518]'
+                    : 'opacity-85',
                   meta.borderAccent,
                 ].join(' ')}
               >
@@ -531,6 +574,58 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                   </div>
                 )}
 
+                {/* 进行中状态条（Bot 后台唤醒续跑中） */}
+                {item.status === 'in_progress' && (
+                  <div className="px-3 py-2 rounded-lg bg-[#A855F7]/10 border border-[#A855F7]/30 text-[12px] text-purple-200 flex items-center gap-2">
+                    <Loader2 size={13} className="animate-spin text-[#A855F7] shrink-0" />
+                    <span>进行中 · Bot 已收到你的回应，正在后台继续推进…</span>
+                  </div>
+                )}
+
+                {/* 往返进展时间线 */}
+                {item.timeline && item.timeline.length > 0 && (() => {
+                  const full = item.timeline
+                  const isExpanded = !!expandedTimelines[item.id]
+                  const visible = isExpanded || full.length <= 2 ? full : [full[0], full[full.length - 1]]
+                  const hiddenCount = full.length - visible.length
+                  return (
+                    <div className="rounded-lg bg-[#0D0D10] border border-[#242429] px-3 py-2 flex flex-col gap-2">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                        <span>协作往返进展（{full.length}）</span>
+                        {full.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedTimelines(p => ({ ...p, [item.id]: !isExpanded }))}
+                            className="flex items-center gap-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                          >
+                            <ChevronDown size={11} className={isExpanded ? 'rotate-180 transition-transform' : 'transition-transform'} />
+                            <span>{isExpanded ? '收起进展' : `展开其余 ${hiddenCount} 条`}</span>
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-1.5 border-l border-[#2A2A32] pl-2.5">
+                        {visible.map(entry => {
+                          const actorColor =
+                            entry.actor === 'owner'
+                              ? 'text-[#6EE7B7]'
+                              : entry.actor === 'bot'
+                                ? 'text-[#FCD34D]'
+                                : 'text-zinc-400'
+                          return (
+                            <div key={entry.id} className="text-[11.5px] leading-relaxed">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`font-medium ${actorColor}`}>{entry.actor_name}</span>
+                                <span className="text-[10.5px] text-zinc-600">{formatRelativeTime(entry.created_at)}</span>
+                              </div>
+                              <div className="text-zinc-300 whitespace-pre-wrap">{entry.text}</div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })()}
+
                 {/* 待你处理交互区 */}
                 {item.status === 'needs_you' && (
                   <div className="pt-2 border-t border-[#262626]/80 flex flex-col gap-2.5">
@@ -569,12 +664,19 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                             {item.options.map(opt => {
                               const isPrimary = opt.recommended || opt.style === 'primary'
                               const isDanger = opt.style === 'danger'
+                              const shouldResume = resumeBotMap[item.id] ?? true
                               return (
                                 <button
                                   key={opt.id}
                                   type="button"
                                   disabled={isResolving}
-                                  onClick={() => { void handleResolve(item, { option_id: opt.id, reply_text: replyDrafts[item.id] ?? '' }) }}
+                                  onClick={() => {
+                                    void handleResolve(item, {
+                                      option_id: opt.id,
+                                      reply_text: replyDrafts[item.id] ?? '',
+                                      resume_bot: shouldResume,
+                                    })
+                                  }}
                                   className={[
                                     'h-8 px-3 rounded-lg text-[12px] border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50',
                                     isPrimary
@@ -600,30 +702,51 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                             value={replyDrafts[item.id] ?? ''}
                             onChange={e => setReplyDrafts(p => ({ ...p, [item.id]: e.target.value }))}
                             onKeyDown={e => {
-                              if (e.key === 'Enter' && (replyDrafts[item.id] ?? '').trim()) {
-                                void handleResolve(item, { reply_text: (replyDrafts[item.id] ?? '').trim() })
+                              const txt = (replyDrafts[item.id] ?? '').trim()
+                              if (e.key === 'Enter' && txt) {
+                                void handleResolve(item, {
+                                  reply_text: txt,
+                                  resume_bot: resumeBotMap[item.id] ?? true,
+                                })
                               }
                             }}
-                            placeholder="输入自定义决策意见（可直接回车提交）…"
+                            placeholder={item.kind === 'action' ? '回复执行结果或补充说明（回车提交并唤醒 Bot）…' : '输入自定义决策意见（可直接回车提交）…'}
                             className="flex-1 h-8 px-3 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-[#10B981]"
                           />
                           <button
                             type="button"
                             disabled={isResolving || !(replyDrafts[item.id] ?? '').trim()}
-                            onClick={() => { void handleResolve(item, { reply_text: (replyDrafts[item.id] ?? '').trim() }) }}
+                            onClick={() => {
+                              void handleResolve(item, {
+                                reply_text: (replyDrafts[item.id] ?? '').trim(),
+                                resume_bot: resumeBotMap[item.id] ?? true,
+                              })
+                            }}
                             className="h-8 px-3 rounded-lg bg-[#161616] hover:bg-[#10B981]/20 disabled:opacity-40 border border-[#262626] hover:border-[#10B981]/45 text-zinc-200 hover:text-[#6EE7B7] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <Send size={12} />
-                            <span>提交决策</span>
+                            <span>提交回应</span>
                           </button>
                         </div>
+
+                        {(item.bot_id || item.group_id) && (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer select-none w-fit">
+                            <input
+                              type="checkbox"
+                              checked={resumeBotMap[item.id] ?? true}
+                              onChange={e => setResumeBotMap(p => ({ ...p, [item.id]: e.target.checked }))}
+                              className="accent-[#10B981] rounded"
+                            />
+                            <span>回应后自动唤醒 Bot 继续推进后续工作</span>
+                          </label>
+                        )}
                       </>
                     )}
                   </div>
                 )}
 
-                {/* 已解决决策反馈条 */}
-                {item.resolution && (
+                {/* 已解决决策反馈条（若尚未再次切回 needs_you） */}
+                {item.resolution && item.status !== 'needs_you' && (
                   <div className="px-3 py-2 rounded-lg bg-[#161616] border border-[#262626] text-[12px] text-zinc-400 flex flex-wrap items-center gap-2">
                     <Check size={13} className="text-[#10B981] shrink-0" />
                     <span className="text-zinc-300 font-medium">

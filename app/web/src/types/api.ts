@@ -344,9 +344,18 @@ export interface LiveMessage {
 
 // ── 收件箱与灵动岛前哨联动契约 ──────────────────────────────────────────────
 
-export type InboxKind = 'approval' | 'decision' | 'result' | 'mention' | 'error'
-export type InboxStatus = 'needs_you' | 'unread' | 'done' | 'archived'
+export type InboxKind = 'approval' | 'action' | 'decision' | 'result' | 'mention' | 'error'
+export type InboxStatus = 'needs_you' | 'in_progress' | 'unread' | 'done' | 'archived'
 export type InboxPriority = 'high' | 'normal' | 'low'
+
+export interface InboxTimelineEntry {
+  id: string
+  actor: 'bot' | 'owner' | 'system'
+  actor_name: string
+  text: string
+  status_after?: InboxStatus | null
+  created_at: string
+}
 
 export interface InboxOption {
   id: string
@@ -381,6 +390,7 @@ export interface InboxItemRecord {
   tool_args?: Record<string, unknown>
   options: InboxOption[]
   resolution?: InboxResolution | null
+  timeline?: InboxTimelineEntry[]
   created_at: string
   updated_at: string
 }
@@ -388,6 +398,7 @@ export interface InboxItemRecord {
 export interface InboxCounts {
   total: number
   needs_you: number
+  in_progress: number
   unread: number
   done: number
   archived: number
@@ -418,4 +429,13 @@ export interface InboxResolvePayload {
   decision?: 'approved' | 'rejected' | null
   reply_text?: string
   mark_done?: boolean
+  resume_bot?: boolean
+}
+
+export interface SSEInboxCreatedEvent {
+  type: 'inbox_created'
+  item_id: string
+  kind: InboxKind
+  title: string
+  bot_id?: string | null
 }

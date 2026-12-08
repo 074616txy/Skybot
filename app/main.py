@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -49,6 +50,16 @@ from app.projects.native import (
     default_projects_parent_dir,
     pick_local_folder,
 )
+from app.tools.owner_ask import (
+    ASK_OWNER_TOOL_DEFINITION,
+    ASK_OWNER_TOOL_NAME,
+    AskOwnerArgs,
+    PROACTIVE_OWNER_GUIDE_API,
+    PROACTIVE_OWNER_GUIDE_CLI,
+    build_owner_options,
+    extract_cli_ask_owner_blocks,
+)
+from app.tools.validation import run_with_validation
 from app.tools.workspace import resolve_sandbox_path
 from app.schemas.bots import (
     BotCreateRequest,
@@ -181,6 +192,7 @@ def _record_stream_inbox_event(
     group_name: str | None = None,
     summary_text: str | None = None,
     had_handoff: bool = False,
+    suppress_result: bool = False,
 ) -> None:
     ev_type = event.get("type")
     eff_bot_id = event.get("bot_id") or bot_id
@@ -209,7 +221,7 @@ def _record_stream_inbox_event(
         )
         return
 
-    if ev_type != "done":
+    if ev_type != "done" or suppress_result:
         return
 
     elapsed = time.perf_counter() - started_at
@@ -238,6 +250,7 @@ def _record_stream_inbox_event(
         isinstance(t, dict)
         and t.get("type") == "tool_call"
         and not str(t.get("name") or "").startswith("local_cli:")
+        and t.get("name") != ASK_OWNER_TOOL_NAME
         for t in trace
     )
     if elapsed >= 8.0 or has_substantive_tool:
@@ -255,6 +268,373 @@ def _record_stream_inbox_event(
             project_name=project_name,
             session_id=session_id,
         )
+
+
+def _attach_proactive_guide(
+    base_prompt: str | None,
+    *,
+    is_cli: bool,
+    explicit_override: bool,
+    bot_id: str | None,
+) -> str | None:
+    """在不覆盖测试显式 system_prompt 的前提下，为 Bot 注入主动发起待定事项的协作规范。"""
+    if not bot_id or explicit_override:
+        return base_prompt
+    guide = PROACTIVE_OWNER_GUIDE_CLI if is_cli else PROACTIVE_OWNER_GUIDE_API
+    if base_prompt and base_prompt.strip():
+        return f"{base_prompt.strip()}\n\n{guide}"
+    return guide
+
+
+def _create_or_reask_owner_item(
+    *,
+    title: str,
+    context: str,
+    ask_type: str,
+    options: list[str] | None = None,
+    recommended_index: int | None = 0,
+    bot_id: str | None = None,
+    session_id: str | None = None,
+    project_id: str | None = None,
+    group_id: str | None = None,
+    active_inbox_item_id: str | None = None,
+) -> dict:
+    """将 Bot 主动发起的决策/人工操作事项写入收件箱，或在续跑中原地推进并拉回 needs_you。"""
+    bot_name = _resolve_bot_name(bot_id)
+    project_name = _resolve_project_name(project_id)
+    built_opts = build_owner_options(ask_type, options, recommended_index)
+    kind = "action" if ask_type == "action" else "decision"
+
+    if active_inbox_item_id:
+        updated = inbox_store.append_timeline_entry(
+            active_inbox_item_id,
+            actor="bot",
+            actor_name=bot_name or bot_id or "Bot",
+            text=f"需要你进一步{'操作' if kind == 'action' else '拍板'}：{title}\n{context}",
+            status_after="needs_you",
+            options=built_opts,
+            title=title,
+            body=context,
+            kind=kind,
+        )
+        if updated is not None:
+            return updated
+
+    return inbox_store.create_item(
+        kind=kind,
+        status="needs_you",
+        priority="high",
+        title=title,
+        body=context,
+        bot_id=bot_id,
+        bot_name=bot_name,
+        project_id=project_id,
+        project_name=project_name,
+        session_id=session_id,
+        group_id=group_id,
+        options=built_opts,
+    )
+
+
+def _make_ask_owner_turn_tool(
+    *,
+    bot_id: str | None,
+    session_id: str | None,
+    project_id: str | None,
+    group_id: str | None = None,
+    active_inbox_item_id: str | None = None,
+    created_items_out: list[dict],
+):
+    """构造单轮作用域下的 local_ask_owner 原生工具定义与执行器。"""
+
+    def _executor(name: str, raw_args: dict):
+        if name != ASK_OWNER_TOOL_NAME:
+            return None
+
+        def _handler(
+            title: str,
+            context: str,
+            ask_type: str = "decision",
+            options: list[str] | None = None,
+            recommended_index: int | None = 0,
+        ) -> str:
+            rec = _create_or_reask_owner_item(
+                title=title,
+                context=context,
+                ask_type=ask_type,
+                options=options,
+                recommended_index=recommended_index,
+                bot_id=bot_id,
+                session_id=session_id,
+                project_id=project_id,
+                group_id=group_id,
+                active_inbox_item_id=active_inbox_item_id,
+            )
+            created_items_out.append(rec)
+            return (
+                f"已将该{'操作请求' if ask_type == 'action' else '决策'}事项"
+                f"「{rec['title']}」（ID: {rec['id']}）推送到主人的收件箱与顶部灵动岛。"
+                "请用一两句简洁的话告知主人你已停在此处等待他回应即可。"
+            )
+
+        return run_with_validation(
+            tool_name=ASK_OWNER_TOOL_NAME,
+            model=AskOwnerArgs,
+            handler=_handler,
+            raw_args=raw_args,
+        )
+
+    return [ASK_OWNER_TOOL_DEFINITION], _executor
+
+
+def _resume_bot_for_inbox_item(item: dict, owner_reply_summary: str) -> None:
+    """在主人回应收件箱/灵动岛后，于后台自动唤醒对应 Bot 或群聊继续推进后续任务。"""
+    item_id = str(item.get("id") or "")
+    bot_id = item.get("bot_id")
+    group_id = item.get("group_id")
+    project_id = item.get("project_id")
+    resume_prompt = (
+        f"【收件箱事项进展回应】针对你之前提出的事项「{item.get('title') or ''}」：\n"
+        f"主人已回应：{owner_reply_summary}\n"
+        "请基于主人的回应继续推进后续工作。如果推进过程中遇到需要主人继续配合的新阻塞，"
+        "可再次主动发起待确认请求；若已全部完成，请给出清晰简洁的结果说明。"
+    )
+
+    try:
+        if group_id:
+            group = group_store.get_group(str(group_id))
+            eff_proj_id = (group.get("project_id") if group else None) or project_id
+            group_context = _merge_project_context(eff_proj_id, {"inbox_item_id": item_id})
+            last_answer = ""
+            last_bot_id = bot_id
+            err_msg = ""
+            stream = stream_group_chat(
+                group_id=str(group_id),
+                question=resume_prompt,
+                bot_store=bot_store,
+                group_store=group_store,
+                user_context=group_context,
+            )
+            try:
+                for ev in stream:
+                    if ev.get("type") == "bot_done":
+                        last_answer = str(ev.get("answer") or "")
+                        last_bot_id = ev.get("bot_id") or last_bot_id
+                    elif ev.get("type") == "error" and ev.get("message"):
+                        err_msg = str(ev["message"])
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+
+            if err_msg and not last_answer:
+                inbox_store.append_timeline_entry(
+                    item_id,
+                    actor="system",
+                    actor_name="系统",
+                    text=f"后台续跑失败：{err_msg}",
+                    status_after="unread",
+                )
+            else:
+                actor_name = _resolve_bot_name(last_bot_id) or str(last_bot_id or "团队")
+                inbox_store.append_timeline_entry(
+                    item_id,
+                    actor="bot",
+                    actor_name=actor_name,
+                    text=(last_answer or "群聊已完成后续推进")[:2000],
+                    status_after="unread",
+                )
+            return
+
+        if not bot_id:
+            inbox_store.append_timeline_entry(
+                item_id,
+                actor="system",
+                actor_name="系统",
+                text="该事项未绑定具体 Bot，已记录主人回应。",
+                status_after="done",
+            )
+            return
+
+        bot_rec = None
+        try:
+            bot_rec = bot_store.get_bot(str(bot_id))
+        except Exception:
+            bot_rec = None
+
+        sid = str(item.get("session_id") or f"skybot-{bot_id}")
+        skybot = sessions.get_session(sid, bot_id=str(bot_id), project_id=project_id)
+
+        workspace_root = None
+        if project_id:
+            try:
+                proj = project_store.get_project(str(project_id))
+                if proj and proj.get("workspace_path"):
+                    workspace_root = str(proj["workspace_path"]).strip()
+            except Exception:
+                workspace_root = None
+        if not workspace_root and bot_rec and bot_rec.get("write_scope"):
+            workspace_root = str(bot_rec["write_scope"]).strip() or None
+
+        perm = "accept_edits"
+        if bot_rec and bot_rec.get("permission_mode") and bot_rec["permission_mode"] != "same_as_chat":
+            perm = str(bot_rec["permission_mode"])
+
+        base_prompt = None
+        try:
+            base_prompt = bot_store.build_bot_system_prompt(str(bot_id))
+        except Exception:
+            base_prompt = None
+
+        eff_context = _merge_project_context(
+            project_id,
+            {"inbox_item_id": item_id, "inbox_title": item.get("title")},
+        )
+        bot_name = _resolve_bot_name(str(bot_id)) or str(bot_id)
+        cli_agent_id = str(bot_rec["cli_agent"]).strip() if (bot_rec and bot_rec.get("cli_agent")) else None
+
+        reasked = False
+        final_answer = ""
+        err_msg = ""
+
+        if cli_agent_id:
+            eff_prompt = _attach_proactive_guide(base_prompt, is_cli=True, explicit_override=False, bot_id=str(bot_id))
+            cli_cleaned: dict[str, Any] = {"answer": None, "blocks": []}
+
+            def _save_resumed_cli(ans: str) -> None:
+                cleaned, blocks = extract_cli_ask_owner_blocks(ans)
+                cli_cleaned["answer"] = cleaned
+                cli_cleaned["blocks"] = blocks
+                skybot.memory.add_user(resume_prompt)
+                skybot.memory.add_assistant(cleaned)
+
+            stream = stream_local_cli_chat(
+                agent_id=cli_agent_id,
+                question=resume_prompt,
+                history=skybot.memory.get_messages(),
+                system_prompt=eff_prompt,
+                user_context=eff_context,
+                bot_id=str(bot_id),
+                workspace_root=workspace_root,
+                permission_mode=perm,
+                model_id=bot_rec.get("default_model") if bot_rec else None,
+                approval_manager=approval_manager,
+                session_id=sid,
+                project_id=project_id,
+                on_complete=_save_resumed_cli,
+            )
+            try:
+                for ev in stream:
+                    ev_type = ev.get("type")
+                    if ev_type == "done":
+                        raw_ans = str(ev.get("answer") or "")
+                        if cli_cleaned["answer"] is not None:
+                            final_answer = str(cli_cleaned["answer"])
+                            blocks = cli_cleaned["blocks"]
+                        else:
+                            final_answer, blocks = extract_cli_ask_owner_blocks(raw_ans)
+                        for blk in blocks:
+                            _create_or_reask_owner_item(
+                                title=blk["title"],
+                                context=blk["context"],
+                                ask_type=blk.get("ask_type") or "decision",
+                                options=blk.get("options"),
+                                recommended_index=blk.get("recommended_index", 0),
+                                bot_id=str(bot_id),
+                                session_id=sid,
+                                project_id=project_id,
+                                active_inbox_item_id=item_id,
+                            )
+                            reasked = True
+                    elif ev_type == "error":
+                        err_msg = str(ev.get("message") or "本地 CLI 续跑失败")
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+        else:
+            profile = _resolve_profile(None, bot_id=str(bot_id))
+            eff_prompt = _attach_proactive_guide(base_prompt, is_cli=False, explicit_override=False, bot_id=str(bot_id))
+            reask_items: list[dict] = []
+            turn_tools, turn_executor = _make_ask_owner_turn_tool(
+                bot_id=str(bot_id),
+                session_id=sid,
+                project_id=project_id,
+                active_inbox_item_id=item_id,
+                created_items_out=reask_items,
+            )
+            stream = skybot.stream_chat(
+                question=resume_prompt,
+                user_context=eff_context,
+                profile=profile,
+                system_prompt=eff_prompt,
+                bot_id=str(bot_id),
+                workspace_root=workspace_root,
+                permission_mode=perm,
+                approval_manager=approval_manager,
+                session_id=sid,
+                project_id=project_id,
+                turn_tools=turn_tools,
+                turn_tool_executor=turn_executor,
+            )
+            try:
+                for ev in stream:
+                    ev_type = ev.get("type")
+                    if ev_type == "done":
+                        final_answer = str(ev.get("answer") or "")
+                    elif ev_type == "error":
+                        err_msg = str(ev.get("message") or "模型续跑失败")
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+            reasked = len(reask_items) > 0
+
+        if reasked:
+            return
+        if err_msg and not final_answer:
+            inbox_store.append_timeline_entry(
+                item_id,
+                actor="system",
+                actor_name="系统",
+                text=f"后台续跑失败：{err_msg}",
+                status_after="unread",
+            )
+        else:
+            inbox_store.append_timeline_entry(
+                item_id,
+                actor="bot",
+                actor_name=bot_name,
+                text=(final_answer or "已完成后续推进")[:2000],
+                status_after="unread",
+            )
+    except HTTPException as e:
+        inbox_store.append_timeline_entry(
+            item_id,
+            actor="system",
+            actor_name="系统",
+            text=f"后台续跑受阻：{e.detail}",
+            status_after="unread",
+        )
+    except Exception as e:
+        logger.warning(f"[InboxResume] 续跑 {item_id} 异常：{type(e).__name__}: {e}")
+        inbox_store.append_timeline_entry(
+            item_id,
+            actor="system",
+            actor_name="系统",
+            text=f"后台续跑失败：{type(e).__name__}: {e}",
+            status_after="unread",
+        )
+
+
+def _spawn_bot_resume_for_inbox_item(item: dict, owner_reply_summary: str) -> threading.Thread:
+    t = threading.Thread(
+        target=_resume_bot_for_inbox_item,
+        args=(item, owner_reply_summary),
+        daemon=True,
+    )
+    t.start()
+    return t
 
 # 前端静态文件目录（原生 HTML/CSS/JS，无构建步骤）
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -959,6 +1339,26 @@ def resolve_inbox_item(item_id: str, request: InboxResolveRequest):
             reply_text=request.reply_text,
             mark_done=request.mark_done,
         )
+    elif existing.get("kind") in ("decision", "action") and request.resume_bot and (existing.get("bot_id") or existing.get("group_id")):
+        updated = inbox_store.resolve_item(
+            item_id,
+            option_id=request.option_id,
+            decision=decision,
+            reply_text=request.reply_text,
+            mark_done=False,
+            next_status="in_progress",
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"收件箱条目 {item_id!r} 不存在")
+        res_info = updated.get("resolution") or {}
+        parts = []
+        if res_info.get("option_label"):
+            parts.append(f"选择「{res_info['option_label']}」")
+        if res_info.get("reply_text"):
+            parts.append(f"附言：{res_info['reply_text']}")
+        owner_reply_summary = "，".join(parts) if parts else "已确认继续"
+        _spawn_bot_resume_for_inbox_item(updated, owner_reply_summary)
+        return updated
     else:
         updated = inbox_store.resolve_item(
             item_id,
@@ -1034,6 +1434,7 @@ def chat_stream(request: ChatRequest):
         project_id=request.project_id,
     )
     effective_prompt = _resolve_system_prompt(request)
+    explicit_override = request.system_prompt is not None and bool(request.system_prompt.strip())
     effective_context = _merge_project_context(request.project_id, request.user_context)
     workspace_root = _resolve_workspace_root(request)
     permission_mode = _resolve_permission_mode(request)
@@ -1052,9 +1453,31 @@ def chat_stream(request: ChatRequest):
             cli_agent_id = None
 
     if cli_agent_id:
+        cli_prompt = _attach_proactive_guide(
+            effective_prompt,
+            is_cli=True,
+            explicit_override=explicit_override,
+            bot_id=request.bot_id,
+        )
+        cli_turn_meta: dict[str, Any] = {"cleaned_answer": None, "created": []}
+
         def _save_cli_turn(ans: str) -> None:
+            cleaned_ans, blocks = extract_cli_ask_owner_blocks(ans)
+            cli_turn_meta["cleaned_answer"] = cleaned_ans
+            for blk in blocks:
+                rec = _create_or_reask_owner_item(
+                    title=blk["title"],
+                    context=blk["context"],
+                    ask_type=blk.get("ask_type") or "decision",
+                    options=blk.get("options"),
+                    recommended_index=blk.get("recommended_index", 0),
+                    bot_id=request.bot_id,
+                    session_id=request.session_id,
+                    project_id=request.project_id,
+                )
+                cli_turn_meta["created"].append(rec)
             skybot.memory.add_user(request.question)
-            skybot.memory.add_assistant(ans)
+            skybot.memory.add_assistant(cleaned_ans)
 
         effective_cli_model = request.model_id or bot_default_model
         cli_started = time.perf_counter()
@@ -1064,7 +1487,7 @@ def chat_stream(request: ChatRequest):
                 agent_id=cli_agent_id,
                 question=request.question,
                 history=skybot.memory.get_messages(),
-                system_prompt=effective_prompt,
+                system_prompt=cli_prompt,
                 user_context=effective_context,
                 bot_id=request.bot_id,
                 workspace_root=workspace_root,
@@ -1080,6 +1503,32 @@ def chat_stream(request: ChatRequest):
                     event = await run_in_threadpool(_next_event, stream)
                     if event is _STREAM_END:
                         break
+                    if event.get("type") == "done":
+                        if cli_turn_meta["cleaned_answer"] is not None:
+                            event = {**event, "answer": cli_turn_meta["cleaned_answer"]}
+                        else:
+                            cleaned_ans, blocks = extract_cli_ask_owner_blocks(str(event.get("answer") or ""))
+                            event = {**event, "answer": cleaned_ans}
+                            for blk in blocks:
+                                rec = _create_or_reask_owner_item(
+                                    title=blk["title"],
+                                    context=blk["context"],
+                                    ask_type=blk.get("ask_type") or "decision",
+                                    options=blk.get("options"),
+                                    recommended_index=blk.get("recommended_index", 0),
+                                    bot_id=request.bot_id,
+                                    session_id=request.session_id,
+                                    project_id=request.project_id,
+                                )
+                                cli_turn_meta["created"].append(rec)
+                        for rec in cli_turn_meta["created"]:
+                            yield _sse({
+                                "type": "inbox_created",
+                                "item_id": rec["id"],
+                                "kind": rec["kind"],
+                                "title": rec["title"],
+                                "bot_id": request.bot_id,
+                            }).encode("utf-8")
                     if event.get("type") in ("done", "error"):
                         _record_stream_inbox_event(
                             event,
@@ -1087,6 +1536,7 @@ def chat_stream(request: ChatRequest):
                             bot_id=request.bot_id,
                             session_id=request.session_id,
                             project_id=request.project_id,
+                            suppress_result=bool(cli_turn_meta["created"]),
                         )
                     yield _sse(event).encode("utf-8")
             finally:
@@ -1106,6 +1556,22 @@ def chat_stream(request: ChatRequest):
     # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     chat_started = time.perf_counter()
+    api_prompt = _attach_proactive_guide(
+        effective_prompt,
+        is_cli=False,
+        explicit_override=explicit_override,
+        bot_id=request.bot_id,
+    )
+    created_items_out: list[dict] = []
+    if request.bot_id:
+        turn_tools, turn_executor = _make_ask_owner_turn_tool(
+            bot_id=request.bot_id,
+            session_id=request.session_id,
+            project_id=request.project_id,
+            created_items_out=created_items_out,
+        )
+    else:
+        turn_tools, turn_executor = None, None
 
     async def events():
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
@@ -1116,17 +1582,30 @@ def chat_stream(request: ChatRequest):
             user_context=effective_context,
             profile=profile,
             # P1：优先使用显式 system_prompt，否则自动注入 data/bots/{bot_id}/SOUL.md + MEMORY.md
-            system_prompt=effective_prompt,
+            system_prompt=api_prompt,
             bot_id=request.bot_id,
             workspace_root=workspace_root,
             permission_mode=permission_mode,
             approval_manager=approval_manager,
             session_id=request.session_id,
             project_id=request.project_id,
+            turn_tools=turn_tools,
+            turn_tool_executor=turn_executor,
         )
+        emitted_inbox_idx = 0
         try:
             while True:
                 event = await run_in_threadpool(_next_event, stream)
+                while emitted_inbox_idx < len(created_items_out):
+                    rec = created_items_out[emitted_inbox_idx]
+                    emitted_inbox_idx += 1
+                    yield _sse({
+                        "type": "inbox_created",
+                        "item_id": rec["id"],
+                        "kind": rec["kind"],
+                        "title": rec["title"],
+                        "bot_id": request.bot_id,
+                    }).encode("utf-8")
                 if event is _STREAM_END:
                     break
                 if event.get("type") in ("done", "error"):
@@ -1136,6 +1615,7 @@ def chat_stream(request: ChatRequest):
                         bot_id=request.bot_id,
                         session_id=request.session_id,
                         project_id=request.project_id,
+                        suppress_result=bool(created_items_out),
                     )
                 # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
                 # 中文会乱码，所以统一由 json.dumps(ensure_ascii=False) + 这里的编码处理。

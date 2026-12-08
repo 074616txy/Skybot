@@ -795,6 +795,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           }))
           void useInboxStore.getState().loadInbox()
         },
+        onInboxCreated: () => {
+          void useInboxStore.getState().loadInbox()
+        },
         onDone: e => {
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
           void get().loadSessions()
