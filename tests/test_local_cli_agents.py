@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.agents.local_cli import (
+    _sanitize_antigravity_env,
     detect_local_agents,
     stream_local_cli_chat,
     update_local_agents_config,
@@ -136,6 +137,137 @@ def main() -> int:
             )
         done_ev2 = next((e for e in events2 if e["type"] == "done"), {})
         check("Claude stream-json 正确提取文本与工具轨迹", "本地 Claude 订阅代理" in str(done_ev2.get("answer")) and any(t.get("name") == "Read" for t in done_ev2.get("trace", [])))
+
+        print("\n=== 5. Antigravity (agy acp) 环境变量清洗与 JSON-RPC 流式协议 ===")
+        sanitized = _sanitize_antigravity_env(
+            {
+                "PATH": "C:\\Windows",
+                "GEMINI_API_KEY": "should-be-removed",
+                "GOOGLE_CLOUD_PROJECT": "should-be-removed",
+                "AGY_ACP_TEST": "should-be-removed",
+                "agy_cli_disable_auto_update": "false",
+            }
+        )
+        check(
+            "Antigravity 环境变量清洗移除冲突鉴权变量并设置禁用自动更新",
+            "GEMINI_API_KEY" not in sanitized
+            and "GOOGLE_CLOUD_PROJECT" not in sanitized
+            and "AGY_ACP_TEST" not in sanitized
+            and "agy_cli_disable_auto_update" not in sanitized
+            and sanitized.get("AGY_CLI_DISABLE_AUTO_UPDATE") == "true",
+            str(sanitized),
+        )
+
+        # 模拟 agy acp 服务端：初始化 -> 新建会话 -> 设置模型 -> 设置模式 -> 收到 prompt 后发出 delta + 权限询问 + done
+        fake_acp_stdout = "\n".join(
+            [
+                json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.25"}}}),
+                json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "result": {
+                        "sessionId": "sess-acp-1",
+                        "configOptions": [
+                            {"id": "model", "category": "model", "currentValue": "gemini-4-neon", "options": [{"value": "gemini-4-neon", "name": "Gemini 4 Neon"}]}
+                        ],
+                    },
+                }),
+                json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"configOptions": []}}),
+                json.dumps({"jsonrpc": "2.0", "id": 4, "result": {"configOptions": []}}),
+                json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "sess-acp-1",
+                        "update": {"sessionUpdate": "tool_call", "toolCallId": "tc1", "title": "read_file", "rawInput": {"path": "README.md"}},
+                    },
+                }),
+                json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": 99,
+                    "method": "session/request_permission",
+                    "params": {
+                        "sessionId": "sess-acp-1",
+                        "toolCall": {"toolCallId": "tc2", "title": "run_command"},
+                        "options": [{"optionId": "allow_1", "kind": "allow_once", "name": "Allow once"}],
+                    },
+                }),
+                json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "sess-acp-1",
+                        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "你好哥哥，我是 "}},
+                    },
+                }),
+                json.dumps({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "sess-acp-1",
+                        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Antigravity Gemini 4 Neon！"}},
+                    },
+                }),
+                json.dumps({"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}}),
+            ]
+        ) + "\n"
+
+        class _CaptureStdin(io.StringIO):
+            def __init__(self) -> None:
+                super().__init__()
+                self.captured = ""
+
+            def close(self) -> None:
+                if not self.closed:
+                    self.captured = self.getvalue()
+                super().close()
+
+        written_stdin = _CaptureStdin()
+        fake_proc3 = MagicMock()
+        fake_proc3.stdin = written_stdin
+        fake_proc3.stdout = io.StringIO(fake_acp_stdout)
+        fake_proc3.stderr = io.StringIO("")
+        fake_proc3.poll.return_value = 0
+
+        acp_saved: list[str] = []
+        with (
+            patch("app.agents.local_cli.resolve_executable", return_value="C:\\fake\\agy.exe"),
+            patch("app.agents.local_cli.subprocess.Popen", return_value=fake_proc3),
+        ):
+            events3 = list(
+                stream_local_cli_chat(
+                    agent_id="agy",
+                    question="你好，你是什么模型？",
+                    history=[],
+                    bot_id="agy-bot",
+                    permission_mode="ask",
+                    model_id="gemini-4-neon",
+                    on_complete=acp_saved.append,
+                )
+            )
+
+        done_ev3 = next((e for e in events3 if e["type"] == "done"), {})
+        deltas3 = [e["text"] for e in events3 if e["type"] == "delta"]
+        sent_frames = [json.loads(ln) for ln in (written_stdin.captured or written_stdin.getvalue()).splitlines() if ln.strip()]
+        sent_methods = [f.get("method") for f in sent_frames if "method" in f]
+        perm_reply = next((f for f in sent_frames if f.get("id") == 99), {})
+        check(
+            "Antigravity ACP 按序完成 initialize / session/new / set_config_option / prompt",
+            sent_methods[:5] == ["initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/prompt"],
+            str(sent_methods),
+        )
+        check(
+            "Antigravity ACP 实时拼接增量 delta 并保存历史",
+            "".join(deltas3) == "你好哥哥，我是 Antigravity Gemini 4 Neon！"
+            and done_ev3.get("answer") == "你好哥哥，我是 Antigravity Gemini 4 Neon！"
+            and len(acp_saved) == 1,
+            str(deltas3),
+        )
+        check(
+            "ask 模式下收到 session/request_permission 安全拒绝 (cancelled)",
+            perm_reply.get("result", {}).get("outcome", {}).get("outcome") == "cancelled",
+            str(perm_reply),
+        )
 
     print(f"\n总结：{passed} 通过，{failed} 失败")
     return 0 if failed == 0 else 1

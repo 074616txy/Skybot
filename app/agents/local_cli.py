@@ -75,14 +75,18 @@ LOCAL_AGENT_CATALOG: tuple[LocalAgentSpec, ...] = (
         id="agy",
         name="Antigravity",
         command="agy",
-        chat_supported=False,
+        chat_supported=True,
         default_flags_preview="agy acp",
-        description="Google Antigravity CLI（ACP 协议，后续接入长连接）",
+        description="Google Antigravity CLI（原生 ACP JSON-RPC 协议，复用本机 Google 登录态）",
         models=(
             ("gemini-4-neon", "Gemini 4 Neon"),
             ("gemini-4-carbon", "Gemini 4 Carbon"),
             ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
-            ("claude-opus-4-6", "Claude Opus 4.6"),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+            ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+            ("gemini-pro-orchestrator-argon", "Orchestrator (Argon)"),
+            ("claude-opus-5-5", "Claude Opus 5.5"),
+            ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
         ),
     ),
     LocalAgentSpec(
@@ -369,6 +373,408 @@ def _build_command_and_env(
     raise ValueError(f"本地 CLI 代理 {agent_id!r} 暂不支持结构化聊天模式")
 
 
+def _sanitize_antigravity_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """对齐 Orca antigravity-acp-environment-sanitizer.ts，清洗干扰环境变量并禁用自动更新。"""
+    env = dict(os.environ if base_env is None else base_env)
+    for key in list(env.keys()):
+        upper = key.upper()
+        if (
+            upper in ("GEMINI_API_KEY", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT")
+            or upper.startswith("GOOGLE_")
+            or upper.startswith("AGY_ACP_")
+            or (upper == "AGY_CLI_DISABLE_AUTO_UPDATE" and key != "AGY_CLI_DISABLE_AUTO_UPDATE")
+        ):
+            env.pop(key, None)
+    env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+    return env
+
+
+def _format_acp_error(err: Any) -> str:
+    if isinstance(err, dict):
+        msg = str(err.get("message") or "").strip()
+        data = err.get("data")
+        if isinstance(data, dict):
+            detail = str(data.get("message") or data.get("details") or "").strip()
+            if detail and detail not in msg:
+                msg = f"{msg}: {detail}" if msg else detail
+        elif isinstance(data, str) and data.strip() and data.strip() not in msg:
+            msg = f"{msg}: {data.strip()}" if msg else data.strip()
+        if msg:
+            return msg
+    return str(err or "Antigravity ACP 执行失败")
+
+
+def _stream_antigravity_acp_chat(
+    *,
+    exe: str,
+    spec: LocalAgentSpec,
+    prompt: str,
+    cwd: str,
+    permission_mode: str | None,
+    model_id: str | None,
+    meta: dict[str, Any],
+    on_complete=None,
+) -> Generator[dict[str, Any], None, None]:
+    """通过标准 ACP (Agent Client Protocol) NDJSON JSON-RPC 2.0 驱动本机 `agy acp`。
+
+    严格对齐 Orca 规范：
+    1. 仅拉起本机官方 `agy acp` 子进程，绝不读取/提取任何 OAuth 凭证；
+    2. 清洗冲突的 `GOOGLE_*` / `GEMINI_API_KEY` / `AGY_ACP_*` 环境变量并设置 `AGY_CLI_DISABLE_AUTO_UPDATE=true`；
+    3. 按序执行 `initialize` -> `session/new` -> 可选 `session/set_config_option(model/mode)` -> `session/prompt`；
+    4. 将 `session/update` 通知流实时翻译为 Skybot 标准 SSE 事件，结束后 `session/close` 并优雅回收子进程。
+    """
+    trace: list[dict[str, Any]] = []
+    answer_parts: list[str] = []
+    responding_announced = False
+    started = time.perf_counter()
+
+    clean_model = (model_id or "").strip()
+    if clean_model.lower() in ("", "auto", "default"):
+        clean_model = ""
+
+    init_trace = {
+        "type": "tool_call",
+        "name": f"local_cli:{spec.id}",
+        "args": {
+            "protocol": "acp",
+            "cwd": cwd,
+            "model": clean_model or "default",
+            "permission": permission_mode or "accept_edits",
+        },
+    }
+    trace.append(init_trace)
+    yield {"type": "trace", "item": init_trace, **meta}
+
+    env = _sanitize_antigravity_env()
+    proc: subprocess.Popen[str] | None = None
+    stderr_lines: list[str] = []
+    next_id = 0
+    session_id: str | None = None
+
+    def _send(payload: dict[str, Any]) -> None:
+        assert proc is not None and proc.stdin is not None
+        proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+
+    def _next_req_id() -> int:
+        nonlocal next_id
+        next_id += 1
+        return next_id
+
+    def _handle_server_request(msg: dict[str, Any]) -> None:
+        req_id = msg.get("id")
+        method = str(msg.get("method") or "")
+        params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+        if method == "session/request_permission":
+            tool_call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+            tool_call_id = str(tool_call.get("toolCallId") or "")
+            options = params.get("options") if isinstance(params.get("options"), list) else []
+            # 对齐 Orca antigravity-dialect：interaction_ 问题永不自动放行；有安全警告的不自动放行
+            chosen_option_id: str | None = None
+            if permission_mode == "full_access" and not tool_call_id.startswith("interaction_"):
+                for opt in options:
+                    if not isinstance(opt, dict):
+                        continue
+                    opt_meta = opt.get("_meta") if isinstance(opt.get("_meta"), dict) else {}
+                    if opt_meta.get("agy.security.warning"):
+                        continue
+                    kind = str(opt.get("kind") or "").lower()
+                    if kind in ("allow_once", "allow"):
+                        chosen_option_id = str(opt.get("optionId") or "")
+                        break
+            if chosen_option_id:
+                result = {"outcome": {"outcome": "selected", "optionId": chosen_option_id}}
+            else:
+                result = {"outcome": {"outcome": "cancelled"}}
+            _send({"jsonrpc": "2.0", "id": req_id, "result": result})
+        else:
+            _send({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32601, "message": f"Method not supported by Skybot ACP client: {method}"},
+            })
+
+    def _wait_response(expected_id: int) -> dict[str, Any]:
+        assert proc is not None and proc.stdout is not None
+        for raw_line in proc.stdout:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if "id" in msg and "method" in msg:
+                _handle_server_request(msg)
+                continue
+            if msg.get("id") == expected_id:
+                return msg
+        raise RuntimeError("Antigravity ACP 进程在返回响应前意外退出")
+
+    try:
+        proc = subprocess.Popen(
+            [exe, "acp"],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+
+        # 异步消费 stderr，防止管道缓冲区满造成子进程阻塞
+        def _drain_stderr() -> None:
+            if not proc or not proc.stderr:
+                return
+            for err_line in proc.stderr:
+                cleaned = err_line.strip()
+                if cleaned:
+                    stderr_lines.append(cleaned)
+                    if len(stderr_lines) > 30:
+                        del stderr_lines[:-30]
+
+        stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+        stderr_thread.start()
+
+        # 1. ACP initialize 握手
+        init_id = _next_req_id()
+        _send({
+            "jsonrpc": "2.0",
+            "id": init_id,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": 1,
+                "clientCapabilities": {
+                    "fs": {"readTextFile": False, "writeTextFile": False},
+                    "terminal": False,
+                },
+                "clientInfo": {"name": "skybot", "version": "1.0.0"},
+            },
+        })
+        init_resp = _wait_response(init_id)
+        if "error" in init_resp:
+            yield {"type": "error", "message": f"Antigravity 初始化失败：{_format_acp_error(init_resp['error'])}", "retryable": True, **meta}
+            return
+
+        # 2. session/new 创建临时隔离会话
+        new_id = _next_req_id()
+        _send({
+            "jsonrpc": "2.0",
+            "id": new_id,
+            "method": "session/new",
+            "params": {"cwd": cwd, "mcpServers": []},
+        })
+        new_resp = _wait_response(new_id)
+        if "error" in new_resp:
+            yield {"type": "error", "message": f"Antigravity 创建会话失败：{_format_acp_error(new_resp['error'])}", "retryable": True, **meta}
+            return
+        new_result = new_resp.get("result") if isinstance(new_resp.get("result"), dict) else {}
+        session_id = str(new_result.get("sessionId") or "")
+        if not session_id:
+            yield {"type": "error", "message": "Antigravity 未返回有效的 sessionId", "retryable": True, **meta}
+            return
+
+        # 3. 按需切换模型（优先使用 configOptions 的 model 选项）
+        if clean_model:
+            cfg_options = new_result.get("configOptions") if isinstance(new_result.get("configOptions"), list) else []
+            model_cfg = next(
+                (
+                    opt for opt in cfg_options
+                    if isinstance(opt, dict) and (opt.get("id") == "model" or opt.get("category") == "model")
+                ),
+                None,
+            )
+            set_model_id = _next_req_id()
+            if model_cfg:
+                _send({
+                    "jsonrpc": "2.0",
+                    "id": set_model_id,
+                    "method": "session/set_config_option",
+                    "params": {
+                        "sessionId": session_id,
+                        "configId": str(model_cfg.get("id") or "model"),
+                        "value": clean_model,
+                    },
+                })
+            else:
+                _send({
+                    "jsonrpc": "2.0",
+                    "id": set_model_id,
+                    "method": "session/set_model",
+                    "params": {"sessionId": session_id, "modelId": clean_model},
+                })
+            set_resp = _wait_response(set_model_id)
+            if "error" in set_resp:
+                logger.warning(f"[Antigravity ACP] 切换模型 {clean_model!r} 失败，回退默认模型：{set_resp['error']}")
+
+        # 4. 同步权限模式到 ACP mode
+        acp_mode_map = {
+            "ask": "default",
+            "accept_edits": "accept-edits",
+            "full_access": "auto",
+        }
+        target_mode = acp_mode_map.get((permission_mode or "").strip())
+        if target_mode:
+            mode_req_id = _next_req_id()
+            _send({
+                "jsonrpc": "2.0",
+                "id": mode_req_id,
+                "method": "session/set_config_option",
+                "params": {"sessionId": session_id, "configId": "mode", "value": target_mode},
+            })
+            _wait_response(mode_req_id)
+
+        # 5. 发送 session/prompt 并实时流式读取 session/update 通知
+        prompt_id = _next_req_id()
+        _send({
+            "jsonrpc": "2.0",
+            "id": prompt_id,
+            "method": "session/prompt",
+            "params": {
+                "sessionId": session_id,
+                "prompt": [{"type": "text", "text": prompt}],
+            },
+        })
+
+        assert proc.stdout is not None
+        prompt_error: str | None = None
+        for raw_line in proc.stdout:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+
+            # 服务端反向请求（如权限询问）
+            if "id" in msg and "method" in msg:
+                _handle_server_request(msg)
+                continue
+
+            # 流式事件通知
+            if msg.get("method") == "session/update":
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                update = params.get("update") if isinstance(params.get("update"), dict) else {}
+                u_type = str(update.get("sessionUpdate") or "")
+
+                if u_type == "agent_message_chunk":
+                    content = update.get("content") if isinstance(update.get("content"), dict) else {}
+                    if content.get("type") == "text" and content.get("text"):
+                        text = str(content["text"])
+                        if not responding_announced:
+                            responding_announced = True
+                            yield {"type": "status", "phase": "responding", **meta}
+                        answer_parts.append(text)
+                        yield {"type": "delta", "text": text, **meta}
+                elif u_type == "tool_call":
+                    tool_title = str(update.get("title") or update.get("name") or "agy:tool")
+                    t_item = {
+                        "type": "tool_call",
+                        "name": tool_title,
+                        "args": update.get("rawInput") if isinstance(update.get("rawInput"), dict) else {},
+                    }
+                    trace.append(t_item)
+                    yield {"type": "status", "phase": "tool_running", "detail": tool_title, **meta}
+                    yield {"type": "trace", "item": t_item, **meta}
+                elif u_type == "tool_call_update":
+                    t_status = str(update.get("status") or "").lower()
+                    if t_status in ("completed", "failed", "error"):
+                        tool_title = str(update.get("title") or update.get("toolCallId") or "agy:tool")
+                        raw_out = update.get("rawOutput")
+                        out_preview = (
+                            json.dumps(raw_out, ensure_ascii=False)[:300]
+                            if isinstance(raw_out, (dict, list))
+                            else str(raw_out or t_status)[:300]
+                        )
+                        t_item = {
+                            "type": "tool_result",
+                            "name": tool_title,
+                            "content": out_preview,
+                            "duration_ms": None,
+                        }
+                        trace.append(t_item)
+                        yield {"type": "trace", "item": t_item, **meta}
+                continue
+
+            # 本轮 prompt 完成响应
+            if msg.get("id") == prompt_id:
+                if "error" in msg:
+                    prompt_error = _format_acp_error(msg["error"])
+                break
+
+        # 6. 礼貌关闭临时会话
+        if session_id and proc.poll() is None:
+            try:
+                close_id = _next_req_id()
+                _send({"jsonrpc": "2.0", "id": close_id, "method": "session/close", "params": {"sessionId": session_id}})
+            except Exception:
+                pass
+
+        duration_ms = int(round((time.perf_counter() - started) * 1000))
+        final_answer = "".join(answer_parts).strip()
+
+        if prompt_error and not final_answer:
+            yield {"type": "error", "message": f"Antigravity 执行失败：{prompt_error}", "retryable": True, **meta}
+            return
+
+        if not final_answer and stderr_lines:
+            err_tail = " | ".join(stderr_lines[-3:])[:400]
+            yield {"type": "error", "message": f"Antigravity 未返回回答：{err_tail}", "retryable": True, **meta}
+            return
+
+        done_trace = {
+            "type": "tool_result",
+            "name": f"local_cli:{spec.id}",
+            "content": f"{spec.name} ACP 执行完成",
+            "duration_ms": duration_ms,
+        }
+        trace.append(done_trace)
+        yield {"type": "trace", "item": done_trace, **meta}
+
+        if not final_answer:
+            final_answer = f"（{spec.name} 已执行完成，但未返回文本内容。）"
+            yield {"type": "delta", "text": final_answer, **meta}
+
+        if callable(on_complete):
+            on_complete(final_answer)
+
+        yield {"type": "done", "answer": final_answer, "trace": trace, **meta}
+
+    except GeneratorExit:
+        if proc and proc.poll() is None:
+            proc.terminate()
+        raise
+    except Exception as e:
+        err_tail = (" | ".join(stderr_lines[-2:]))[:200] if stderr_lines else ""
+        detail = f"{type(e).__name__}: {e}" + (f" ({err_tail})" if err_tail else "")
+        logger.warning(f"[Antigravity ACP] 调用失败：{detail}")
+        yield {"type": "error", "message": f"Antigravity ACP 调用失败：{detail}", "retryable": True, **meta}
+    finally:
+        if proc is not None:
+            try:
+                if proc.stdin and not proc.stdin.closed:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+
+
 def stream_local_cli_chat(
     *,
     agent_id: str,
@@ -419,6 +825,21 @@ def stream_local_cli_chat(
         include_system_in_prompt=(agent_id != "claude"),
     )
 
+    cwd = workspace_root if (workspace_root and os.path.isdir(workspace_root)) else str(_PROJECT_ROOT)
+
+    if agent_id == "agy":
+        yield from _stream_antigravity_acp_chat(
+            exe=exe,
+            spec=spec,
+            prompt=prompt,
+            cwd=cwd,
+            permission_mode=permission_mode,
+            model_id=model_id,
+            meta=meta,
+            on_complete=on_complete,
+        )
+        return
+
     try:
         cmd, env, stdin_text = _build_command_and_env(
             agent_id,
@@ -432,7 +853,6 @@ def stream_local_cli_chat(
         yield {"type": "error", "message": str(e), "retryable": False, **meta}
         return
 
-    cwd = workspace_root if (workspace_root and os.path.isdir(workspace_root)) else str(_PROJECT_ROOT)
     trace: list[dict[str, Any]] = []
     answer_parts: list[str] = []
     responding_announced = False
