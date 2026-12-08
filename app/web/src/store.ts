@@ -4,10 +4,17 @@ export { useShallow }
 import { BOTS, CONVS, INITIAL_HISTORY, INITIAL_TASKS, type Bot, type ChatMessage, type Conv, type Tab, type TaskItem } from './data'
 
 export type ActiveView = 'chat' | 'inbox' | 'map' | 'search' | 'files' | 'idea' | 'note' | 'setting' | 'wardrobe' | 'book' | 'wip'
+export type SettingsPageId =
+  | 'overview' | 'devices' | 'ai' | 'bots' | 'vault' | 'billing' | 'import' | 'storage' | 'members' | 'workspace' | 'features'
+  | 'account' | 'plan'
+  | 'app' | 'general' | 'appearance'
 
 interface AppState {
   activeView: ActiveView
   setActiveView: (v: ActiveView) => void
+  settingsPage: SettingsPageId
+  setSettingsPage: (p: SettingsPageId) => void
+  openSettings: (p?: SettingsPageId) => void
 
   // Tabs
   tabs: Tab[]
@@ -77,6 +84,9 @@ export function migrateLegacyChatRoute() {
 export const useStore = create<AppState>((set, get) => ({
   activeView: 'chat',
   setActiveView: (v) => set({ activeView: v }),
+  settingsPage: 'overview',
+  setSettingsPage: (p) => set({ settingsPage: p }),
+  openSettings: (p) => set(s => ({ activeView: 'setting', settingsPage: p ?? s.settingsPage })),
 
   tabs: [
     { id: 't1', convId: 'c1', label: 'Q4 研究' },

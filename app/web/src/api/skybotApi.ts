@@ -3,6 +3,7 @@ import type {
   BotRecord,
   BotTextFile,
   BotUpdatePayload,
+  ChannelQuotaSummary,
   ChatStreamRequest,
   GroupChatRequest,
   GroupCreatePayload,
@@ -17,6 +18,8 @@ import type {
   ModelsResponse,
   ProjectCreatePayload,
   ProjectRecord,
+  QuotaChannel,
+  QuotaResetOverridesResponse,
   SSEApprovalRequiredEvent,
   SSEApprovalResolvedEvent,
   SSEDoneEvent,
@@ -33,6 +36,11 @@ import type {
   SSETraceEvent,
   SessionMessagesResponse,
   SessionSummary,
+  VaultCreatePayload,
+  VaultListResponse,
+  VaultSecretMeta,
+  VaultTestResponse,
+  VaultUpdatePayload,
 } from '../types/api'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -434,6 +442,68 @@ export async function updateLocalAgentsApi(patch: {
     body: JSON.stringify(patch),
   })
   return parseJsonOrThrow<LocalAgentsResponse>(res)
+}
+
+// ── P0-1 v1.1：双通道额度总览与仓库外安全 Vault APIs ────────────────────────
+
+export async function fetchQuotaSummary(): Promise<ChannelQuotaSummary> {
+  const res = await fetch('/api/quota/summary')
+  return parseJsonOrThrow<ChannelQuotaSummary>(res)
+}
+
+export async function updateQuotaDefault(payload: {
+  default_channel?: QuotaChannel
+  default_agent?: string
+  default_permission?: string
+}): Promise<ChannelQuotaSummary> {
+  const res = await fetch('/api/quota/default', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ChannelQuotaSummary>(res)
+}
+
+export async function resetQuotaOverrides(botIds?: string[]): Promise<QuotaResetOverridesResponse> {
+  const res = await fetch('/api/quota/reset-overrides', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(botIds?.length ? { bot_ids: botIds } : {}),
+  })
+  return parseJsonOrThrow<QuotaResetOverridesResponse>(res)
+}
+
+export async function fetchVaultKeys(): Promise<VaultListResponse> {
+  const res = await fetch('/api/vault/keys')
+  return parseJsonOrThrow<VaultListResponse>(res)
+}
+
+export async function createVaultKey(payload: VaultCreatePayload): Promise<VaultSecretMeta> {
+  const res = await fetch('/api/vault/keys', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<VaultSecretMeta>(res)
+}
+
+export async function updateVaultKey(keyId: string, payload: VaultUpdatePayload): Promise<VaultSecretMeta> {
+  const res = await fetch(`/api/vault/keys/${encodeURIComponent(keyId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<VaultSecretMeta>(res)
+}
+
+export async function deleteVaultKey(keyId: string): Promise<{ deleted: boolean; key_id: string }> {
+  const res = await fetch(`/api/vault/keys/${encodeURIComponent(keyId)}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; key_id: string }>(res)
+}
+
+export async function testVaultKey(keyId: string): Promise<VaultTestResponse> {
+  const res = await fetch(`/api/vault/keys/${encodeURIComponent(keyId)}/test`, { method: 'POST' })
+  return parseJsonOrThrow<VaultTestResponse>(res)
 }
 
 // ── 树苗阶段 #1：高危操作审批接口 ───────────────────────────────────────

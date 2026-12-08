@@ -19,6 +19,13 @@ if TYPE_CHECKING:
     from app.core.models import ModelProfile
 
 _REASONING_MODEL = re.compile(r"^(o1|o3|o4|gpt-5)")
+_EFFORT_MAP: dict[str, str] = {
+    "low": "low",
+    "medium": "medium",
+    "med": "medium",
+    "high": "high",
+    "max": "high",
+}
 
 
 class OpenAIProvider(OpenAICompatibleProvider):
@@ -33,6 +40,10 @@ class OpenAIProvider(OpenAICompatibleProvider):
             if "max_tokens" in payload:
                 payload["max_completion_tokens"] = payload.pop("max_tokens")
             payload.pop("temperature", None)
+            raw_effort = (getattr(request, "reasoning_effort", None) or "").strip().lower()
+            mapped_effort = _EFFORT_MAP.get(raw_effort)
+            if mapped_effort:
+                payload["reasoning_effort"] = mapped_effort
         return payload
 
     @staticmethod

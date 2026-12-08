@@ -8,7 +8,8 @@ import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
-import type { InboxItemRecord, LiveMessage } from '../../types/api'
+import { fetchLocalAgents } from '../../api/skybotApi'
+import type { InboxItemRecord, LiveMessage, LocalAgentItem } from '../../types/api'
 
 const EMPTY_MESSAGES: LiveMessage[] = []
 
@@ -59,10 +60,15 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const groupRunning = useChatStreamStore(s => !!s.groupController)
 
   const models = useChatStreamStore(s => s.models)
+  const globalApiModels = useChatStreamStore(s => s.globalApiModels)
+  const loadGlobalModels = useChatStreamStore(s => s.loadGlobalModels)
   const botProvider = useChatStreamStore(s => s.botProviderByBot[selectedBotId] ?? 'any')
   const providerUnconfigured = useChatStreamStore(s => s.providerUnconfiguredByBot[selectedBotId] ?? false)
   const selectedModel = useChatStreamStore(s => s.selectedModel)
   const setSelectedModel = useChatStreamStore(s => s.setSelectedModel)
+  const sessionOverride = useChatStreamStore(s => s.sessionOverrideBySession[activeSessionId])
+  const setSessionOverride = useChatStreamStore(s => s.setSessionOverride)
+  const resetSessionOverride = useChatStreamStore(s => s.resetSessionOverride)
   const modelsLoading = useChatStreamStore(s => s.modelsLoading)
   const modelsError = useChatStreamStore(s => s.modelsError)
   const loadModels = useChatStreamStore(s => s.loadModels)
@@ -83,7 +89,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const stopGroupStream = useChatStreamStore(s => s.stopGroupStream)
   const openGroupChat = useChatStreamStore(s => s.openGroupChat)
 
+  const [localAgents, setLocalAgents] = useState<LocalAgentItem[]>([])
+  const [defaultCliAgent, setDefaultCliAgent] = useState<string | null>(null)
+
   const setActiveView = useStore(s => s.setActiveView)
+  const openSettings = useStore(s => s.openSettings)
   const inboxItems = useInboxStore(s => s.items)
   const inboxCounts = useInboxStore(s => s.counts)
   const resolvingInboxIds = useInboxStore(s => s.resolvingIds)
@@ -161,9 +171,17 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       void loadProjects()
       void loadSessions()
       void loadGroups()
+      void loadGlobalModels()
+      void fetchLocalAgents()
+        .then(res => {
+          if (!active) return
+          setLocalAgents(res.agents)
+          setDefaultCliAgent(res.default_agent)
+        })
+        .catch(() => {})
     })()
     return () => { active = false }
-  }, [loadBots, loadGroups, loadProjects, loadSessions, openSingleChat])
+  }, [loadBots, loadGlobalModels, loadGroups, loadProjects, loadSessions, openSingleChat])
 
   useEffect(() => () => {
     const state = useChatStreamStore.getState()
@@ -282,14 +300,26 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         ctxUsed={ctxUsed}
         onCompress={handleCompress}
         onClear={handleClear}
+        isSingleChat={!isGroup}
         liveModels={models}
+        globalApiModels={globalApiModels}
+        localAgents={localAgents}
+        defaultCliAgent={defaultCliAgent}
+        botCliAgent={isGroup ? null : (singleBotRecord?.cli_agent ?? null)}
         botProvider={isGroup ? 'any' : botProvider}
         providerUnconfigured={isGroup ? false : providerUnconfigured}
         selectedModel={isGroup ? null : selectedModel}
+        sessionOverride={isGroup ? undefined : sessionOverride}
         onModelChange={isGroup ? () => {} : setSelectedModel}
+        onSessionOverrideChange={isGroup ? undefined : (patch => setSessionOverride(activeSessionId, patch))}
+        onResetSessionOverride={isGroup ? undefined : (() => resetSessionOverride(activeSessionId))}
+        onOpenModelSettings={() => openSettings('ai')}
         modelsLoading={modelsLoading}
         modelsError={modelsError}
-        onRetryModels={() => { void loadModels(selectedBotId) }}
+        onRetryModels={() => {
+          void loadModels(selectedBotId)
+          void loadGlobalModels()
+        }}
         permissionMode={permissionMode}
         onPermissionModeChange={setPermissionMode}
         mentionBots={isGroup ? groupMembers : undefined}

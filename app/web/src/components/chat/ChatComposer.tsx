@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Plus, Paperclip, FileCode, BookOpen, Wrench,
-  Anchor, Compass, Sailboat, ChevronDown, Square, Search, Check,
+  Anchor, Compass, Sailboat, ChevronDown, Square, Search, Check, RotateCcw,
 } from 'lucide-react'
-import type { ModelItem, PermissionMode } from '../../types/api'
+import type {
+  LocalAgentItem,
+  ModelItem,
+  PermissionMode,
+  QuotaChannel,
+  ReasoningEffort,
+  SessionChannelOverride,
+} from '../../types/api'
 import type { TeamBot } from './chatData'
 import { DotAvatar } from './StatusIsland'
 
@@ -14,7 +21,27 @@ const PERM_TIERS = [
   { id: 'full_access' as PermissionMode,  Icon: Sailboat, color: 'text-[#F59E0B]', label: '全权放行', desc: '自动执行' },
 ] as const
 
-const THINK_LEVELS = ['Off', 'Low', 'Med', 'High', 'Max'] as const
+const THINK_LEVELS: ReadonlyArray<{ label: string; value: ReasoningEffort }> = [
+  { label: 'Off', value: 'off' },
+  { label: 'Low', value: 'low' },
+  { label: 'Med', value: 'medium' },
+  { label: 'High', value: 'high' },
+  { label: 'Max', value: 'max' },
+]
+
+function modelSupportsReasoning(
+  channel: QuotaChannel,
+  agentId: string,
+  modelId: string | null | undefined,
+  modelLabel: string,
+): boolean {
+  const hint = `${modelId ?? ''} ${modelLabel}`.toLowerCase()
+  if (channel === 'local_cli') {
+    if (agentId === 'opencode') return hint.includes('reasoner')
+    return ['agy', 'codex', 'claude', 'gemini'].includes(agentId) || hint.includes('reasoner')
+  }
+  return /(o1|o3|o4|gpt-5|reasoner|claude|gemini-2\.5|gemini-4)/.test(hint)
+}
 
 // ── 上下文电池（点击弹出锁定 + 常驻百分比）────────────────────────────────
 function ContextBattery({ used, onCompress, onClear }: {
@@ -117,28 +144,45 @@ function ContextBattery({ used, onCompress, onClear }: {
   )
 }
 
-// ── 模型选择器（顶置 Auto + 后端真实模型 + 按 Bot 厂商过滤 + 思考强度纯英文）────
+// ── 模型选择器（L3 单会话额度来源覆盖 + 后端真实模型 + 支持推理时展示思考强度）────
 function ModelSelector({
+  isSingleChat = false,
   liveModels,
+  globalApiModels,
+  localAgents,
+  defaultCliAgent,
+  botCliAgent,
   botProvider,
   providerUnconfigured,
   selectedModel,
+  sessionOverride,
   onModelChange,
+  onSessionOverrideChange,
+  onResetSessionOverride,
+  onOpenModelSettings,
   loading,
   error,
   onRetry,
 }: {
+  isSingleChat?: boolean
   liveModels: ModelItem[]
+  globalApiModels?: ModelItem[]
+  localAgents?: LocalAgentItem[]
+  defaultCliAgent?: string | null
+  botCliAgent?: string | null
   botProvider?: string
   providerUnconfigured?: boolean
   selectedModel: string | null
+  sessionOverride?: SessionChannelOverride
   onModelChange: (id: string | null) => void
+  onSessionOverrideChange?: (patch: SessionChannelOverride) => void
+  onResetSessionOverride?: () => void
+  onOpenModelSettings?: () => void
   loading?: boolean
   error?: boolean
   onRetry?: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [think, setThink] = useState(2)
   const [query, setQuery] = useState('')
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -147,25 +191,183 @@ function ModelSelector({
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
-  const curLabel = liveModels.find(m => m.id === selectedModel)?.label
-    ?? (liveModels[0]?.label ? `${liveModels[0].label}` : 'Auto')
-  const curThink = THINK_LEVELS[think]
+  const defaultChannel: QuotaChannel = botCliAgent ? 'local_cli' : 'api'
+  const effectiveChannel: QuotaChannel = isSingleChat
+    ? (sessionOverride?.channel ?? defaultChannel)
+    : defaultChannel
+  const hasChannelOverride = isSingleChat && (
+    !!sessionOverride?.channel
+    || !!sessionOverride?.cliAgent
+    || (sessionOverride?.modelId !== undefined && sessionOverride?.modelId !== null)
+    || (sessionOverride?.reasoningEffort !== undefined && sessionOverride?.reasoningEffort !== null)
+  )
+
+  const readyCliAgents = (localAgents ?? []).filter(a => a.installed && a.enabled && a.chat_supported)
+  const effectiveCliId = (
+    sessionOverride?.cliAgent
+    || botCliAgent
+    || (defaultCliAgent && readyCliAgents.some(a => a.id === defaultCliAgent) ? defaultCliAgent : readyCliAgents[0]?.id)
+    || ''
+  )
+
+  const modelsPool: ModelItem[] = (() => {
+    if (!isSingleChat) return liveModels
+    if (effectiveChannel === 'local_cli') {
+      const matched = readyCliAgents.find(a => a.id === effectiveCliId)
+      if (matched?.models?.length) return matched.models
+      return botCliAgent === effectiveCliId ? liveModels : []
+    }
+    if (sessionOverride?.channel === 'api') {
+      if (globalApiModels && globalApiModels.length > 0) return globalApiModels
+      return botCliAgent ? [] : liveModels
+    }
+    return liveModels
+  })()
+
+  const activeModelId = isSingleChat && sessionOverride?.channel
+    ? (sessionOverride.modelId ?? null)
+    : (sessionOverride?.modelId ?? selectedModel)
+
+  const curLabel = modelsPool.find(m => m.id === activeModelId)?.label
+    ?? (modelsPool[0]?.label ?? (effectiveChannel === 'local_cli' ? (effectiveCliId || '订阅 CLI') : 'Auto'))
+
+  const supportsReasoning = modelSupportsReasoning(effectiveChannel, effectiveCliId, activeModelId, curLabel)
+  const effortIdxRaw = THINK_LEVELS.findIndex(lv => lv.value === (sessionOverride?.reasoningEffort ?? 'medium'))
+  const thinkIdx = effortIdxRaw >= 0 ? effortIdxRaw : 2
+  const curThink = THINK_LEVELS[thinkIdx]
+
   const q = query.trim().toLowerCase()
   const filteredModels = q
-    ? liveModels.filter(m => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
-    : liveModels
+    ? modelsPool.filter(m => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+    : modelsPool
+
+  function pickChannel(nextChannel: QuotaChannel | null) {
+    if (!onSessionOverrideChange) return
+    if (nextChannel === null) {
+      onSessionOverrideChange({ channel: null, cliAgent: null, modelId: null })
+    } else if (nextChannel === 'local_cli') {
+      onSessionOverrideChange({
+        channel: 'local_cli',
+        cliAgent: effectiveCliId || readyCliAgents[0]?.id || null,
+        modelId: null,
+      })
+    } else {
+      onSessionOverrideChange({ channel: 'api', cliAgent: null, modelId: null })
+    }
+  }
+
+  function pickModel(id: string | null) {
+    if (isSingleChat && sessionOverride?.channel && onSessionOverrideChange) {
+      onSessionOverrideChange({ modelId: id })
+    } else {
+      onModelChange(id)
+      onSessionOverrideChange?.({ modelId: null })
+    }
+    setOpen(false)
+  }
 
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => { setOpen(o => !o); setQuery('') }} aria-expanded={open}
         className="h-8 px-2.5 rounded-lg hover:bg-[#222222] text-xs text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer">
-        <span className="truncate max-w-[180px]">{curLabel} · {curThink}</span>
+        {hasChannelOverride && (
+          <span
+            title="当前会话临时覆盖，仅从下一条消息生效"
+            className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+              effectiveChannel === 'local_cli'
+                ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30'
+                : 'bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30'
+            }`}
+          >
+            {effectiveChannel === 'local_cli' ? '订阅' : 'API'}
+          </span>
+        )}
+        <span className="truncate max-w-[180px]">
+          {supportsReasoning ? `${curLabel} · ${curThink.label}` : curLabel}
+        </span>
         <ChevronDown size={13} strokeWidth={1.75} className={`text-zinc-500 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="absolute bottom-10 right-0 w-72 bg-[#141619] border border-[#26292E] rounded-xl overflow-hidden shadow-2xl z-50">
-          {/* 顶部搜索框（对齐图 3） */}
-          <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[#22252A]">
+        <div className="absolute bottom-10 right-0 w-80 bg-[#141619] border border-[#26292E] rounded-xl overflow-hidden shadow-2xl z-50">
+          {/* L3 单会话临时覆盖：额度来源 */}
+          {isSingleChat && (
+            <div className="px-3 py-2.5 border-b border-[#22252A] bg-[#101215] flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-zinc-400">额度来源（本会话）</span>
+                {hasChannelOverride && onResetSessionOverride && (
+                  <button
+                    type="button"
+                    onClick={() => { onResetSessionOverride() }}
+                    className="inline-flex items-center gap-1 text-[11px] text-[#10B981] hover:text-[#34D399] cursor-pointer"
+                  >
+                    <RotateCcw size={10} />
+                    <span>恢复默认</span>
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0A0A0A] border border-[#22252A]">
+                {[
+                  { id: null as QuotaChannel | null, label: '跟随默认' },
+                  { id: 'local_cli' as QuotaChannel, label: '本机订阅' },
+                  { id: 'api' as QuotaChannel, label: 'API 按量' },
+                ].map(tab => {
+                  const active = (sessionOverride?.channel ?? null) === tab.id
+                  return (
+                    <button
+                      key={tab.label}
+                      type="button"
+                      onClick={() => pickChannel(tab.id)}
+                      className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1F242B] text-zinc-100 border border-[#10B981]/40'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {effectiveChannel === 'local_cli' && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  {readyCliAgents.length === 0 ? (
+                    <div className="w-full flex items-center justify-between text-[11px] text-[#F59E0B]">
+                      <span>未检测到可用本地 CLI</span>
+                      {onOpenModelSettings && (
+                        <button
+                          type="button"
+                          onClick={() => { setOpen(false); onOpenModelSettings() }}
+                          className="underline cursor-pointer"
+                        >
+                          去设置
+                        </button>
+                      )}
+                    </div>
+                  ) : readyCliAgents.map(a => {
+                    const activeCli = effectiveCliId === a.id
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => onSessionOverrideChange?.({ channel: 'local_cli', cliAgent: a.id, modelId: null })}
+                        className={`px-2 py-0.5 rounded-md text-[11px] border transition-colors cursor-pointer ${
+                          activeCli
+                            ? 'bg-[#10B981]/15 border-[#10B981]/50 text-[#10B981]'
+                            : 'bg-[#0E1013] border-[#262626] text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {a.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 顶部搜索框 */}
+          <div className="flex items-center gap-2 px-3 py-2 border-b border-[#22252A]">
             <Search size={13} className="text-zinc-500 shrink-0" />
             <input
               value={query}
@@ -176,70 +378,87 @@ function ModelSelector({
             />
           </div>
 
-          {/* 当前 Bot 专属 Agent 的模型列表（可滚动 + 勾选标记） */}
-          <div className="p-1.5 max-h-[240px] overflow-y-auto flex flex-col gap-0.5">
+          {/* 模型列表（可滚动 + 勾选标记） */}
+          <div className="p-1.5 max-h-[220px] overflow-y-auto flex flex-col gap-0.5">
             {!q && (
               <button type="button"
-                onClick={() => { onModelChange(null); setOpen(false) }}
-                className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${selectedModel === null ? 'bg-[#22262C] text-zinc-100 font-medium' : 'text-zinc-300 hover:bg-white/[0.04]'}`}>
-                <span>Auto（跟随 Bot 默认）</span>
-                {selectedModel === null && <Check size={13} className="text-[#10B981] shrink-0" />}
+                onClick={() => pickModel(null)}
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${activeModelId === null ? 'bg-[#22262C] text-zinc-100 font-medium' : 'text-zinc-300 hover:bg-white/[0.04]'}`}>
+                <span>Auto（跟随当前通道默认）</span>
+                {activeModelId === null && <Check size={13} className="text-[#10B981] shrink-0" />}
               </button>
             )}
 
-            {loading && (
+            {loading && !sessionOverride?.channel && (
               <div role="status" className="px-2.5 py-2 text-[12px] text-zinc-500">加载模型中…</div>
             )}
-            {error && !loading && (
+            {error && !loading && !sessionOverride?.channel && (
               <button type="button" onClick={() => { onRetry?.() }}
                 className="px-2.5 py-2 text-[12px] text-[#F59E0B] hover:bg-white/[0.04] rounded-lg transition-colors text-left cursor-pointer">
                 模型加载失败（点击重试）
               </button>
             )}
-            {!loading && !error && providerUnconfigured && (
+            {!loading && !error && providerUnconfigured && !sessionOverride?.channel && (
               <div className="px-2.5 py-2 text-[11.5px] text-[#F59E0B] leading-relaxed">
                 当前 Bot 绑定了 {botProvider}，暂未检测到可用模型（请在右侧「Bot 设置 → 智能体和模型」绑定本地代理或切换厂商）。
               </div>
             )}
-            {!loading && !error && filteredModels.map(m => (
+            {filteredModels.map(m => (
               <button key={m.id} type="button"
-                onClick={() => { onModelChange(m.id); setOpen(false) }}
-                className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${m.id === selectedModel ? 'bg-[#22262C] text-zinc-100 font-medium' : 'text-zinc-300 hover:bg-white/[0.04]'}`}>
+                onClick={() => pickModel(m.id)}
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${m.id === activeModelId ? 'bg-[#22262C] text-zinc-100 font-medium' : 'text-zinc-300 hover:bg-white/[0.04]'}`}>
                 <span className="truncate">{m.label}</span>
-                {m.id === selectedModel && <Check size={13} className="text-[#10B981] shrink-0" />}
+                {m.id === activeModelId && <Check size={13} className="text-[#10B981] shrink-0" />}
               </button>
             ))}
-            {!loading && !error && !providerUnconfigured && q && filteredModels.length === 0 && (
+            {q && filteredModels.length === 0 && (
               <div className="px-2.5 py-3 text-center text-[11.5px] text-zinc-500">没有匹配的模型</div>
             )}
           </div>
 
-          {/* 底部绿色思考强度滑块（对齐图 3） */}
-          <div className="border-t border-[#22252A] px-3 py-2.5 flex items-center gap-3">
-            <span className="text-[12px] text-zinc-300 w-9 shrink-0 font-medium">{curThink}</span>
-            <div className="relative flex-1 h-5 rounded-full bg-[#15281C] border border-[#1E3A28] flex items-center px-1.5">
-              <div
-                className="absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all"
-                style={{ width: `${(think / (THINK_LEVELS.length - 1)) * 100}%`, minWidth: 16 }}
-              />
-              <div className="relative z-10 w-full flex items-center justify-between">
-                {THINK_LEVELS.map((lv, i) => (
-                  <button
-                    key={lv}
-                    type="button"
-                    title={lv}
-                    aria-label={`思考强度 ${lv}`}
-                    onClick={() => setThink(i)}
-                    className={`rounded-full transition-all cursor-pointer ${
-                      i === think
-                        ? 'w-4 h-4 bg-white shadow'
-                        : 'w-1.5 h-1.5 bg-[#4ADE80]/55 hover:bg-white/80'
-                    }`}
-                  />
-                ))}
+          {/* 推理强度滑块（仅当当前模型/代理支持推理强度时显示） */}
+          {supportsReasoning && (
+            <div className="border-t border-[#22252A] px-3 py-2.5 flex items-center gap-3">
+              <span className="text-[12px] text-zinc-300 w-9 shrink-0 font-medium">{curThink.label}</span>
+              <div className="relative flex-1 h-5 rounded-full bg-[#15281C] border border-[#1E3A28] flex items-center px-1.5">
+                <div
+                  className="absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all"
+                  style={{ width: `${(thinkIdx / (THINK_LEVELS.length - 1)) * 100}%`, minWidth: 16 }}
+                />
+                <div className="relative z-10 w-full flex items-center justify-between">
+                  {THINK_LEVELS.map((lv, i) => (
+                    <button
+                      key={lv.value}
+                      type="button"
+                      title={lv.label}
+                      aria-label={`思考强度 ${lv.label}`}
+                      onClick={() => onSessionOverrideChange?.({ reasoningEffort: lv.value })}
+                      className={`rounded-full transition-all cursor-pointer ${
+                        i === thinkIdx
+                          ? 'w-4 h-4 bg-white shadow'
+                          : 'w-1.5 h-1.5 bg-[#4ADE80]/55 hover:bg-white/80'
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          )}
+
+          {isSingleChat && (
+            <div className="border-t border-[#22252A] bg-[#101215] px-3 py-1.5 text-[10.5px] text-zinc-500 flex items-center justify-between">
+              <span>仅对下一条消息生效 · 互不自动回落</span>
+              {onOpenModelSettings && (
+                <button
+                  type="button"
+                  onClick={() => { setOpen(false); onOpenModelSettings() }}
+                  className="text-[#10B981] hover:underline cursor-pointer"
+                >
+                  额度设置
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -415,7 +634,11 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 // ── 输入框主体 ───────────────────────────────────────────────────────────
 export function ChatComposer({
   running, disabled, ctxUsed, onCompress, onClear,
-  liveModels, botProvider, providerUnconfigured, selectedModel, onModelChange, modelsLoading, modelsError, onRetryModels,
+  isSingleChat,
+  liveModels, globalApiModels, localAgents, defaultCliAgent, botCliAgent,
+  botProvider, providerUnconfigured, selectedModel, sessionOverride,
+  onModelChange, onSessionOverrideChange, onResetSessionOverride, onOpenModelSettings,
+  modelsLoading, modelsError, onRetryModels,
   permissionMode, onPermissionModeChange,
   mentionBots, placeholder,
   onSend, onStop,
@@ -425,11 +648,20 @@ export function ChatComposer({
   ctxUsed: number
   onCompress: () => void
   onClear: () => void
+  isSingleChat?: boolean
   liveModels: ModelItem[]
+  globalApiModels?: ModelItem[]
+  localAgents?: LocalAgentItem[]
+  defaultCliAgent?: string | null
+  botCliAgent?: string | null
   botProvider?: string
   providerUnconfigured?: boolean
   selectedModel: string | null
+  sessionOverride?: SessionChannelOverride
   onModelChange: (id: string | null) => void
+  onSessionOverrideChange?: (patch: SessionChannelOverride) => void
+  onResetSessionOverride?: () => void
+  onOpenModelSettings?: () => void
   modelsLoading?: boolean
   modelsError?: boolean
   onRetryModels?: () => void
@@ -517,11 +749,20 @@ export function ChatComposer({
           </div>
           <div className="flex items-center gap-1.5">
             <ModelSelector
+              isSingleChat={isSingleChat}
               liveModels={liveModels}
+              globalApiModels={globalApiModels}
+              localAgents={localAgents}
+              defaultCliAgent={defaultCliAgent}
+              botCliAgent={botCliAgent}
               botProvider={botProvider}
               providerUnconfigured={providerUnconfigured}
               selectedModel={selectedModel}
+              sessionOverride={sessionOverride}
               onModelChange={onModelChange}
+              onSessionOverrideChange={onSessionOverrideChange}
+              onResetSessionOverride={onResetSessionOverride}
+              onOpenModelSettings={onOpenModelSettings}
               loading={modelsLoading}
               error={modelsError}
               onRetry={onRetryModels}

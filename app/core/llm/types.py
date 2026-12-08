@@ -29,6 +29,17 @@ class ToolCallData:
 
 
 @dataclass(frozen=True)
+class LLMUsage:
+    """单次模型调用的 Token 统计（缺失字段默认 0）。"""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     """一次模型调用的标准入参。"""
 
@@ -39,6 +50,9 @@ class LLMRequest:
     # 1E 重试红线：本次调用是否允许静默重试。
     # Agent 在本次 SSE 请求已输出过文字 / 工具轨迹后，会把后续回合置为 False。
     allow_retry: bool = True
+    # P0-1：推理强度与用量账本上下文透传
+    reasoning_effort: str | None = None
+    telemetry: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +63,7 @@ class LLMResponse:
     tool_calls: list[ToolCallData] = field(default_factory=list)
     reasoning_content: str | None = None
     finish_reason: str = "stop"
+    usage: LLMUsage | None = None
 
 
 # ---------- 流式标准事件（与 SSE 协议解耦） ----------
@@ -80,6 +95,7 @@ class ToolCallsReadyEvent:
 class StreamDoneEvent:
     type: Literal["done"] = "done"
     finish_reason: str = "stop"
+    usage: LLMUsage | None = None
 
 
 LLMStreamEvent = (

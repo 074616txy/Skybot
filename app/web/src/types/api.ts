@@ -2,6 +2,9 @@
 
 export type BotProvider = 'any' | 'deepseek' | 'openai' | 'gemini' | 'anthropic' | 'openai_compat'
 export type PermissionMode = 'same_as_chat' | 'ask' | 'accept_edits' | 'auto_approve' | 'full_access'
+export type QuotaChannel = 'local_cli' | 'api'
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'max'
+export type VaultProvider = 'openai' | 'deepseek' | 'gemini' | 'anthropic' | 'openai_compat'
 
 export interface ModelItem {
   id: string
@@ -106,6 +109,9 @@ export interface ChatStreamRequest {
   permission_mode?: PermissionMode | null
   write_scope?: string | null
   system_prompt?: string | null
+  channel_override?: QuotaChannel | null
+  cli_agent_override?: string | null
+  reasoning_effort?: ReasoningEffort | null
 }
 
 export interface SSEStatusEvent {
@@ -207,6 +213,9 @@ export interface LocalAgentItem {
   installed: boolean
   chat_supported: boolean
   enabled: boolean
+  ready?: boolean
+  logged_in?: boolean
+  billing_note?: string
   launch_preview: string
   description: string
   models?: ModelItem[]
@@ -216,6 +225,8 @@ export interface LocalAgentsResponse {
   default_agent: string
   default_permission: string
   installed_count: number
+  ready_count?: number
+  logged_in_count?: number
   agents: LocalAgentItem[]
 }
 
@@ -448,4 +459,118 @@ export interface SSEInboxCreatedEvent {
   kind: InboxKind
   title: string
   bot_id?: string | null
+}
+
+// ── P0-1 v1.1：双通道额度总览、仓库外安全 Vault 与会话级覆盖契约 ─────────────
+
+export interface VaultSecretMeta {
+  key_id: string
+  label: string
+  provider: VaultProvider
+  base_url: string
+  default_model?: string | null
+  masked_key: string
+  enabled: boolean
+  source: 'vault'
+  created_at: string
+  updated_at: string
+  last_test_status?: 'ok' | 'error' | null
+  last_test_message?: string | null
+  last_tested_at?: string | null
+}
+
+export interface VaultListResponse {
+  keys: VaultSecretMeta[]
+  status: 'ok' | 'empty' | 'corrupted' | 'unreadable'
+  read_only: boolean
+  warning?: string | null
+  vault_path_display: string
+}
+
+export interface VaultCreatePayload {
+  provider: VaultProvider
+  api_key: string
+  label?: string
+  base_url?: string
+  default_model?: string | null
+  enabled?: boolean
+}
+
+export interface VaultUpdatePayload {
+  provider?: VaultProvider
+  api_key?: string
+  label?: string
+  base_url?: string
+  default_model?: string | null
+  enabled?: boolean
+}
+
+export interface VaultTestResponse {
+  key_id: string
+  ok: boolean
+  status: 'ok' | 'error'
+  message: string
+  latency_ms: number
+  tested_at: string
+}
+
+export interface QuotaOverrideItem {
+  target_id: string
+  target_name: string
+  channel: QuotaChannel
+  cli_agent?: string | null
+  provider?: string | null
+  model: string
+  summary: string
+}
+
+export interface QuotaEnvProviderItem {
+  provider: string
+  model_count: number
+  model_labels: string[]
+}
+
+export interface LocalCliQuotaSection {
+  ready_count: number
+  logged_in_count: number
+  installed_count: number
+  default_agent: string
+  default_permission: string
+  effective_default_agent?: string | null
+  agents: LocalAgentItem[]
+}
+
+export interface ApiQuotaSection {
+  configured_count: number
+  configured_providers: string[]
+  vault_key_count: number
+  env_model_count: number
+  total_model_count: number
+  active_keys: VaultSecretMeta[]
+  env_providers: QuotaEnvProviderItem[]
+  vault_status: string
+  vault_read_only: boolean
+  vault_warning?: string | null
+  vault_path_display: string
+}
+
+export interface ChannelQuotaSummary {
+  default_channel: QuotaChannel
+  auto_fallback_allowed: boolean
+  local_cli: LocalCliQuotaSection
+  api: ApiQuotaSection
+  overrides: QuotaOverrideItem[]
+}
+
+export interface QuotaResetOverridesResponse {
+  reset_count: number
+  reset_ids: string[]
+  summary: ChannelQuotaSummary
+}
+
+export interface SessionChannelOverride {
+  channel?: QuotaChannel | null
+  cliAgent?: string | null
+  modelId?: string | null
+  reasoningEffort?: ReasoningEffort | null
 }

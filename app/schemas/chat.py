@@ -36,6 +36,14 @@ class ChatRequest(BaseModel):
     # 留空（None 或全空白）时回退到内置 SYSTEM_PROMPT。
     system_prompt: Optional[str] = None
 
+    # ------- P0-1 v1.1 L3 单会话临时覆盖（互不自动回落） -------
+    # channel_override：显式覆盖本轮使用的额度通道（仅从下一条消息生效；None 表示跟随 Bot/全局默认）。
+    channel_override: Optional[Literal["local_cli", "api"]] = None
+    # cli_agent_override：当 channel_override=="local_cli" 时可指定目标 CLI（如 agy / codex / claude）。
+    cli_agent_override: Optional[str] = None
+    # reasoning_effort：单会话临时覆盖思考/推理强度（支持时透传给上游推理模型或 ACP）。
+    reasoning_effort: Optional[Literal["off", "low", "medium", "high", "max"]] = None
+
 
 # 单条工具调用轨迹。客户端靠它看到 agent 本轮"调用哪个工具、传什么参数、拿回什么结果"。
 # type 用 Literal 限定为三种，pydantic 会校验非法值。

@@ -3,7 +3,9 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -13,6 +15,7 @@ from pydantic import BaseModel
 from app.agents.local_cli import (
     detect_local_agents,
     get_local_agent_models,
+    resolve_effective_default_agent,
     stream_local_cli_chat,
     update_local_agents_config,
 )
@@ -26,7 +29,15 @@ from app.bots import (
 )
 from app.core import models
 from app.core.approvals import ApprovalDecision, approval_manager
+from app.core.llm import registry as llm_registry
 from app.core.llm.errors import LLMError
+from app.core.secrets_vault import (
+    VaultBoundaryError,
+    VaultKeyNotFoundError,
+    VaultReadOnlyError,
+    quota_settings,
+    secrets_vault,
+)
 from app.core.session_manager import SessionManager
 from app.groups import (
     GroupAlreadyExistsError,
@@ -97,6 +108,17 @@ from app.schemas.projects import (
     ProjectListResponse,
     ProjectRecord,
     ProjectUpdateRequest,
+)
+from app.schemas.quota import (
+    ChannelQuotaSummary,
+    QuotaDefaultUpdateRequest,
+    QuotaResetOverridesRequest,
+    QuotaResetOverridesResponse,
+    VaultCreateRequest,
+    VaultListResponse,
+    VaultSecretMeta,
+    VaultTestResponse,
+    VaultUpdateRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -706,7 +728,12 @@ def list_models(bot_id: str | None = None):
     }
 
 
-def _resolve_profile(model_id: str | None, bot_id: str | None = None):
+def _resolve_profile(
+    model_id: str | None,
+    bot_id: str | None = None,
+    *,
+    ignore_bot_default_model: bool = False,
+):
     """把请求里的 model_id（结合 Bot 绑定的 provider/default_model）换成服务端配置。
 
     非法 ID 或厂商不匹配在建流之前直接报 400，避免 200 SSE 开流后无法给 4xx。
@@ -721,7 +748,7 @@ def _resolve_profile(model_id: str | None, bot_id: str | None = None):
         return models.resolve_for_bot(
             model_id,
             bot_provider=bot.get("provider") if bot else None,
-            bot_default_model=bot.get("default_model") if bot else None,
+            bot_default_model=None if ignore_bot_default_model else (bot.get("default_model") if bot else None),
         )
     except models.UnknownModelError:
         raise HTTPException(
@@ -1294,6 +1321,260 @@ async def patch_local_agents(request: LocalAgentsUpdateRequest):
     )
 
 
+# ---------- P0-1 v1.1：双通道额度总览 & 仓库外安全 Vault 接口 ----------
+
+
+def _handle_vault_error(exc: Exception) -> None:
+    if isinstance(exc, (VaultBoundaryError, ValueError)):
+        raise HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, VaultKeyNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, VaultReadOnlyError):
+        raise HTTPException(status_code=503, detail=str(exc))
+    raise exc
+
+
+def _effective_cli_agent_from(local_data: dict[str, Any]) -> str | None:
+    agents = local_data.get("agents") or []
+    default_id = str(local_data.get("default_agent") or "").strip()
+    if default_id and any(a.get("id") == default_id and a.get("ready") for a in agents):
+        return default_id
+    first_ready = next((a.get("id") for a in agents if a.get("ready")), None)
+    return str(first_ready) if first_ready else None
+
+
+def _build_quota_summary() -> dict[str, Any]:
+    local_data = detect_local_agents()
+    agents = local_data.get("agents") or []
+    ready_count = int(local_data.get("ready_count") or sum(1 for a in agents if a.get("ready")))
+    logged_in_count = int(local_data.get("logged_in_count") or sum(1 for a in agents if a.get("logged_in")))
+    eff_agent = _effective_cli_agent_from(local_data)
+
+    default_channel = quota_settings.get_default_channel(local_ready_count=ready_count)
+    vault_state = secrets_vault.list_keys_with_status()
+    env_providers = models.env_provider_summary()
+
+    active_keys = list(vault_state.get("keys") or [])
+    enabled_vault_keys = [k for k in active_keys if k.get("enabled", True)]
+    configured_providers: list[str] = []
+    seen_prov: set[str] = set()
+    for item in enabled_vault_keys:
+        p = str(item.get("provider") or "")
+        if p and p not in seen_prov:
+            seen_prov.add(p)
+            configured_providers.append(p)
+    for item in env_providers:
+        p = str(item.get("provider") or "")
+        if p and p not in seen_prov:
+            seen_prov.add(p)
+            configured_providers.append(p)
+
+    env_model_count = sum(int(p.get("model_count") or 0) for p in env_providers)
+    total_model_count = len(models.public_models())
+
+    overrides: list[dict[str, Any]] = []
+    for bot in bot_store.list_bots():
+        bot_cli = str(bot.get("cli_agent") or "").strip() or None
+        bot_prov = str(bot.get("provider") or "any").strip() or "any"
+        bot_model = str(bot.get("default_model") or "").strip() or None
+
+        if default_channel == "local_cli":
+            is_override = (
+                (bot_cli is None)
+                or (eff_agent is not None and bot_cli != eff_agent)
+                or bool(bot_model)
+            )
+        else:
+            is_override = (bot_cli is not None) or (bot_prov != "any") or bool(bot_model)
+
+        if not is_override:
+            continue
+
+        if bot_cli:
+            ch = "local_cli"
+            model_text = f"{bot_cli} · {bot_model}" if bot_model else f"本机 {bot_cli}"
+            summary_text = f"本机订阅 · {bot_cli}" + (f" ({bot_model})" if bot_model else "")
+        else:
+            ch = "api"
+            if bot_model:
+                model_text = f"{bot_prov} · {bot_model}" if bot_prov != "any" else bot_model
+            elif bot_prov != "any":
+                model_text = f"{bot_prov} · 默认"
+            else:
+                model_text = "默认 API"
+            summary_text = f"API 按量 · {model_text}"
+
+        overrides.append(
+            {
+                "target_id": bot["id"],
+                "target_name": bot.get("name") or bot["id"],
+                "channel": ch,
+                "cli_agent": bot_cli,
+                "provider": bot_prov,
+                "model": model_text,
+                "summary": summary_text,
+            }
+        )
+
+    return {
+        "default_channel": default_channel,
+        "auto_fallback_allowed": False,
+        "local_cli": {
+            "ready_count": ready_count,
+            "logged_in_count": logged_in_count,
+            "installed_count": int(local_data.get("installed_count") or 0),
+            "default_agent": str(local_data.get("default_agent") or "codex"),
+            "default_permission": str(local_data.get("default_permission") or "accept_edits"),
+            "effective_default_agent": eff_agent,
+            "agents": agents,
+        },
+        "api": {
+            "configured_count": len(configured_providers),
+            "configured_providers": configured_providers,
+            "vault_key_count": len(enabled_vault_keys),
+            "env_model_count": env_model_count,
+            "total_model_count": total_model_count,
+            "active_keys": active_keys,
+            "env_providers": env_providers,
+            "vault_status": str(vault_state.get("status") or "empty"),
+            "vault_read_only": bool(vault_state.get("read_only", False)),
+            "vault_warning": vault_state.get("warning"),
+            "vault_path_display": str(vault_state.get("vault_path_display") or "~/.skybot/secrets.json"),
+        },
+        "overrides": overrides,
+    }
+
+
+@app.get("/api/quota/summary", response_model=ChannelQuotaSummary)
+async def get_quota_summary():
+    """汇总双通道额度状态、L1 默认通道及 L2 Bot 单独覆盖清单。"""
+    return await run_in_threadpool(_build_quota_summary)
+
+
+@app.patch("/api/quota/default", response_model=ChannelQuotaSummary)
+async def patch_quota_default(request: QuotaDefaultUpdateRequest):
+    """更新 L1 全局默认通道或本机默认 CLI / 权限档位（互不自动回落）。"""
+    def _apply() -> dict[str, Any]:
+        if request.default_channel is not None:
+            quota_settings.set_default_channel(request.default_channel)
+        cli_patch: dict[str, Any] = {}
+        if request.default_agent is not None:
+            cli_patch["default_agent"] = request.default_agent
+        if request.default_permission is not None:
+            cli_patch["default_permission"] = request.default_permission
+        if cli_patch:
+            update_local_agents_config(cli_patch)
+        return _build_quota_summary()
+
+    try:
+        return await run_in_threadpool(_apply)
+    except Exception as e:
+        _handle_vault_error(e)
+
+
+@app.post("/api/quota/reset-overrides", response_model=QuotaResetOverridesResponse)
+async def reset_quota_overrides(
+    request: QuotaResetOverridesRequest | None = Body(default=None),
+):
+    """一键将所有（或指定）单独覆盖了通道的 Bot 恢复跟随当前 L1 全局默认。"""
+    def _apply() -> dict[str, Any]:
+        summary = _build_quota_summary()
+        target_filter = set(request.bot_ids) if (request and request.bot_ids) else None
+        override_ids = [
+            item["target_id"]
+            for item in summary["overrides"]
+            if target_filter is None or item["target_id"] in target_filter
+        ]
+
+        if summary["default_channel"] == "local_cli":
+            eff_agent = summary["local_cli"].get("effective_default_agent")
+            if not eff_agent:
+                raise HTTPException(
+                    status_code=400,
+                    detail="本机暂未检测到可用的 CLI 订阅代理，无法将助手切回本机订阅；请先安装登录或切换全局默认到 API Key 通道。",
+                )
+            for bid in override_ids:
+                bot_store.update_bot(
+                    bid,
+                    {"cli_agent": eff_agent, "provider": "any", "default_model": None},
+                )
+        else:
+            for bid in override_ids:
+                bot_store.update_bot(
+                    bid,
+                    {"cli_agent": None, "provider": "any", "default_model": None},
+                )
+
+        return {
+            "reset_count": len(override_ids),
+            "reset_ids": override_ids,
+            "summary": _build_quota_summary(),
+        }
+
+    return await run_in_threadpool(_apply)
+
+
+@app.get("/api/vault/keys", response_model=VaultListResponse)
+def list_vault_keys():
+    """读取仓库外保险库列表（永远只返回脱敏后的元数据）。"""
+    try:
+        return secrets_vault.list_keys_with_status()
+    except Exception as e:
+        _handle_vault_error(e)
+
+
+@app.post("/api/vault/keys", response_model=VaultSecretMeta, status_code=201)
+def create_vault_key(request: VaultCreateRequest):
+    """新增一条 API Key 至仓库外保险库并刷新服务端可用模型表。"""
+    try:
+        created = secrets_vault.add_key(
+            provider=request.provider,
+            api_key=request.api_key,
+            label=request.label,
+            base_url=request.base_url,
+            default_model=request.default_model,
+            enabled=request.enabled,
+        )
+        models.reset_registry()
+        llm_registry.reset_providers()
+        return created
+    except Exception as e:
+        _handle_vault_error(e)
+
+
+@app.patch("/api/vault/keys/{key_id}", response_model=VaultSecretMeta)
+def update_vault_key(key_id: str, request: VaultUpdateRequest):
+    """编辑或替换仓库外保险库密钥，并实时刷新模型注册表。"""
+    try:
+        updated = secrets_vault.update_key(key_id, request.model_dump(exclude_unset=True))
+        models.reset_registry()
+        llm_registry.reset_providers()
+        return updated
+    except Exception as e:
+        _handle_vault_error(e)
+
+
+@app.delete("/api/vault/keys/{key_id}")
+def delete_vault_key(key_id: str):
+    """从仓库外保险库移除密钥并清空连接池缓存。"""
+    try:
+        secrets_vault.delete_key(key_id)
+        models.reset_registry()
+        llm_registry.reset_providers()
+        return {"deleted": True, "key_id": key_id}
+    except Exception as e:
+        _handle_vault_error(e)
+
+
+@app.post("/api/vault/keys/{key_id}/test", response_model=VaultTestResponse)
+async def test_vault_key(key_id: str):
+    """测试仓库外保险库指定密钥的连通性与额度状态，结果写回脱敏记录。"""
+    try:
+        return await run_in_threadpool(secrets_vault.test_key, key_id)
+    except Exception as e:
+        _handle_vault_error(e)
+
+
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------
 
 
@@ -1478,7 +1759,8 @@ def chat_stream(request: ChatRequest):
     permission_mode = _resolve_permission_mode(request)
 
     # 若该 Bot 绑定了本地 CLI 代理（如 codex / claude / gemini / opencode），
-    # 直接走本地官方 CLI 订阅登录态，不校验 API Key 与模型档案
+    # 直接走本地官方 CLI 订阅登录态；当携带 L3 会话级 channel_override 时严格执行互不自动回落铁律。
+    bot_rec = None
     cli_agent_id: str | None = None
     bot_default_model: str | None = None
     if request.bot_id:
@@ -1489,6 +1771,24 @@ def chat_stream(request: ChatRequest):
                 bot_default_model = bot_rec.get("default_model")
         except Exception:
             cli_agent_id = None
+
+    channel_override = getattr(request, "channel_override", None)
+    reasoning_effort = getattr(request, "reasoning_effort", None)
+    had_cli_binding = bool(cli_agent_id)
+    original_cli_agent = cli_agent_id
+
+    if channel_override == "local_cli":
+        cli_override = (getattr(request, "cli_agent_override", None) or "").strip() or None
+        cli_agent_id = cli_override or cli_agent_id or resolve_effective_default_agent()
+        if not cli_agent_id:
+            raise HTTPException(
+                status_code=400,
+                detail="当前会话已指定「本机订阅账号」通道，但未检测到可用 CLI 代理。按防误扣费铁律不会自动回落到 API Key，请安装/开启本地 CLI 或手动切回 API 通道。",
+            )
+        if cli_agent_id != original_cli_agent:
+            bot_default_model = None
+    elif channel_override == "api":
+        cli_agent_id = None
 
     if cli_agent_id:
         cli_prompt = _attach_proactive_guide(
@@ -1534,6 +1834,7 @@ def chat_stream(request: ChatRequest):
                 approval_manager=approval_manager,
                 session_id=request.session_id,
                 project_id=request.project_id,
+                reasoning_effort=reasoning_effort,
                 on_complete=_save_cli_turn,
             )
             try:
@@ -1592,7 +1893,38 @@ def chat_stream(request: ChatRequest):
         )
 
     # 同样在建流之前校验模型：非法 ID / 厂商不匹配直接 400 JSON，而不是流里发一个 error 事件
-    profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
+    profile = _resolve_profile(
+        request.model_id,
+        bot_id=request.bot_id,
+        ignore_bot_default_model=(channel_override == "api" and had_cli_binding),
+    )
+    if channel_override == "api":
+        if not (profile.api_key or "").strip() or not (profile.base_url or "").strip():
+            # 若未显式指定 model_id 且 default 档无密钥，尝试选用首个已配置有效的 API 档案（如 Vault）
+            if not (request.model_id and str(request.model_id).strip()):
+                locked_prov = (
+                    str(bot_rec.get("provider"))
+                    if bot_rec and bot_rec.get("provider") not in (None, "", "any")
+                    else None
+                )
+                fallback_profile = next(
+                    (
+                        cand
+                        for cand in models.registry().values()
+                        if (cand.api_key or "").strip()
+                        and (cand.base_url or "").strip()
+                        and (not locked_prov or cand.provider == locked_prov)
+                    ),
+                    None,
+                )
+                if fallback_profile is not None:
+                    profile = fallback_profile
+        if not (profile.api_key or "").strip() or not (profile.base_url or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="当前会话已指定「API Key 按量通道」，但服务端尚未配置可用 API 密钥。按防误扣费铁律不会自动回落到本机订阅，请前往「设置 › 保险库」添加密钥或手动切回本机订阅。",
+            )
+
     chat_started = time.perf_counter()
     api_prompt = _attach_proactive_guide(
         effective_prompt,
@@ -1629,6 +1961,7 @@ def chat_stream(request: ChatRequest):
             project_id=request.project_id,
             turn_tools=turn_tools,
             turn_tool_executor=turn_executor,
+            reasoning_effort=reasoning_effort,
         )
         emitted_inbox_idx = 0
         try:

@@ -230,6 +230,7 @@ class Skybot:
         project_id: str | None = None,
         turn_tools: list[dict] | None = None,
         turn_tool_executor=None,
+        reasoning_effort: str | None = None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -281,7 +282,15 @@ class Skybot:
                 if emit_status:
                     yield {"type": "status", "phase": "thinking", **meta}
                 content_text, pending_calls = yield from self._consume_stream_once(
-                    messages, tools, provider, resolved, state, meta, emit_status
+                    messages,
+                    tools,
+                    provider,
+                    resolved,
+                    state,
+                    meta,
+                    emit_status,
+                    reasoning_effort=reasoning_effort,
+                    telemetry={"bot_id": bot_id, "session_id": session_id, "project_id": project_id},
                 )
                 if not pending_calls:
                     answer = content_text
@@ -355,7 +364,17 @@ class Skybot:
             }
 
     def _consume_stream_once(
-        self, messages: list[dict], tools: list, provider, profile, state, meta, emit_status=False
+        self,
+        messages: list[dict],
+        tools: list,
+        provider,
+        profile,
+        state,
+        meta,
+        emit_status=False,
+        *,
+        reasoning_effort: str | None = None,
+        telemetry: dict | None = None,
     ):
         """消费一次模型流（生成器）：把 Provider 的标准事件转成 delta 事件。
 
@@ -374,6 +393,8 @@ class Skybot:
             tools=tools,
             # 本次 SSE 已发过任何内容时，后续所有模型回合都禁止静默重试
             allow_retry=not state["emitted"],
+            reasoning_effort=reasoning_effort,
+            telemetry=telemetry,
         )
         events = provider.stream(request, profile)
         try:
@@ -556,6 +577,9 @@ class Skybot:
         bot_id: str | None = None,
         workspace_root: str | None = None,
         permission_mode: str | None = None,
+        session_id: str | None = None,
+        project_id: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> tuple[str, list[dict]]:
         # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
         #    P0：system_prompt 是本轮人设兜底；bot_id 目前只作为协议槽位（P1 起定位 SOUL.md）
@@ -577,7 +601,13 @@ class Skybot:
             # 4a. 带全部工具定义发给 LLM（profile 决定这次用哪个模型/服务；
             #     同一轮里的所有工具回合都用同一个 profile，避免中途"换模型跑一半"）
             result = provider.generate(
-                LLMRequest(messages=messages, tools=tools), resolved
+                LLMRequest(
+                    messages=messages,
+                    tools=tools,
+                    reasoning_effort=reasoning_effort,
+                    telemetry={"bot_id": bot_id, "session_id": session_id, "project_id": project_id},
+                ),
+                resolved,
             )
 
             # 4b. 如果 LLM 没有想调工具，说明给出了最终回答，结束循环

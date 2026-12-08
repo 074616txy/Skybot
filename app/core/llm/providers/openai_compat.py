@@ -34,12 +34,14 @@ from app.core.llm.types import (
     LLMRequest,
     LLMResponse,
     LLMStreamEvent,
+    LLMUsage,
     ReasoningDeltaEvent,
     StreamDoneEvent,
     TextDeltaEvent,
     ToolCallData,
     ToolCallsReadyEvent,
 )
+from app.core.usage_ledger import estimate_cost_usd, usage_ledger
 
 if TYPE_CHECKING:
     from app.core.models import ModelProfile
@@ -58,14 +60,30 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         """
         client = self._client_for(profile)
         payload = self._build_payload(request, profile, stream=False)
+        started = time.perf_counter()
         attempt = 0
         while True:
             try:
                 response = client.chat.completions.create(**payload)
-                return self._to_llm_response(response)
+                llm_resp = self._to_llm_response(response)
+                self._record_ledger(
+                    request,
+                    profile,
+                    status="ok",
+                    started=started,
+                    usage=llm_resp.usage,
+                )
+                return llm_resp
             except Exception as exc:  # noqa: BLE001 - 交给 _normalize_error 归类
                 error = self._normalize_error(exc, profile, emitted_any=False)
                 if not getattr(request, "allow_retry", True) or not self.retry_policy.should_retry(error, attempt):
+                    self._record_ledger(
+                        request,
+                        profile,
+                        status="error",
+                        started=started,
+                        error_code=getattr(error, "code", None),
+                    )
                     raise error from exc
                 delay = self.retry_policy.delay_for(attempt, self._retry_after(exc))
                 attempt += 1
@@ -89,15 +107,21 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         """
         client = self._client_for(profile)
         payload = self._build_payload(request, profile, stream=True)
+        started = time.perf_counter()
         attempt = 0
         while True:
             stream = None
             emitted_any = False
+            last_usage: LLMUsage | None = None
             try:
                 stream = client.chat.completions.create(**payload, stream=True)
                 calls: dict[int, dict[str, str]] = {}
                 finish_reason = "stop"
                 for chunk in stream:
+                    chunk_usage = self._extract_usage(chunk)
+                    if chunk_usage is not None:
+                        last_usage = chunk_usage
+
                     if not getattr(chunk, "choices", None):
                         continue
                     choice = chunk.choices[0]
@@ -133,8 +157,15 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                             for _, slot in sorted(calls.items())
                         ]
                     )
+                self._record_ledger(
+                    request,
+                    profile,
+                    status="ok",
+                    started=started,
+                    usage=last_usage,
+                )
                 emitted_any = True
-                yield StreamDoneEvent(finish_reason=finish_reason or "stop")
+                yield StreamDoneEvent(finish_reason=finish_reason or "stop", usage=last_usage)
                 return
             except Exception as exc:  # noqa: BLE001 - 统一映射后再决定是否重试
                 error = self._normalize_error(
@@ -146,6 +177,14 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                     and self.retry_policy.should_retry(error, attempt)
                 )
                 if not can_retry:
+                    self._record_ledger(
+                        request,
+                        profile,
+                        status="error",
+                        started=started,
+                        usage=last_usage,
+                        error_code=getattr(error, "code", None),
+                    )
                     raise error from exc
                 delay = self.retry_policy.delay_for(attempt, self._retry_after(exc))
                 attempt += 1
@@ -219,6 +258,90 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             payload["max_tokens"] = request.max_tokens
         return payload
 
+    @staticmethod
+    def _uget(obj: Any, key: str) -> Any:
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    @classmethod
+    def _extract_usage(cls, obj: Any) -> LLMUsage | None:
+        raw = cls._uget(obj, "usage")
+        if raw is None:
+            return None
+        try:
+            in_tok = int(cls._uget(raw, "prompt_tokens") or cls._uget(raw, "input_tokens") or 0)
+            out_tok = int(cls._uget(raw, "completion_tokens") or cls._uget(raw, "output_tokens") or 0)
+            comp_details = cls._uget(raw, "completion_tokens_details")
+            rs_tok = int(cls._uget(comp_details, "reasoning_tokens") or cls._uget(raw, "reasoning_tokens") or 0)
+            prompt_details = cls._uget(raw, "prompt_tokens_details")
+            cr_tok = int(
+                cls._uget(prompt_details, "cached_tokens")
+                or cls._uget(raw, "prompt_cache_hit_tokens")
+                or cls._uget(raw, "cache_read_tokens")
+                or 0
+            )
+            cw_tok = int(
+                cls._uget(raw, "cache_creation_input_tokens")
+                or cls._uget(raw, "cache_write_tokens")
+                or 0
+            )
+            return LLMUsage(
+                input_tokens=max(0, in_tok),
+                output_tokens=max(0, out_tok),
+                reasoning_tokens=max(0, rs_tok),
+                cache_read_tokens=max(0, cr_tok),
+                cache_write_tokens=max(0, cw_tok),
+            )
+        except (TypeError, ValueError):
+            return None
+
+    def _record_ledger(
+        self,
+        request: LLMRequest,
+        profile: "ModelProfile",
+        *,
+        status: str,
+        started: float,
+        usage: LLMUsage | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        tele = getattr(request, "telemetry", None) or {}
+        if not isinstance(tele, dict):
+            tele = {}
+        dur_ms = int(round((time.perf_counter() - started) * 1000))
+        u = usage or LLMUsage()
+        model_key = str(getattr(profile, "id", None) or getattr(profile, "model", None) or "default")
+        upstream_model = str(getattr(profile, "model", None) or model_key)
+        cost = estimate_cost_usd(
+            channel="api",
+            model_id=upstream_model,
+            input_tokens=u.input_tokens,
+            output_tokens=u.output_tokens,
+            reasoning_tokens=u.reasoning_tokens,
+            cache_read_tokens=u.cache_read_tokens,
+        )
+        usage_ledger.record(
+            channel="api",
+            agent_id=str(getattr(profile, "provider", None) or self.provider_name),
+            model_id=model_key,
+            bot_id=tele.get("bot_id"),
+            session_id=tele.get("session_id"),
+            project_id=tele.get("project_id"),
+            reasoning_effort=getattr(request, "reasoning_effort", None),
+            status="error" if status == "error" else "ok",
+            duration_ms=dur_ms,
+            input_tokens=u.input_tokens,
+            output_tokens=u.output_tokens,
+            reasoning_tokens=u.reasoning_tokens,
+            cache_read_tokens=u.cache_read_tokens,
+            cache_write_tokens=u.cache_write_tokens,
+            estimated_cost_usd=cost,
+            error_code=error_code,
+        )
+
     def _to_llm_response(self, response: Any) -> LLMResponse:
         """SDK 响应 -> LLMResponse。
 
@@ -243,6 +366,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             tool_calls=tool_calls,
             reasoning_content=getattr(message, "reasoning_content", None),
             finish_reason=getattr(choice, "finish_reason", None) or "stop",
+            usage=self._extract_usage(response),
         )
 
     def _normalize_error(

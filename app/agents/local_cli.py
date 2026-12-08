@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Generator
 
+from app.core.usage_ledger import usage_ledger
+
 logger = logging.getLogger(__name__)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -243,6 +245,31 @@ def update_local_agents_config(
     return detect_local_agents(config_path=config_path)
 
 
+def _detect_cli_login_hint(agent_id: str, installed: bool) -> bool:
+    """只检测官方 CLI 的标准本地目录/状态文件是否存在，绝不读取或提取任何凭证内容。"""
+    if not installed:
+        return False
+    home = Path.home()
+    try:
+        if agent_id == "codex":
+            return (home / ".codex" / "auth.json").is_file() or (home / ".codex" / "config.toml").is_file()
+        if agent_id == "claude":
+            return (home / ".claude.json").is_file() or (home / ".claude").is_dir()
+        if agent_id == "agy":
+            return (
+                (home / ".gemini" / "antigravity").exists()
+                or (home / ".antigravity").exists()
+                or (home / ".gemini").is_dir()
+            )
+        if agent_id == "gemini":
+            return (home / ".gemini").is_dir()
+        if agent_id == "opencode":
+            return (home / ".config" / "opencode").is_dir() or (home / ".local" / "share" / "opencode").is_dir()
+    except OSError:
+        return False
+    return False
+
+
 def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict[str, Any]:
     """扫描本机已安装的官方 CLI Agent，合并用户开关配置返回给前端。"""
     cfg = _read_config(config_path)
@@ -254,6 +281,9 @@ def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict
         installed = exe is not None
         # 已安装且支持聊天的默认开启，其余默认关闭（用户可随时切换）
         is_enabled = bool(enabled_map.get(spec.id, installed and spec.chat_supported))
+        eff_enabled = is_enabled if installed else False
+        ready = bool(installed and eff_enabled and spec.chat_supported)
+        logged_in = _detect_cli_login_hint(spec.id, installed)
         agents.append(
             {
                 "id": spec.id,
@@ -262,7 +292,10 @@ def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict
                 "executable_path": exe,
                 "installed": installed,
                 "chat_supported": spec.chat_supported,
-                "enabled": is_enabled if installed else False,
+                "enabled": eff_enabled,
+                "ready": ready,
+                "logged_in": logged_in,
+                "billing_note": "本机订阅 · 不耗 API 费",
                 "launch_preview": spec.default_flags_preview,
                 "description": spec.description,
                 "models": [
@@ -273,12 +306,27 @@ def detect_local_agents(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> dict
         )
 
     installed_count = sum(1 for a in agents if a["installed"])
+    ready_count = sum(1 for a in agents if a["ready"])
+    logged_in_count = sum(1 for a in agents if a["logged_in"])
     return {
         "default_agent": cfg["default_agent"],
         "default_permission": cfg["default_permission"],
         "installed_count": installed_count,
+        "ready_count": ready_count,
+        "logged_in_count": logged_in_count,
         "agents": agents,
     }
+
+
+def resolve_effective_default_agent(config_path: Path = DEFAULT_LOCAL_AGENTS_CONFIG) -> str | None:
+    """解析当前本机真正可用的默认 CLI 代理 ID；若均不可用返回 None。"""
+    info = detect_local_agents(config_path=config_path)
+    agents = info.get("agents") or []
+    default_id = str(info.get("default_agent") or "").strip()
+    if default_id and any(a["id"] == default_id and a.get("ready") for a in agents):
+        return default_id
+    first_ready = next((a["id"] for a in agents if a.get("ready")), None)
+    return str(first_ready) if first_ready else None
 
 
 def get_local_agent_models(agent_id: str) -> list[dict[str, str]]:
@@ -441,6 +489,7 @@ def _stream_antigravity_acp_chat(
     approval_manager=None,
     skybot_session_id: str | None = None,
     project_id: str | None = None,
+    reasoning_effort: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """通过标准 ACP (Agent Client Protocol) NDJSON JSON-RPC 2.0 驱动本机 `agy acp`。
@@ -448,7 +497,7 @@ def _stream_antigravity_acp_chat(
     严格对齐 Orca 规范：
     1. 仅拉起本机官方 `agy acp` 子进程，绝不读取/提取任何 OAuth 凭证；
     2. 清洗冲突的 `GOOGLE_*` / `GEMINI_API_KEY` / `AGY_ACP_*` 环境变量并设置 `AGY_CLI_DISABLE_AUTO_UPDATE=true`；
-    3. 按序执行 `initialize` -> `session/new` -> 可选 `session/set_config_option(model/mode)` -> `session/prompt`；
+    3. 按序执行 `initialize` -> `session/new` -> 可选 `session/set_config_option(model/mode/thought_level)` -> `session/prompt`；
     4. 将 `session/update` 通知流实时翻译为 Skybot 标准 SSE 事件，结束后 `session/close` 并优雅回收子进程。
     """
     trace: list[dict[str, Any]] = []
@@ -459,6 +508,23 @@ def _stream_antigravity_acp_chat(
     clean_model = (model_id or "").strip()
     if clean_model.lower() in ("", "auto", "default"):
         clean_model = ""
+    ledger_model = clean_model or f"{spec.id}:default"
+
+    def _record(status: str, error_code: str | None = None) -> None:
+        dur_ms = int(round((time.perf_counter() - started) * 1000))
+        usage_ledger.record(
+            channel="local_cli",
+            agent_id=spec.id,
+            model_id=ledger_model,
+            bot_id=meta.get("bot_id"),
+            session_id=skybot_session_id,
+            project_id=project_id,
+            reasoning_effort=reasoning_effort,
+            status="error" if status == "error" else "ok",
+            duration_ms=dur_ms,
+            estimated_cost_usd=0.0,
+            error_code=error_code,
+        )
 
     init_trace = {
         "type": "tool_call",
@@ -621,6 +687,7 @@ def _stream_antigravity_acp_chat(
         })
         init_resp = _wait_response(init_id)
         if "error" in init_resp:
+            _record("error", "acp_init_failed")
             yield {"type": "error", "message": f"Antigravity 初始化失败：{_format_acp_error(init_resp['error'])}", "retryable": True, **meta}
             return
 
@@ -634,11 +701,13 @@ def _stream_antigravity_acp_chat(
         })
         new_resp = _wait_response(new_id)
         if "error" in new_resp:
+            _record("error", "acp_session_failed")
             yield {"type": "error", "message": f"Antigravity 创建会话失败：{_format_acp_error(new_resp['error'])}", "retryable": True, **meta}
             return
         new_result = new_resp.get("result") if isinstance(new_resp.get("result"), dict) else {}
         session_id = str(new_result.get("sessionId") or "")
         if not session_id:
+            _record("error", "acp_no_session")
             yield {"type": "error", "message": "Antigravity 未返回有效的 sessionId", "retryable": True, **meta}
             return
 
@@ -691,6 +760,36 @@ def _stream_antigravity_acp_chat(
                 "params": {"sessionId": session_id, "configId": "mode", "value": target_mode},
             })
             _wait_response(mode_req_id)
+
+        # 4b. 可选：若服务端声明了 thought_level / reasoning_effort 配置项，透传思考强度
+        clean_effort = (reasoning_effort or "").strip().lower()
+        if clean_effort:
+            cfg_options = new_result.get("configOptions") if isinstance(new_result.get("configOptions"), list) else []
+            effort_cfg = next(
+                (
+                    opt for opt in cfg_options
+                    if isinstance(opt, dict) and (
+                        opt.get("id") in ("thought_level", "reasoning_effort", "thinking")
+                        or opt.get("category") in ("thought_level", "reasoning")
+                    )
+                ),
+                None,
+            )
+            if effort_cfg:
+                effort_req_id = _next_req_id()
+                _send({
+                    "jsonrpc": "2.0",
+                    "id": effort_req_id,
+                    "method": "session/set_config_option",
+                    "params": {
+                        "sessionId": session_id,
+                        "configId": str(effort_cfg.get("id") or "thought_level"),
+                        "value": clean_effort,
+                    },
+                })
+                effort_resp = _wait_response(effort_req_id)
+                if "error" in effort_resp:
+                    logger.debug(f"[Antigravity ACP] 设置思考强度 {clean_effort!r} 未生效：{effort_resp['error']}")
 
         # 5. 发送 session/prompt 并实时流式读取 session/update 通知
         prompt_id = _next_req_id()
@@ -785,11 +884,13 @@ def _stream_antigravity_acp_chat(
         final_answer = "".join(answer_parts).strip()
 
         if prompt_error and not final_answer:
+            _record("error", "acp_prompt_failed")
             yield {"type": "error", "message": f"Antigravity 执行失败：{prompt_error}", "retryable": True, **meta}
             return
 
         if not final_answer and stderr_lines:
             err_tail = " | ".join(stderr_lines[-3:])[:400]
+            _record("error", "acp_empty_response")
             yield {"type": "error", "message": f"Antigravity 未返回回答：{err_tail}", "retryable": True, **meta}
             return
 
@@ -809,6 +910,7 @@ def _stream_antigravity_acp_chat(
         if callable(on_complete):
             on_complete(final_answer)
 
+        _record("ok")
         yield {"type": "done", "answer": final_answer, "trace": trace, **meta}
 
     except GeneratorExit:
@@ -819,6 +921,7 @@ def _stream_antigravity_acp_chat(
         err_tail = (" | ".join(stderr_lines[-2:]))[:200] if stderr_lines else ""
         detail = f"{type(e).__name__}: {e}" + (f" ({err_tail})" if err_tail else "")
         logger.warning(f"[Antigravity ACP] 调用失败：{detail}")
+        _record("error", "acp_exception")
         yield {"type": "error", "message": f"Antigravity ACP 调用失败：{detail}", "retryable": True, **meta}
     finally:
         if proc is not None:
@@ -852,18 +955,53 @@ def stream_local_cli_chat(
     approval_manager=None,
     session_id: str | None = None,
     project_id: str | None = None,
+    reasoning_effort: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """驱动本机已安装的官方 CLI，将流式输出实时转换为 Skybot 标准 SSE 事件。"""
     run_id = uuid.uuid4().hex[:12]
     meta = {"run_id": run_id, "bot_id": bot_id}
     spec = _SPEC_BY_ID.get(agent_id)
+    clean_model = (model_id or "").strip()
+    if clean_model.lower() in ("", "auto", "default"):
+        clean_model = ""
+    ledger_model = clean_model or f"{agent_id}:default"
+
+    def _record_cli(
+        status: str,
+        *,
+        dur_ms: int = 0,
+        error_code: str | None = None,
+        usage: dict[str, int] | None = None,
+    ) -> None:
+        u = usage or {}
+        usage_ledger.record(
+            channel="local_cli",
+            agent_id=spec.id if spec else agent_id,
+            model_id=ledger_model,
+            bot_id=bot_id,
+            session_id=session_id,
+            project_id=project_id,
+            reasoning_effort=reasoning_effort,
+            status="error" if status == "error" else "ok",
+            duration_ms=dur_ms,
+            input_tokens=u.get("input_tokens", 0),
+            output_tokens=u.get("output_tokens", 0),
+            reasoning_tokens=u.get("reasoning_tokens", 0),
+            cache_read_tokens=u.get("cache_read_tokens", 0),
+            cache_write_tokens=u.get("cache_write_tokens", 0),
+            estimated_cost_usd=0.0,
+            error_code=error_code,
+        )
+
     if spec is None:
+        _record_cli("error", error_code="unknown_cli_agent")
         yield {"type": "error", "message": f"未知的本地 CLI 代理：{agent_id}", "retryable": False, **meta}
         return
 
     exe = resolve_executable(spec.command)
     if not exe:
+        _record_cli("error", error_code="cli_not_installed")
         yield {
             "type": "error",
             "message": f"本机未检测到 {spec.name}（命令 `{spec.command}` 不在 PATH 中），请先安装并登录。",
@@ -873,6 +1011,7 @@ def stream_local_cli_chat(
         return
 
     if not spec.chat_supported:
+        _record_cli("error", error_code="cli_chat_unsupported")
         yield {
             "type": "error",
             "message": f"{spec.name} 当前仅检测到安装，暂未接入结构化聊天管道（支持 Claude / Codex / Gemini CLI / OpenCode）。",
@@ -905,6 +1044,7 @@ def stream_local_cli_chat(
             approval_manager=approval_manager,
             skybot_session_id=session_id,
             project_id=project_id,
+            reasoning_effort=reasoning_effort,
             on_complete=on_complete,
         )
         return
@@ -919,6 +1059,7 @@ def stream_local_cli_chat(
             model_id=model_id,
         )
     except ValueError as e:
+        _record_cli("error", error_code="cli_invalid_config")
         yield {"type": "error", "message": str(e), "retryable": False, **meta}
         return
 
@@ -926,6 +1067,7 @@ def stream_local_cli_chat(
     answer_parts: list[str] = []
     responding_announced = False
     started = time.perf_counter()
+    cli_usage: dict[str, int] = {}
 
     # 记录一条可见的本地 CLI 代理调用轨迹，方便哥哥在界面上直观看到正在驱动哪一个本地 CLI
     init_trace = {
@@ -989,13 +1131,22 @@ def stream_local_cli_chat(
                             trace.append(t_item)
                             yield {"type": "status", "phase": "tool_running", "detail": t_item["name"], **meta}
                             yield {"type": "trace", "item": t_item, **meta}
-                elif ev_type == "result" and ev.get("result") and not answer_parts:
-                    text = str(ev["result"])
-                    if not responding_announced:
-                        responding_announced = True
-                        yield {"type": "status", "phase": "responding", **meta}
-                    answer_parts.append(text)
-                    yield {"type": "delta", "text": text, **meta}
+                elif ev_type == "result":
+                    u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
+                    if u:
+                        cli_usage = {
+                            "input_tokens": int(u.get("input_tokens") or 0),
+                            "output_tokens": int(u.get("output_tokens") or 0),
+                            "cache_read_tokens": int(u.get("cache_read_input_tokens") or 0),
+                            "cache_write_tokens": int(u.get("cache_creation_input_tokens") or 0),
+                        }
+                    if ev.get("result") and not answer_parts:
+                        text = str(ev["result"])
+                        if not responding_announced:
+                            responding_announced = True
+                            yield {"type": "status", "phase": "responding", **meta}
+                        answer_parts.append(text)
+                        yield {"type": "delta", "text": text, **meta}
 
             elif agent_id == "codex":
                 try:
@@ -1024,8 +1175,22 @@ def stream_local_cli_chat(
                     t_item = {"type": "tool_result", "name": "codex:shell", "content": out, "duration_ms": None}
                     trace.append(t_item)
                     yield {"type": "trace", "item": t_item, **meta}
+                elif ev_type == "turn.completed":
+                    u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
+                    if u:
+                        cli_usage = {
+                            "input_tokens": int(u.get("input_tokens") or 0),
+                            "output_tokens": int(u.get("output_tokens") or 0),
+                            "cache_read_tokens": int(u.get("cached_input_tokens") or 0),
+                        }
                 elif ev_type == "error":
                     err_msg = str(ev.get("message") or "Codex 执行失败")
+                    _record_cli(
+                        "error",
+                        dur_ms=int(round((time.perf_counter() - started) * 1000)),
+                        error_code="cli_stream_error",
+                        usage=cli_usage,
+                    )
                     yield {"type": "error", "message": err_msg, "retryable": True, **meta}
                     return
 
@@ -1045,6 +1210,7 @@ def stream_local_cli_chat(
         final_answer = "".join(answer_parts).strip()
         if returncode != 0 and not final_answer:
             err_msg = stderr_text[:400] or f"{spec.name} 异常退出（退出码 {returncode}），请确认本机已完成官方账号登录。"
+            _record_cli("error", dur_ms=duration_ms, error_code="cli_nonzero_exit", usage=cli_usage)
             yield {"type": "error", "message": err_msg, "retryable": True, **meta}
             return
 
@@ -1064,6 +1230,7 @@ def stream_local_cli_chat(
         if callable(on_complete):
             on_complete(final_answer)
 
+        _record_cli("ok", dur_ms=duration_ms, usage=cli_usage)
         yield {"type": "done", "answer": final_answer, "trace": trace, **meta}
 
     except GeneratorExit:
@@ -1072,6 +1239,12 @@ def stream_local_cli_chat(
         raise
     except Exception as e:
         logger.warning(f"[LocalCLI] 启动 {agent_id} 失败：{type(e).__name__}: {e}")
+        _record_cli(
+            "error",
+            dur_ms=int(round((time.perf_counter() - started) * 1000)),
+            error_code="cli_exception",
+            usage=cli_usage,
+        )
         yield {
             "type": "error",
             "message": f"启动本地 {spec.name} 失败：{type(e).__name__}: {e}",

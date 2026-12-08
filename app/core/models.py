@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from app.core import config
 from app.core.llm.registry import infer_provider, normalize_provider
 from app.core.llm.types import ProviderKind
+from app.core.secrets_vault import secrets_vault
 
 logger = logging.getLogger(__name__)
 
@@ -171,17 +172,85 @@ def _openai_env_profile() -> ModelProfile | None:
     )
 
 
+def _vault_profiles(existing_ids: set[str]) -> list[ModelProfile]:
+    """从仓库外 Vault 读取启用且填写了默认模型的条目，自动注册进服务端模型表。"""
+    profiles: list[ModelProfile] = []
+    seen = set(existing_ids)
+    try:
+        entries = secrets_vault.list_runtime_entries()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[模型配置] 读取仓库外保险库失败：{type(exc).__name__}")
+        return profiles
+
+    for entry in entries:
+        default_model = str(entry.get("default_model") or "").strip()
+        base_url = str(entry.get("base_url") or "").strip()
+        api_key = str(entry.get("api_key") or "").strip()
+        if not default_model or not base_url or not api_key:
+            continue
+
+        provider = normalize_provider(entry.get("provider"))
+        raw_id = default_model if default_model not in seen and default_model != DEFAULT_MODEL_ID else ""
+        if not raw_id:
+            suffix = str(entry.get("key_id") or "")[-4:] or "vault"
+            raw_id = f"{default_model}-{suffix}"
+        if raw_id in seen or raw_id == DEFAULT_MODEL_ID:
+            raw_id = f"{raw_id}-{entry.get('key_id', 'v')}"
+        seen.add(raw_id)
+
+        raw_label = str(entry.get("label") or "").strip()
+        prov_label = (provider or "openai_compat").upper()
+        display_label = f"{raw_label}（{default_model}）" if raw_label else f"{prov_label}（{default_model}）"
+
+        profiles.append(
+            ModelProfile(
+                id=raw_id,
+                label=display_label,
+                model=default_model,
+                base_url=base_url,
+                api_key=api_key,
+                provider=provider,
+            )
+        )
+    return profiles
+
+
+def env_provider_summary() -> list[dict]:
+    """统计来自 .env（default / LLM_MODELS / OPENAI_*，不含 Vault）的已配置厂商摘要，绝不暴露密钥与地址。"""
+    env_profiles = [_default_profile(), *_parse_profiles(config.LLM_MODELS)]
+    openai_profile = _openai_env_profile()
+    if openai_profile is not None:
+        env_profiles.append(openai_profile)
+
+    by_provider: dict[str, dict] = {}
+    seen_ids: set[str] = set()
+    for p in env_profiles:
+        if p.id in seen_ids:
+            continue
+        seen_ids.add(p.id)
+        if not (p.api_key or "").strip() or not (p.base_url or "").strip():
+            continue
+        prov = str(p.provider or "openai_compat")
+        bucket = by_provider.setdefault(
+            prov,
+            {"provider": prov, "model_count": 0, "model_labels": []},
+        )
+        bucket["model_count"] += 1
+        bucket["model_labels"].append(p.label)
+    return list(by_provider.values())
+
+
 _registry: dict[str, ModelProfile] | None = None
 
 
 def reset_registry() -> None:
-    """清掉缓存，下次重新读配置。测试改环境变量后要用它。"""
+    """清掉缓存，下次重新读配置。测试改环境变量或 Vault 变更后要用它。"""
     global _registry
     _registry = None
 
 
 def registry() -> dict[str, ModelProfile]:
-    """可选模型表：default 档 + LLM_MODELS 里的额外档 + 可选 OPENAI_* 自动发现档。"""
+    """可选模型表：default 档 + LLM_MODELS + 可选 OPENAI_* + 仓库外 Vault 已启用档。"""
     global _registry
     if _registry is None:
         profiles = {DEFAULT_MODEL_ID: _default_profile()}
@@ -193,6 +262,9 @@ def registry() -> dict[str, ModelProfile]:
         openai_profile = _openai_env_profile()
         if openai_profile is not None and openai_profile.id not in profiles:
             profiles[openai_profile.id] = openai_profile
+        for vault_profile in _vault_profiles(set(profiles.keys())):
+            if vault_profile.id not in profiles:
+                profiles[vault_profile.id] = vault_profile
         _registry = profiles
     return _registry
 

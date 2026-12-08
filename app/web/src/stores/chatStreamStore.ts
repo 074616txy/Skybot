@@ -9,6 +9,7 @@ import type {
   PermissionMode,
   ProjectCreatePayload,
   ProjectRecord,
+  SessionChannelOverride,
   SessionSummary,
   TraceItem,
 } from '../types/api'
@@ -30,6 +31,7 @@ import {
   streamGroupChat,
   updateGroupApi,
 } from '../api/skybotApi'
+import { useBotStore } from './botStore'
 import { registerApprovalSyncListener, useInboxStore } from './inboxStore'
 
 export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'handoff' | 'error'
@@ -136,8 +138,15 @@ interface ChatStreamState {
   selectedModelByBot: Record<string, string | null>
   modelsLoading: boolean
   modelsError: boolean
+  globalApiModels: ModelItem[]
   setSelectedModel: (id: string | null) => void
   loadModels: (botId?: string) => Promise<void>
+  loadGlobalModels: () => Promise<ModelItem[]>
+
+  // P0-1 v1.1 L3：单会话临时覆盖（仅从下一条消息生效）
+  sessionOverrideBySession: Record<string, SessionChannelOverride>
+  setSessionOverride: (sessionId: string, patch: SessionChannelOverride) => void
+  resetSessionOverride: (sessionId: string) => void
 
   // 当前单聊 Bot、项目域与多会话状态
   selectedBotId: string
@@ -212,6 +221,38 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   selectedModelByBot: {},
   modelsLoading: false,
   modelsError: false,
+  globalApiModels: [],
+  sessionOverrideBySession: {},
+
+  setSessionOverride: (sessionId, patch) => set(s => {
+    const prev = s.sessionOverrideBySession[sessionId] ?? {}
+    const merged: SessionChannelOverride = { ...prev, ...patch }
+    if (!merged.channel && !merged.cliAgent && !merged.modelId && !merged.reasoningEffort) {
+      const next = { ...s.sessionOverrideBySession }
+      delete next[sessionId]
+      return { sessionOverrideBySession: next }
+    }
+    return {
+      sessionOverrideBySession: { ...s.sessionOverrideBySession, [sessionId]: merged },
+    }
+  }),
+
+  resetSessionOverride: (sessionId) => set(s => {
+    if (!s.sessionOverrideBySession[sessionId]) return s
+    const next = { ...s.sessionOverrideBySession }
+    delete next[sessionId]
+    return { sessionOverrideBySession: next }
+  }),
+
+  loadGlobalModels: async () => {
+    try {
+      const data = await fetchModels()
+      set({ globalApiModels: data.models })
+      return data.models
+    } catch {
+      return get().globalApiModels
+    }
+  },
 
   setSelectedModel: (id) => set(s => ({
     selectedModel: id,
@@ -793,12 +834,27 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       selectedBotId: botId,
       activeSessionId: sessionId,
       activeProjectId,
-      selectedModel,
+      selectedModel: baseSelectedModel,
       permissionMode,
       chatMode,
       controllers,
+      sessionOverrideBySession,
     } = get()
     if (!question.trim() || chatMode !== 'single' || controllers[botId]) return
+
+    // P0-1 v1.1 L3：发送瞬间快照本会话临时覆盖，保证在途/已发消息不受后续切换影响
+    const sessionOverride = sessionOverrideBySession[sessionId]
+    const channelOverride = sessionOverride?.channel ?? null
+    const cliAgentOverride = channelOverride === 'local_cli' ? (sessionOverride?.cliAgent ?? null) : null
+    const reasoningEffort = sessionOverride?.reasoningEffort ?? null
+    const botRec = useBotStore.getState().bots.find(b => b.id === botId)
+    const botIsCli = !!botRec?.cli_agent
+    let selectedModel = baseSelectedModel
+    if (sessionOverride?.modelId !== undefined && sessionOverride.modelId !== null) {
+      selectedModel = sessionOverride.modelId
+    } else if (channelOverride && channelOverride !== (botIsCli ? 'local_cli' : 'api')) {
+      selectedModel = null
+    }
 
     const userMsg: LiveMessage = { id: makeId(), kind: 'user', text: question, time: nowTime() }
     const botMsg: LiveMessage = { id: makeId(), kind: 'bot', botId, text: '', isStreaming: true, time: nowTime() }
@@ -838,6 +894,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         permission_mode: permissionMode,
         mode: 'single',
         model_id: selectedModel,
+        channel_override: channelOverride,
+        cli_agent_override: cliAgentOverride,
+        reasoning_effort: reasoningEffort,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
         system_prompt: null,
       },
