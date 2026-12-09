@@ -15,6 +15,7 @@ import type {
   BotUpdatePayload,
   ChannelQuotaSummary,
   ChatStreamRequest,
+  CliToolRecord,
   CustomEmojiItem,
   GoalCreatePayload,
   GoalListResponse,
@@ -30,10 +31,15 @@ import type {
   InboxResolvePayload,
   InboxStatus,
   LocalAgentsResponse,
+  McpHealthResponse,
+  McpServerCreatePayload,
+  McpServerPatchPayload,
+  McpServerRecord,
   ModelFeedbackPayload,
   ModelFeedbackResponse,
   ModelRecommendationResponse,
   ModelsResponse,
+  PluginsOverviewResponse,
   ProjectCreatePayload,
   ProjectRecord,
   ProjectWorktreesResponse,
@@ -67,6 +73,9 @@ import type {
   SessionRollbackResponse,
   SessionRollbackScope,
   SessionSummary,
+  SkillCreatePayload,
+  SkillPatchPayload,
+  SkillRecord,
   UploadedAttachmentItem,
   UsageCallsResponse,
   UsageFilterParams,
@@ -1231,4 +1240,92 @@ export async function deleteGoalApi(goalId: string): Promise<{ deleted: boolean;
     method: 'DELETE',
   })
   return parseJsonOrThrow<{ deleted: boolean; id: string }>(res)
+}
+
+// ── B4-1: Unified Plugin Center (Skills / MCP / Native CLI) ─────────────
+
+export async function fetchPluginsOverview(params?: {
+  project_id?: string | null
+  refresh_cli?: boolean
+}): Promise<PluginsOverviewResponse> {
+  if (USE_MOCK) {
+    return {
+      skills: [],
+      meta_skills: [],
+      mcp_servers: [],
+      cli_tools: [],
+      counts: { total: 0, skills: 0, meta_skills: 0, mcp_servers: 0, cli_tools: 0 },
+    }
+  }
+  const qs = new URLSearchParams()
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  if (params?.refresh_cli) qs.set('refresh_cli', 'true')
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await fetch(`/api/plugins/overview${suffix}`)
+  return parseJsonOrThrow<PluginsOverviewResponse>(res)
+}
+
+export async function createSkillApi(payload: SkillCreatePayload): Promise<SkillRecord> {
+  const res = await fetch('/api/skills', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<SkillRecord>(res)
+}
+
+export async function updateSkillApi(skillId: string, payload: SkillPatchPayload): Promise<SkillRecord> {
+  const res = await fetch(`/api/skills/${encodeURIComponent(skillId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<SkillRecord>(res)
+}
+
+export async function deleteSkillApi(skillId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/skills/${encodeURIComponent(skillId)}`, {
+    method: 'DELETE',
+  })
+  return parseJsonOrThrow<{ deleted: boolean; id: string }>(res)
+}
+
+export async function createMcpServerApi(payload: McpServerCreatePayload): Promise<McpServerRecord> {
+  const res = await fetch('/api/mcp/servers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<McpServerRecord>(res)
+}
+
+export async function updateMcpServerApi(
+  serverId: string,
+  payload: McpServerPatchPayload,
+): Promise<McpServerRecord> {
+  const res = await fetch(`/api/mcp/servers/${encodeURIComponent(serverId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<McpServerRecord>(res)
+}
+
+export async function deleteMcpServerApi(serverId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/mcp/servers/${encodeURIComponent(serverId)}`, {
+    method: 'DELETE',
+  })
+  return parseJsonOrThrow<{ deleted: boolean; id: string }>(res)
+}
+
+export async function probeMcpServerApi(serverId: string): Promise<McpHealthResponse> {
+  const res = await fetch(`/api/mcp/servers/${encodeURIComponent(serverId)}/health`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow<McpHealthResponse>(res)
+}
+
+export async function fetchCliToolsApi(refresh = false): Promise<CliToolRecord[]> {
+  const res = await fetch(`/api/cli-tools${refresh ? '?refresh=true' : ''}`)
+  return parseJsonOrThrow<CliToolRecord[]>(res)
 }

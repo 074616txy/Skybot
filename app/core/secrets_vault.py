@@ -347,8 +347,36 @@ class SecretsVault:
             )
         return entries, ("ok" if entries else "empty"), False, None
 
-    def _write_entries_unlocked(self, entries: list[dict[str, Any]]) -> None:
-        payload = {"version": 1, "updated_at": _utc_now(), "keys": entries}
+    def _read_mcp_secrets_map_unlocked(self) -> dict[str, dict[str, str]]:
+        path = self.storage_path
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        raw_map = data.get("mcp_secrets") if isinstance(data, dict) else None
+        if not isinstance(raw_map, dict):
+            return {}
+        out: dict[str, dict[str, str]] = {}
+        for sid, kv in raw_map.items():
+            if not isinstance(sid, str) or not isinstance(kv, dict):
+                continue
+            cleaned = {str(k): str(v) for k, v in kv.items() if isinstance(k, str) and v is not None and str(v)}
+            if cleaned:
+                out[sid] = cleaned
+        return out
+
+    def _write_entries_unlocked(
+        self,
+        entries: list[dict[str, Any]],
+        *,
+        mcp_secrets: dict[str, dict[str, str]] | None = None,
+    ) -> None:
+        existing_mcp = mcp_secrets if mcp_secrets is not None else self._read_mcp_secrets_map_unlocked()
+        payload: dict[str, Any] = {"version": 1, "updated_at": _utc_now(), "keys": entries}
+        if existing_mcp:
+            payload["mcp_secrets"] = existing_mcp
         try:
             _atomic_write_json(self.storage_path, payload)
         except (PermissionError, OSError) as exc:
@@ -554,6 +582,62 @@ class SecretsVault:
             "latency_ms": latency_ms,
             "tested_at": tested_at,
         }
+
+    def set_mcp_secrets(self, server_id: str, secrets: dict[str, str]) -> dict[str, str]:
+        """写入并覆盖某个自定义 MCP 服务的敏感凭据到仓库外 ~/.skybot/secrets.json，只返回脱敏映射。"""
+        clean_id = str(server_id or "").strip()
+        if not clean_id:
+            raise ValueError("server_id 不能为空")
+        with self._lock:
+            entries, _, read_only, warning = self._read_state_unlocked()
+            if read_only:
+                raise VaultReadOnlyError(warning or "仓库外保险库处于只读保护模式")
+            mcp_map = self._read_mcp_secrets_map_unlocked()
+            current = dict(mcp_map.get(clean_id) or {})
+            for k, v in (secrets or {}).items():
+                key_name = str(k or "").strip()
+                if not key_name:
+                    continue
+                val_str = str(v or "")
+                if val_str:
+                    current[key_name] = val_str
+                else:
+                    current.pop(key_name, None)
+            if current:
+                mcp_map[clean_id] = current
+            else:
+                mcp_map.pop(clean_id, None)
+            self._write_entries_unlocked(entries, mcp_secrets=mcp_map)
+            return {k: mask_secret(val) for k, val in current.items()}
+
+    def get_mcp_secrets(self, server_id: str) -> dict[str, str]:
+        """仅供服务端内部启动或探活 MCP 时读取明文凭据，绝不直接暴露给前端响应。"""
+        clean_id = str(server_id or "").strip()
+        if not clean_id:
+            return {}
+        with self._lock:
+            _, _, read_only, _ = self._read_state_unlocked()
+            if read_only:
+                return {}
+            return dict(self._read_mcp_secrets_map_unlocked().get(clean_id) or {})
+
+    def get_mcp_masked_secrets(self, server_id: str) -> dict[str, str]:
+        """返回自定义 MCP 服务在保险库中的脱敏凭据映射（供前端展示，不含明文）。"""
+        raw = self.get_mcp_secrets(server_id)
+        return {k: mask_secret(v) for k, v in raw.items()}
+
+    def delete_mcp_secrets(self, server_id: str) -> None:
+        clean_id = str(server_id or "").strip()
+        if not clean_id:
+            return
+        with self._lock:
+            entries, _, read_only, _ = self._read_state_unlocked()
+            if read_only:
+                return
+            mcp_map = self._read_mcp_secrets_map_unlocked()
+            if clean_id in mcp_map:
+                mcp_map.pop(clean_id, None)
+                self._write_entries_unlocked(entries, mcp_secrets=mcp_map)
 
 
 class QuotaSettingsStore:

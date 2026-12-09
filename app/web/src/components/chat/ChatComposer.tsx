@@ -16,6 +16,7 @@ import type {
   SessionContextMetrics,
   SessionQueueState,
   SessionWorktreeChoice,
+  SkillRecord,
   UploadedAttachmentItem,
   WorktreeItem,
 } from '../../types/api'
@@ -794,6 +795,7 @@ export function ChatComposer({
   queueState, sentHistory,
   onEnqueue, onSteerQueueItem, onJumpQueueItem, onRecallQueueItem, onMoveQueueItem, onResumeQueue, onDiscardQueue,
   projectIsGitRepo, boundWorktreeBranch, boundWorktreePath, worktrees, worktreeChoice, onWorktreeChoiceChange,
+  availableSkills,
   onSend, onStop,
 }: {
   running: boolean
@@ -840,6 +842,7 @@ export function ChatComposer({
   worktrees?: WorktreeItem[]
   worktreeChoice?: SessionWorktreeChoice
   onWorktreeChoiceChange?: (choice: SessionWorktreeChoice) => void
+  availableSkills?: SkillRecord[]
   onSend: (text: string) => void
   onStop: () => void
 }) {
@@ -1110,9 +1113,18 @@ export function ChatComposer({
   const hasDraftPayload = !!input.trim() || pendingAttachments.length > 0
   const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && hasDraftPayload)
   const trimmedSlash = input.trim()
-  const showCompactHint = !!isSingleChat && !running && /^\/(c(o(m(p(a(c(t)?)?)?)?)?)?)?$/i.test(trimmedSlash)
-  const showGoalHint = !!isSingleChat && !running && /^\/(g(o(a(l)?)?)?)?$/i.test(trimmedSlash)
-  const showSlashMenu = showCompactHint || showGoalHint
+  const isSlashInput = !!isSingleChat && !running && /^\/[a-z0-9_-]*$/i.test(trimmedSlash)
+  const slashQuery = isSlashInput ? trimmedSlash.slice(1).toLowerCase() : ''
+  const showCompactHint = isSlashInput && (!slashQuery || 'compact'.startsWith(slashQuery))
+  const showGoalHint = isSlashInput && (!slashQuery || 'goal'.startsWith(slashQuery))
+  const matchingSkills = isSlashInput
+    ? (availableSkills ?? []).filter(
+        sk =>
+          sk.enabled
+          && (!slashQuery || sk.slug.toLowerCase().includes(slashQuery) || sk.name.toLowerCase().includes(slashQuery)),
+      )
+    : []
+  const showSlashMenu = showCompactHint || showGoalHint || matchingSkills.length > 0
   const recMins = String(Math.floor(recordingSeconds / 60)).padStart(2, '0')
   const recSecs = String(recordingSeconds % 60).padStart(2, '0')
 
@@ -1127,6 +1139,11 @@ export function ChatComposer({
   function triggerGoalSlash() {
     if (running || disabled) return
     fillTextAndFocus('/goal ', -1)
+  }
+
+  function triggerSkillSlash(sk: SkillRecord) {
+    if (running || disabled) return
+    fillTextAndFocus(`${sk.command} `, -1)
   }
 
   return (
@@ -1219,17 +1236,17 @@ export function ChatComposer({
       )}
       <div className="relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
         {showSlashMenu && (
-          <div className="absolute left-12 bottom-full mb-2 w-80 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
-            <div className="px-2 py-1 text-[10.5px] text-zinc-500">斜杠指令</div>
+          <div className="absolute left-12 bottom-full mb-2 w-[360px] max-w-[90%] max-h-64 overflow-y-auto bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="px-2 py-1 text-[10.5px] text-zinc-500">斜杠指令与技能</div>
             {showCompactHint && (
               <button
                 type="button"
                 data-slash-compact="true"
                 onMouseDown={e => { e.preventDefault(); triggerCompactSlash() }}
-                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
               >
                 <span className="font-mono text-[12px] text-[#10B981]">/compact</span>
-                <span className="text-[11px] text-zinc-400">压缩历史上下文并释放 token</span>
+                <span className="text-[11px] text-zinc-400 truncate">压缩历史上下文并释放 token</span>
               </button>
             )}
             {showGoalHint && (
@@ -1237,12 +1254,31 @@ export function ChatComposer({
                 type="button"
                 data-slash-goal="true"
                 onMouseDown={e => { e.preventDefault(); triggerGoalSlash() }}
-                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
               >
                 <span className="font-mono text-[12px] text-[#10B981]">/goal</span>
-                <span className="text-[11px] text-zinc-400">开启目标空间与只读活规格</span>
+                <span className="text-[11px] text-zinc-400 truncate">开启目标空间与只读活规格</span>
               </button>
             )}
+            {matchingSkills.map(sk => (
+              <button
+                key={sk.id}
+                type="button"
+                data-slash-skill-item={sk.slug}
+                onMouseDown={e => { e.preventDefault(); triggerSkillSlash(sk) }}
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-mono text-[12px] text-[#10B981] shrink-0">{sk.command}</span>
+                  {sk.is_meta && (
+                    <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 shrink-0">
+                      内置
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-zinc-400 truncate">{sk.description || sk.name}</span>
+              </button>
+            ))}
           </div>
         )}
         {mentionCandidates.length > 0 && (

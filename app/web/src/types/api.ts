@@ -1300,3 +1300,127 @@ export interface GoalPatchPayload {
   criterion_evidence?: string
   decision_reply?: string
 }
+
+// ── B4-1: Plugins Center (Skills / MCP / Native CLI / Meta Skills) ─────
+
+export type SkillScope = 'global' | 'project' | 'meta'
+export type McpTransport = 'stdio' | 'http'
+export type McpScope = 'global' | 'project'
+export type PluginHealthStatus = 'unknown' | 'ok' | 'error'
+
+export interface SkillRecord {
+  id: string
+  slug: string
+  command: string
+  name: string
+  description: string
+  content: string
+  scope: SkillScope
+  is_meta: boolean
+  project_id?: string | null
+  project_name?: string | null
+  enabled: boolean
+  file_path_display: string
+  updated_at?: string | null
+}
+
+export interface SkillCreatePayload {
+  slug: string
+  name: string
+  description?: string
+  content: string
+  scope: 'global' | 'project'
+  project_id?: string | null
+  enabled?: boolean
+}
+
+export interface SkillPatchPayload {
+  name?: string
+  description?: string
+  content?: string
+  enabled?: boolean
+}
+
+export interface McpServerRecord {
+  id: string
+  name: string
+  transport: McpTransport
+  scope: McpScope
+  project_id?: string | null
+  project_name?: string | null
+  enabled: boolean
+  command?: string | null
+  args: string[]
+  url?: string | null
+  env: Record<string, string>
+  masked_secrets: Record<string, string>
+  secret_keys: string[]
+  health_status: PluginHealthStatus
+  health_message?: string | null
+  tools_count: number
+  tool_names: string[]
+  last_checked_at?: string | null
+  storage_path_display: string
+  created_at: string
+  updated_at: string
+}
+
+export interface McpServerCreatePayload {
+  name: string
+  transport: McpTransport
+  scope: McpScope
+  project_id?: string | null
+  enabled?: boolean
+  command?: string | null
+  args?: string[]
+  url?: string | null
+  env?: Record<string, string>
+  secret_env?: Record<string, string>
+  auth_token?: string | null
+}
+
+export interface McpServerPatchPayload {
+  name?: string
+  transport?: McpTransport
+  enabled?: boolean
+  command?: string | null
+  args?: string[]
+  url?: string | null
+  env?: Record<string, string>
+  secret_env?: Record<string, string>
+  auth_token?: string | null
+}
+
+export interface McpHealthResponse {
+  server: McpServerRecord
+  ok: boolean
+  tools_count: number
+  tool_names: string[]
+  message: string
+  duration_ms: number
+}
+
+export interface CliToolRecord {
+  id: string
+  name: string
+  installed: boolean
+  logged_in: boolean
+  version?: string | null
+  executable?: string | null
+  status_label: string
+  detail: string
+}
+
+export interface PluginsOverviewResponse {
+  skills: SkillRecord[]
+  meta_skills: SkillRecord[]
+  mcp_servers: McpServerRecord[]
+  cli_tools: CliToolRecord[]
+  counts: {
+    total: number
+    skills: number
+    meta_skills: number
+    mcp_servers: number
+    cli_tools: number
+  }
+}

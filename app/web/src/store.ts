@@ -18,6 +18,9 @@ interface AppState {
   focusedInboxItemId: string | null
   setFocusedInboxItemId: (id: string | null) => void
   openInboxItem: (id: string) => void
+  pendingComposerDraft: { id: number; text: string } | null
+  requestComposerDraft: (text: string) => void
+  clearComposerDraft: () => void
 
   // Tabs
   tabs: Tab[]
@@ -93,6 +96,9 @@ export const useStore = create<AppState>((set, get) => ({
   focusedInboxItemId: null,
   setFocusedInboxItemId: (id) => set({ focusedInboxItemId: id }),
   openInboxItem: (id) => set({ activeView: 'inbox', focusedInboxItemId: id }),
+  pendingComposerDraft: null,
+  requestComposerDraft: (text) => set(s => ({ pendingComposerDraft: { id: (s.pendingComposerDraft?.id ?? 0) + 1, text } })),
+  clearComposerDraft: () => set({ pendingComposerDraft: null }),
 
   tabs: [
     { id: 't1', convId: 'c1', label: 'Q4 研究' },

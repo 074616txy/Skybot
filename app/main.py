@@ -71,6 +71,12 @@ from app.groups import (
 from app.inbox import InboxStore
 from app.media import AttachmentStore, CustomEmojiStore, InvalidMediaIdError
 from app.orchestration import stream_group_chat
+from app.plugins import (
+    PluginNotFoundError,
+    PluginStore,
+    PluginValidationError,
+    detect_cli_tools,
+)
 from app.projects import (
     InvalidProjectIdError,
     ProjectAlreadyExistsError,
@@ -129,6 +135,17 @@ from app.schemas.goals import (
     GoalPatchRequest,
     GoalRecord,
     GoalSyncRequest,
+)
+from app.schemas.plugins import (
+    CliToolRecord,
+    McpHealthResponse,
+    McpServerCreateRequest,
+    McpServerPatchRequest,
+    McpServerRecord,
+    PluginsOverviewResponse,
+    SkillCreateRequest,
+    SkillPatchRequest,
+    SkillRecord,
 )
 from app.schemas.bots import (
     BotCreateRequest,
@@ -492,6 +509,32 @@ def _attach_goal_space_prompt(base_prompt: str | None, session_id: str | None) -
         "- 如本轮对齐或执行更新了规格/范围/决策/任务进展，可在回复末尾附一段 "
         "```skybot-goal-sync\n{\"stage\":\"awaiting_confirm|running|needs_you|reviewing\",\"decisions\":[...],\"open_questions\":[...]}\n``` "
         "供右侧只读活规格面板自动同步；仅在涉及范围/安全/权限或不可逆决策时暂停并标出 needs_you。"
+    )
+    return (base_prompt or "").rstrip() + addon
+
+
+# B4-1：统一插件中心仓库（~/.skybot/skills 与 mcp_servers + Vault 凭据分流）
+plugin_store = PluginStore(project_store=project_store, vault=secrets_vault)
+
+
+def _attach_skill_prompt(
+    base_prompt: str | None,
+    question: str | None,
+    *,
+    project_id: str | None = None,
+) -> str | None:
+    """当用户输入以已启用的 /<slug> 开头时，注入对应 Skill / 内置元技能指令。"""
+    if not question or not str(question).strip().startswith("/"):
+        return base_prompt
+    try:
+        matched = plugin_store.find_enabled_skill_by_command(question, project_id=project_id)
+    except Exception:
+        matched = None
+    if not matched:
+        return base_prompt
+    addon = (
+        f"\n\n[已触发技能 {matched['command']} · {matched['name']}]\n"
+        f"{matched['content']}"
     )
     return (base_prompt or "").rstrip() + addon
 
@@ -3193,6 +3236,102 @@ def delete_goal_api(goal_id: str):
     return {"deleted": True, "id": goal_id}
 
 
+# ---------- B4-1：Skills / MCP / 本机开发 CLI 统一插件中心接口 ----------
+
+
+@app.get("/api/plugins/overview", response_model=PluginsOverviewResponse)
+async def get_plugins_overview_api(project_id: str | None = None, refresh_cli: bool = False):
+    try:
+        return await run_in_threadpool(
+            plugin_store.get_overview,
+            project_id=project_id,
+            refresh_cli=refresh_cli,
+        )
+    except VaultBoundaryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/skills", response_model=SkillRecord, status_code=201)
+def create_skill_api(request: SkillCreateRequest):
+    try:
+        return plugin_store.create_skill(request.model_dump())
+    except (PluginValidationError, VaultBoundaryError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PluginNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.patch("/api/skills/{skill_id}", response_model=SkillRecord)
+def update_skill_api(skill_id: str, request: SkillPatchRequest):
+    patch = request.model_dump(exclude_unset=True)
+    try:
+        return plugin_store.update_skill(skill_id, patch)
+    except PluginNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except (PluginValidationError, VaultBoundaryError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/skills/{skill_id}")
+def delete_skill_api(skill_id: str):
+    try:
+        deleted = plugin_store.delete_skill(skill_id)
+    except (PluginValidationError, VaultBoundaryError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PluginNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Skill {skill_id!r} 不存在")
+    return {"deleted": True, "id": skill_id}
+
+
+@app.post("/api/mcp/servers", response_model=McpServerRecord, status_code=201)
+def create_mcp_server_api(request: McpServerCreateRequest):
+    try:
+        return plugin_store.create_mcp_server(request.model_dump())
+    except (PluginValidationError, VaultBoundaryError, VaultReadOnlyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except PluginNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.patch("/api/mcp/servers/{server_id}", response_model=McpServerRecord)
+def update_mcp_server_api(server_id: str, request: McpServerPatchRequest):
+    patch = request.model_dump(exclude_unset=True)
+    try:
+        return plugin_store.update_mcp_server(server_id, patch)
+    except PluginNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except (PluginValidationError, VaultBoundaryError, VaultReadOnlyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/mcp/servers/{server_id}")
+def delete_mcp_server_api(server_id: str):
+    try:
+        deleted = plugin_store.delete_mcp_server(server_id)
+    except (VaultBoundaryError, VaultReadOnlyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"MCP 服务 {server_id!r} 不存在")
+    return {"deleted": True, "id": server_id}
+
+
+@app.post("/api/mcp/servers/{server_id}/health", response_model=McpHealthResponse)
+async def probe_mcp_server_api(server_id: str):
+    try:
+        return await run_in_threadpool(plugin_store.probe_mcp_server, server_id)
+    except PluginNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except (PluginValidationError, VaultBoundaryError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/cli-tools", response_model=list[CliToolRecord])
+async def list_cli_tools_api(refresh: bool = False):
+    return await run_in_threadpool(detect_cli_tools, force_refresh=refresh)
+
+
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------
 
 
@@ -3660,9 +3799,13 @@ def chat_stream(request: ChatRequest):
         project_id=request.project_id,
     )
     wt_path, wt_branch = _prepare_session_worktree(request)
-    effective_prompt = _attach_goal_space_prompt(
-        _resolve_system_prompt(request),
-        request.session_id,
+    effective_prompt = _attach_skill_prompt(
+        _attach_goal_space_prompt(
+            _resolve_system_prompt(request),
+            request.session_id,
+        ),
+        request.question,
+        project_id=request.project_id,
     )
     explicit_override = request.system_prompt is not None and bool(request.system_prompt.strip())
     effective_context = _merge_project_context(

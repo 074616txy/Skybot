@@ -17,6 +17,7 @@ import {
   createGoalApi,
   fetchGoals,
   fetchLocalAgents,
+  fetchPluginsOverview,
   postModelFeedback,
   syncGoalFromChatApi,
   updateGoalApi,
@@ -29,6 +30,7 @@ import type {
   LocalAgentItem,
   RecommendedModelItem,
   SessionRollbackScope,
+  SkillRecord,
 } from '../../types/api'
 
 const EMPTY_MESSAGES: LiveMessage[] = []
@@ -147,22 +149,43 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const [localAgents, setLocalAgents] = useState<LocalAgentItem[]>([])
   const [defaultCliAgent, setDefaultCliAgent] = useState<string | null>(null)
+  const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([])
   const [composerDraft, setComposerDraft] = useState<{ id: number; text: string } | null>(null)
   const draftSeqRef = useRef(0)
+
+  const setActiveView = useStore(s => s.setActiveView)
+  const openSettings = useStore(s => s.openSettings)
+  const openInboxItem = useStore(s => s.openInboxItem)
+  const pendingComposerDraft = useStore(s => s.pendingComposerDraft)
+  const clearComposerDraft = useStore(s => s.clearComposerDraft)
 
   useEffect(() => {
     setComposerDraft(null)
   }, [selectedBotId, activeSessionId, chatMode])
 
   useEffect(() => {
+    if (!pendingComposerDraft) return
+    draftSeqRef.current += 1
+    setComposerDraft({ id: draftSeqRef.current, text: pendingComposerDraft.text })
+    clearComposerDraft()
+  }, [clearComposerDraft, pendingComposerDraft])
+
+  useEffect(() => {
+    let active = true
+    void fetchPluginsOverview(activeProjectId ? { project_id: activeProjectId } : undefined)
+      .then(res => {
+        if (!active) return
+        setAvailableSkills([...(res.meta_skills ?? []), ...(res.skills ?? [])])
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [activeProjectId])
+
+  useEffect(() => {
     if (!isGroup && activeProjectId) {
       void loadProjectWorktrees(activeProjectId)
     }
   }, [isGroup, activeProjectId, loadProjectWorktrees])
-
-  const setActiveView = useStore(s => s.setActiveView)
-  const openSettings = useStore(s => s.openSettings)
-  const openInboxItem = useStore(s => s.openInboxItem)
   const inboxItems = useInboxStore(s => s.items)
   const inboxCounts = useInboxStore(s => s.counts)
   const resolvingInboxIds = useInboxStore(s => s.resolvingIds)
@@ -867,6 +890,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         worktrees={isGroup ? undefined : projectWorktreeInfo?.worktrees}
         worktreeChoice={isGroup ? undefined : worktreeChoiceBySession[activeSessionId]}
         onWorktreeChoiceChange={isGroup ? undefined : (choice => setSessionWorktreeChoice(activeSessionId, choice))}
+        availableSkills={isGroup ? undefined : availableSkills}
         placeholder={
           isGroup
             ? '群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot'
