@@ -58,6 +58,9 @@ import type {
   SessionRollbackScope,
   SessionSummary,
   UploadedAttachmentItem,
+  UsageCallsResponse,
+  UsageFilterParams,
+  UsageStatsResponse,
   VaultCreatePayload,
   VaultListResponse,
   VaultSecretMeta,
@@ -288,6 +291,44 @@ export async function uploadAttachmentApi(file: File | Blob, filename?: string):
     body: form,
   })
   return parseJsonOrThrow<UploadedAttachmentItem>(res)
+}
+
+// ── B3-1：本机用量与成本账本分析 APIs ─────────────────────────────────────────
+
+function buildUsageSearchParams(params?: UsageFilterParams & { limit?: number; offset?: number }): string {
+  const qs = new URLSearchParams()
+  if (params?.days) qs.set('days', String(params.days))
+  if (params?.start_date) qs.set('start_date', params.start_date)
+  if (params?.end_date) qs.set('end_date', params.end_date)
+  if (params?.channel) qs.set('channel', params.channel)
+  if (params?.group_by) qs.set('group_by', params.group_by)
+  if (params?.bot_id) qs.set('bot_id', params.bot_id)
+  if (params?.model_id) qs.set('model_id', params.model_id)
+  if (params?.account) qs.set('account', params.account)
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  if (params?.session_id) qs.set('session_id', params.session_id)
+  if (typeof params?.limit === 'number') qs.set('limit', String(params.limit))
+  if (typeof params?.offset === 'number') qs.set('offset', String(params.offset))
+  return qs.toString()
+}
+
+export async function fetchUsageStats(params?: UsageFilterParams): Promise<UsageStatsResponse> {
+  const q = buildUsageSearchParams(params)
+  const res = await fetch(q ? `/api/usage/stats?${q}` : '/api/usage/stats')
+  return parseJsonOrThrow<UsageStatsResponse>(res)
+}
+
+export async function fetchUsageCalls(
+  params?: UsageFilterParams & { limit?: number; offset?: number },
+): Promise<UsageCallsResponse> {
+  const q = buildUsageSearchParams(params)
+  const res = await fetch(q ? `/api/usage/calls?${q}` : '/api/usage/calls')
+  return parseJsonOrThrow<UsageCallsResponse>(res)
+}
+
+export function buildUsageExportCsvUrl(params?: UsageFilterParams): string {
+  const q = buildUsageSearchParams(params)
+  return q ? `/api/usage/export.csv?${q}` : '/api/usage/export.csv'
 }
 
 export async function fetchProjectWorktrees(projectId: string): Promise<ProjectWorktreesResponse> {

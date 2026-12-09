@@ -7,6 +7,7 @@ import {
 import { useStore, type SettingsPageId } from '../store'
 import { useBotStore } from '../stores/botStore'
 import { useChatStreamStore } from '../stores/chatStreamStore'
+import { UsageCostPage } from './UsageCostPage'
 import {
   createVaultKey,
   deleteVaultKey,
@@ -57,7 +58,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'ai', label: '额度与通道', keywords: 'ai 额度 通道 模型 subscription local cli api' },
       { id: 'bots', label: 'Bots' },
       { id: 'vault', label: '保险库', keywords: 'vault 保险库 密钥 api key secrets' },
-      { id: 'billing', label: '花费' },
+      { id: 'billing', label: '用量与成本', keywords: 'billing 花费 用量 成本 token usage ledger cost csv' },
       { id: 'import', label: '导入导出' },
       { id: 'storage', label: '存储' },
       { id: 'members', label: '成员' },
@@ -1306,6 +1307,7 @@ function PageContent({ id, onNavigate }: { id: PageId; onNavigate: (p: PageId) =
     case 'account': return <AccountPage />
     case 'ai': return <AiPage onNavigate={onNavigate} />
     case 'vault': return <VaultPage onNavigate={onNavigate} />
+    case 'billing': return <UsageCostPage />
     case 'bots': return <BotsPage />
     case 'app': return <AppPage />
     case 'general': return <GeneralPage />
@@ -1400,7 +1402,7 @@ export function SettingsPage() {
         <header className="flex-shrink-0 px-6 pt-5 pb-3 border-b border-[#1a1a22]">
           <div className="text-[17px] font-semibold text-[#e8e8f0]">{activeLabel}</div>
         </header>
-        <div className="flex-1 px-6 py-4 max-w-[780px]">
+        <div className={`flex-1 px-6 py-4 ${activePage === 'billing' ? 'max-w-[1040px]' : 'max-w-[780px]'}`}>
           <PageContent id={activePage} onNavigate={setActivePage} />
         </div>
       </div>

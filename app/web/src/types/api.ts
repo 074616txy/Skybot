@@ -928,3 +928,141 @@ export interface UploadedAttachmentItem {
   url: string
   created_at: string
 }
+
+// ── B3-1：本机用量与成本账本分析契约 ───────────────────────────────────────
+
+export type UsageGroupBy = 'bot' | 'model' | 'account' | 'project' | 'session'
+
+export interface UsageFilterParams {
+  days?: number
+  start_date?: string
+  end_date?: string
+  channel?: 'all' | QuotaChannel
+  group_by?: UsageGroupBy
+  bot_id?: string | null
+  model_id?: string | null
+  account?: string | null
+  project_id?: string | null
+  session_id?: string | null
+}
+
+export interface UsageSummaryMetrics {
+  total_tokens: number
+  input_tokens: number
+  output_tokens: number
+  reasoning_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  uncached_input_tokens: number
+  call_count: number
+  ok_count: number
+  error_count: number
+  avg_output_tps: number
+  cache_hit_rate: number
+  estimated_cost_usd: number
+}
+
+export interface UsageDeltas {
+  total_tokens_pct: number | null
+  call_count_pct: number | null
+  avg_output_tps_pct: number | null
+  cache_hit_rate_diff: number
+  estimated_cost_pct: number | null
+}
+
+export interface UsageTrendPoint {
+  date: string
+  total_tokens: number
+  call_count: number
+  estimated_cost_usd: number
+  by_type: {
+    uncached_input: number
+    cache_read: number
+    cache_write: number
+    output: number
+    reasoning: number
+  }
+  by_bot: Record<string, number>
+  by_model: Record<string, number>
+}
+
+export interface UsageBreakdownRow {
+  key: string
+  label: string
+  filter_field: 'bot_id' | 'model_id' | 'account' | 'project_id' | 'session_id'
+  filter_value: string
+  share_pct: number
+  call_count: number
+  ok_count: number
+  error_count: number
+  total_tokens: number
+  input_tokens: number
+  output_tokens: number
+  reasoning_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  cache_hit_rate: number
+  estimated_cost_usd: number
+  last_active_at: string
+}
+
+export interface UsageStatsResponse {
+  range: {
+    days: number
+    start_date: string
+    end_date: string
+    prev_start_date: string
+    prev_end_date: string
+  }
+  filters: {
+    channel: 'all' | QuotaChannel
+    group_by: UsageGroupBy
+    bot_id?: string | null
+    model_id?: string | null
+    account?: string | null
+    project_id?: string | null
+    session_id?: string | null
+  }
+  summary: UsageSummaryMetrics
+  previous_summary: UsageSummaryMetrics
+  deltas: UsageDeltas
+  trend: UsageTrendPoint[]
+  breakdown: UsageBreakdownRow[]
+}
+
+export interface UsageCallRecord {
+  call_id: string
+  timestamp: string
+  bot_id?: string | null
+  bot_name: string
+  session_id?: string | null
+  session_title?: string
+  project_id?: string | null
+  project_name: string
+  agent_id?: string | null
+  account_key: string
+  account_label: string
+  model_id: string
+  channel: QuotaChannel
+  reasoning_effort?: string | null
+  status: 'ok' | 'error'
+  error_code?: string | null
+  duration_ms: number
+  input_tokens: number
+  output_tokens: number
+  reasoning_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  uncached_input_tokens: number
+  total_tokens: number
+  output_tps: number
+  cache_hit_rate: number
+  estimated_cost_usd: number
+}
+
+export interface UsageCallsResponse {
+  total: number
+  limit: number
+  offset: number
+  calls: UsageCallRecord[]
+}

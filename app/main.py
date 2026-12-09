@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -36,6 +36,7 @@ from app.core.context_compact import compact_session_messages
 from app.core.llm import registry as llm_registry
 from app.core.llm.errors import LLMError
 from app.core.model_recommender import model_recommender
+from app.core.usage_analytics import UsageGroupBy, export_usage_csv, get_usage_calls, get_usage_stats
 from app.core.secrets_vault import (
     VaultBoundaryError,
     VaultKeyNotFoundError,
@@ -2574,6 +2575,132 @@ def record_model_feedback(request: ModelFeedbackRequest):
         )
     except Exception as e:
         _handle_vault_error(e)
+
+
+# ---------- B3-1：本机用量与成本账本分析接口 ----------
+
+
+def _build_usage_name_maps() -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    bot_names: dict[str, str] = {}
+    project_names: dict[str, str] = {}
+    session_titles: dict[str, str] = {}
+    try:
+        for b in bot_store.list_bots():
+            if isinstance(b, dict) and b.get("id"):
+                bot_names[str(b["id"])] = str(b.get("name") or b["id"])
+    except Exception:
+        pass
+    try:
+        for p in project_store.list_projects():
+            if isinstance(p, dict) and p.get("id"):
+                project_names[str(p["id"])] = str(p.get("name") or p["id"])
+    except Exception:
+        pass
+    try:
+        for s in sessions.list_sessions(include_archived=True):
+            if isinstance(s, dict) and s.get("session_id"):
+                session_titles[str(s["session_id"])] = str(s.get("title") or s["session_id"])
+    except Exception:
+        pass
+    return bot_names, project_names, session_titles
+
+
+@app.get("/api/usage/stats")
+def api_usage_stats(
+    days: int = 7,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    channel: str = "all",
+    group_by: UsageGroupBy = "model",
+    bot_id: str | None = None,
+    model_id: str | None = None,
+    account: str | None = None,
+    project_id: str | None = None,
+    session_id: str | None = None,
+):
+    b_names, p_names, s_titles = _build_usage_name_maps()
+    return get_usage_stats(
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        channel=channel,
+        group_by=group_by,
+        bot_id=bot_id,
+        model_id=model_id,
+        account=account,
+        project_id=project_id,
+        session_id=session_id,
+        bot_names=b_names,
+        project_names=p_names,
+        session_titles=s_titles,
+    )
+
+
+@app.get("/api/usage/calls")
+def api_usage_calls(
+    days: int = 7,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    channel: str = "all",
+    bot_id: str | None = None,
+    model_id: str | None = None,
+    account: str | None = None,
+    project_id: str | None = None,
+    session_id: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+):
+    b_names, p_names, s_titles = _build_usage_name_maps()
+    return get_usage_calls(
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        channel=channel,
+        bot_id=bot_id,
+        model_id=model_id,
+        account=account,
+        project_id=project_id,
+        session_id=session_id,
+        limit=limit,
+        offset=offset,
+        bot_names=b_names,
+        project_names=p_names,
+        session_titles=s_titles,
+    )
+
+
+@app.get("/api/usage/export.csv")
+def api_usage_export_csv(
+    days: int = 7,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    channel: str = "all",
+    bot_id: str | None = None,
+    model_id: str | None = None,
+    account: str | None = None,
+    project_id: str | None = None,
+    session_id: str | None = None,
+):
+    b_names, p_names, s_titles = _build_usage_name_maps()
+    csv_body = export_usage_csv(
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        channel=channel,
+        bot_id=bot_id,
+        model_id=model_id,
+        account=account,
+        project_id=project_id,
+        session_id=session_id,
+        bot_names=b_names,
+        project_names=p_names,
+        session_titles=s_titles,
+    )
+    return Response(
+        content=csv_body.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="skybot-usage.csv"'},
+    )
 
 
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------
