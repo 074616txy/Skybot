@@ -130,8 +130,20 @@ function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }: {
 // ── Live User Bubble ──────────────────────────────────────────────────────
 function LiveUserBubble({ msg }: { msg: LiveMessage }) {
   return (
-    <div className="flex justify-end w-full">
-      <div className="bg-[#161616] border border-[#262626] text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words">
+    <div className="flex flex-col items-end gap-1 w-full">
+      {msg.isSteer && (
+        <span
+          data-steer-badge="true"
+          className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/35"
+        >
+          引导
+        </span>
+      )}
+      <div
+        className={`bg-[#161616] border text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words ${
+          msg.isSteer ? 'border-[#10B981]/35' : 'border-[#262626]'
+        }`}
+      >
         {msg.text}
       </div>
     </div>

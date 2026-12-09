@@ -184,6 +184,8 @@ class Skybot:
         question: str,
         user_context: dict | None = None,
         system_prompt: str | None = None,
+        *,
+        is_steer: bool = False,
     ) -> list[dict]:
         """组装发给 LLM 的 messages：system + （可选的用户背景）+ 历史 + 本轮问题。
 
@@ -211,8 +213,16 @@ class Skybot:
                 }
             )
 
-        # 之前记住的对话历史 + 本次新问题
-        messages.extend(self.memory.get_messages())
+        # 之前记住的对话历史 + 本次新问题（投影出干净的 role/content，避免透传额外元数据给上游 LLM）
+        for hist in self.memory.get_messages():
+            messages.append({"role": hist["role"], "content": hist["content"]})
+        if is_steer:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": "下一条用户消息是用户在中途发出的「引导 (Steer)」指令，请在承接上一轮上下文的基础上优先按此方向调整或补充回答。",
+                }
+            )
         messages.append({"role": "user", "content": question})
         return messages
 
@@ -231,6 +241,8 @@ class Skybot:
         turn_tools: list[dict] | None = None,
         turn_tool_executor=None,
         reasoning_effort: str | None = None,
+        is_steer: bool = False,
+        steer_consumer=None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -255,7 +267,7 @@ class Skybot:
           2. 分片组装已下沉到 Provider；Agent 只消费标准事件，再执行工具。
           3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
         """
-        messages = self._build_messages(question, user_context, system_prompt)
+        messages = self._build_messages(question, user_context, system_prompt, is_steer=is_steer)
         tools = list(self._load_tools())
         if workspace_root:
             tools += list(WORKSPACE_TOOL_DEFINITIONS)
@@ -275,9 +287,15 @@ class Skybot:
         meta = {"run_id": run_id, "bot_id": bot_id}
         # 旧客户端（不带 bot_id）不下发 status，保持原有事件序列不变
         emit_status = bot_id is not None
+        applied_steers: list[dict] = []
+        answer_parts: list[str] = []
+        extra_steer_turns = 0
+        max_loops = MAX_TOOL_ITERATIONS
+        loop_idx = 0
 
         try:
-            for _ in range(MAX_TOOL_ITERATIONS):
+            while loop_idx < max_loops:
+                loop_idx += 1
                 # 进入模型前：thinking（注意 status 不算"已产出内容"，不影响重试红线）
                 if emit_status:
                     yield {"type": "status", "phase": "thinking", **meta}
@@ -293,7 +311,29 @@ class Skybot:
                     telemetry={"bot_id": bot_id, "session_id": session_id, "project_id": project_id},
                 )
                 if not pending_calls:
-                    answer = content_text
+                    steers = steer_consumer() if callable(steer_consumer) else []
+                    if steers and extra_steer_turns < 2:
+                        extra_steer_turns += 1
+                        max_loops += 1
+                        if content_text:
+                            answer_parts.append(content_text)
+                            answer_parts.append("\n\n")
+                            messages.append({"role": "assistant", "content": content_text})
+                        for st in steers:
+                            applied_steers.append(st)
+                            messages.append({"role": "user", "content": f"[中途引导] {st['content']}"})
+                            yield {
+                                "type": "steer_applied",
+                                "item_id": st["id"],
+                                "content": st["content"],
+                                **meta,
+                            }
+                        if content_text:
+                            yield {"type": "delta", "text": "\n\n", **meta}
+                        continue
+                    if content_text:
+                        answer_parts.append(content_text)
+                    answer = "".join(answer_parts)
                     break
 
                 # 模型这一轮要调工具：先把"调用意图"写回历史（OpenAI 要求 assistant 的 tool_calls 在 tool 消息之前）
@@ -330,13 +370,30 @@ class Skybot:
                         turn_tool_executor=turn_tool_executor,
                     )
 
+                # 工具回合结束、进入下一轮模型前注入中途引导指令
+                steers = steer_consumer() if callable(steer_consumer) else []
+                for st in steers:
+                    applied_steers.append(st)
+                    messages.append({"role": "user", "content": f"[中途引导] {st['content']}"})
+                    yield {
+                        "type": "steer_applied",
+                        "item_id": st["id"],
+                        "content": st["content"],
+                        **meta,
+                    }
+
             if not answer:
-                # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
-                answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
-                yield {"type": "delta", "text": answer, **meta}
+                if answer_parts:
+                    answer = "".join(answer_parts)
+                else:
+                    # 工具循环用尽仍没给出回答（与 /chat 的兜底文案一致）
+                    answer = f"我尝试了 {call_count} 次工具调用仍未完成，请把问题拆得更具体一些。"
+                    yield {"type": "delta", "text": answer, **meta}
 
             # 成功才写记忆：一整轮问答各一条，避免失败残片污染历史
-            self.memory.add_user(question)
+            self.memory.add_user(question, is_steer=is_steer)
+            for st in applied_steers:
+                self.memory.add_user(st["content"], is_steer=True)
             self.memory.add_assistant(answer)
             yield {"type": "done", "answer": answer, "trace": trace, **meta}
 

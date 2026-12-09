@@ -98,7 +98,10 @@ class SessionStore:
             role = item.get("role")
             content = item.get("content")
             if role in _ALLOWED_ROLES and isinstance(content, str):
-                cleaned.append({"role": role, "content": content})
+                entry: dict = {"role": role, "content": content}
+                if role == "user" and item.get("is_steer") is True:
+                    entry["is_steer"] = True
+                cleaned.append(entry)
             else:
                 logger.warning(f"[记忆持久化] 会话 {session_id} 中有非法消息，已丢弃：{item!r}")
         return cleaned

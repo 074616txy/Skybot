@@ -24,6 +24,10 @@ import type {
   ModelsResponse,
   ProjectCreatePayload,
   ProjectRecord,
+  QueueActionType,
+  QueueItem,
+  QueueMode,
+  QueueResumeAction,
   QuotaChannel,
   QuotaResetOverridesResponse,
   SSEApprovalRequiredEvent,
@@ -39,10 +43,12 @@ import type {
   SSEGroupTraceEvent,
   SSEHandoffEvent,
   SSEInboxCreatedEvent,
+  SSESteerAppliedEvent,
   SSEStatusEvent,
   SSETaskDispatchedEvent,
   SSETraceEvent,
   SessionMessagesResponse,
+  SessionQueueState,
   SessionSummary,
   VaultCreatePayload,
   VaultListResponse,
@@ -679,6 +685,85 @@ export async function dispatchTaskApi(payload: {
   return parseJsonOrThrow<{ item: InboxItemRecord; session_id: string; bot_id: string; bot_name: string }>(res)
 }
 
+// ── B2-1：会话指令队列 APIs ─────────────────────────────────────────────────
+
+export async function fetchSessionQueue(sessionId: string): Promise<SessionQueueState> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue`)
+  return parseJsonOrThrow<SessionQueueState>(res)
+}
+
+export async function enqueueSessionItem(
+  sessionId: string,
+  payload: {
+    content: string
+    model?: string | null
+    channel?: QuotaChannel | null
+    cli_agent?: string | null
+    reasoning_effort?: string | null
+    mode?: QueueMode
+  },
+): Promise<{ item: QueueItem; queue: SessionQueueState }> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<{ item: QueueItem; queue: SessionQueueState }>(res)
+}
+
+export async function actionSessionQueueItem(
+  sessionId: string,
+  itemId: string,
+  payload: {
+    action: QueueActionType
+    target_index?: number
+    direction?: 'up' | 'down'
+  },
+): Promise<{ action: QueueActionType; item: QueueItem | null; queue: SessionQueueState }> {
+  const res = await fetch(
+    `/api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(itemId)}/action`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  )
+  return parseJsonOrThrow<{ action: QueueActionType; item: QueueItem | null; queue: SessionQueueState }>(res)
+}
+
+export async function pauseSessionQueue(
+  sessionId: string,
+  reason?: string,
+): Promise<SessionQueueState> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue/pause`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  })
+  return parseJsonOrThrow<SessionQueueState>(res)
+}
+
+export async function resumeSessionQueue(
+  sessionId: string,
+  action: QueueResumeAction,
+): Promise<{ action: QueueResumeAction; discarded_items: QueueItem[]; queue: SessionQueueState }> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue/resume`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+  })
+  return parseJsonOrThrow<{ action: QueueResumeAction; discarded_items: QueueItem[]; queue: SessionQueueState }>(res)
+}
+
+export async function dequeueSessionItem(
+  sessionId: string,
+): Promise<{ item: QueueItem | null; queue: SessionQueueState }> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue/dequeue`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow<{ item: QueueItem | null; queue: SessionQueueState }>(res)
+}
+
 // ── SSE Streaming Chat ───────────────────────────────────────────────────
 
 export interface StreamHandlers {
@@ -690,6 +775,7 @@ export interface StreamHandlers {
   onInboxCreated?: (e: SSEInboxCreatedEvent) => void
   onBotProposal?: (e: SSEBotProposalEvent) => void
   onTaskDispatched?: (e: SSETaskDispatchedEvent) => void
+  onSteerApplied?: (e: SSESteerAppliedEvent) => void
   onDone:    (e: SSEDoneEvent)   => void
   onError:   (e: SSEErrorEvent)  => void
 }
@@ -781,6 +867,7 @@ export async function streamChat(
       else if (type === 'inbox_created') handlers.onInboxCreated?.(payload as unknown as SSEInboxCreatedEvent)
       else if (type === 'bot_proposal') handlers.onBotProposal?.(payload as unknown as SSEBotProposalEvent)
       else if (type === 'task_dispatched') handlers.onTaskDispatched?.(payload as unknown as SSETaskDispatchedEvent)
+      else if (type === 'steer_applied') handlers.onSteerApplied?.(payload as unknown as SSESteerAppliedEvent)
       else if (type === 'done' || type === 'error') {
         terminal = true
         if (type === 'done') handlers.onDone(payload as unknown as SSEDoneEvent)

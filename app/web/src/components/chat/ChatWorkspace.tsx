@@ -84,6 +84,14 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const sendMessage = useChatStreamStore(s => s.sendMessage)
   const stopStream = useChatStreamStore(s => s.stopStream)
   const retryLastError = useChatStreamStore(s => s.retryLastError)
+  const sessionQueueState = useChatStreamStore(s => s.queuesBySession[activeSessionId])
+  const enqueueMessage = useChatStreamStore(s => s.enqueueMessage)
+  const steerQueueItem = useChatStreamStore(s => s.steerQueueItem)
+  const jumpQueueItem = useChatStreamStore(s => s.jumpQueueItem)
+  const recallQueueItem = useChatStreamStore(s => s.recallQueueItem)
+  const moveQueueItem = useChatStreamStore(s => s.moveQueueItem)
+  const resumeQueue = useChatStreamStore(s => s.resumeQueue)
+  const discardQueue = useChatStreamStore(s => s.discardQueue)
   const permissionMode = useChatStreamStore(s => s.permissionMode)
   const setPermissionMode = useChatStreamStore(s => s.setPermissionMode)
   const resolveApproval = useChatStreamStore(s => s.resolveApproval)
@@ -158,6 +166,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const messages = isGroup ? groupMessages : singleMessages
   const bot: TeamBot = displayBotRecord ? toTeamBot(displayBotRecord, running) : FALLBACK_BOT
   const lastMessage = messages[messages.length - 1]
+  const sentHistory = isGroup
+    ? []
+    : singleMessages
+        .filter(m => m.kind === 'user' && m.text.trim())
+        .map(m => m.text)
 
   // 真实注册 Bot 列表 & 前哨来源 Bot 绑定（用于灵动岛 3D 豆豆眼 IP、Dock 栏与右键菜单）
   const registeredTeamBots: TeamBot[] = enabledBotRecords.map(b =>
@@ -434,6 +447,15 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onPermissionModeChange={setPermissionMode}
         mentionBots={isGroup ? groupMembers : undefined}
         draftRequest={isGroup ? null : composerDraft}
+        queueState={isGroup ? undefined : sessionQueueState}
+        sentHistory={isGroup ? undefined : sentHistory}
+        onEnqueue={isGroup ? undefined : ((content, mode) => { void enqueueMessage(content, mode) })}
+        onSteerQueueItem={isGroup ? undefined : (itemId => { void steerQueueItem(activeSessionId, itemId) })}
+        onJumpQueueItem={isGroup ? undefined : (itemId => { void jumpQueueItem(activeSessionId, itemId) })}
+        onRecallQueueItem={isGroup ? undefined : (itemId => recallQueueItem(activeSessionId, itemId))}
+        onMoveQueueItem={isGroup ? undefined : ((itemId, targetIndex) => { void moveQueueItem(activeSessionId, itemId, targetIndex) })}
+        onResumeQueue={isGroup ? undefined : (() => { void resumeQueue(activeSessionId) })}
+        onDiscardQueue={isGroup ? undefined : (() => discardQueue(activeSessionId))}
         placeholder={
           isGroup
             ? '群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot'

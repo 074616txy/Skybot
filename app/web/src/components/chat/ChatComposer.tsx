@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Plus, Paperclip, FileCode, BookOpen, Wrench,
-  Anchor, Compass, Sailboat, ChevronDown, Square, Search, Check, RotateCcw,
+  Anchor, Compass, Sailboat, ChevronDown, Search, Check, RotateCcw,
+  CornerDownRight, Zap, Square,
 } from 'lucide-react'
 import type {
   LocalAgentItem,
   ModelItem,
   PermissionMode,
+  QueueMode,
   QuotaChannel,
   ReasoningEffort,
   SessionChannelOverride,
+  SessionQueueState,
 } from '../../types/api'
 import { postModelFeedback } from '../../api/skybotApi'
 import type { TeamBot } from './chatData'
 import { DotAvatar } from './StatusIsland'
+import { InstructionQueueBar } from './InstructionQueueBar'
 
 // ── 权限航海图标（与后端 permission_mode 一一对应） ──────────────────────
 const PERM_TIERS = [
@@ -651,6 +655,8 @@ export function ChatComposer({
   modelsLoading, modelsError, onRetryModels,
   permissionMode, onPermissionModeChange,
   mentionBots, placeholder, draftRequest,
+  queueState, sentHistory,
+  onEnqueue, onSteerQueueItem, onJumpQueueItem, onRecallQueueItem, onMoveQueueItem, onResumeQueue, onDiscardQueue,
   onSend, onStop,
 }: {
   running: boolean
@@ -680,17 +686,42 @@ export function ChatComposer({
   mentionBots?: TeamBot[]
   placeholder?: string
   draftRequest?: { id: number; text: string } | null
+  queueState?: SessionQueueState
+  sentHistory?: string[]
+  onEnqueue?: (content: string, mode?: QueueMode) => void
+  onSteerQueueItem?: (itemId: string) => void
+  onJumpQueueItem?: (itemId: string) => void
+  onRecallQueueItem?: (itemId: string) => Promise<string | null>
+  onMoveQueueItem?: (itemId: string, targetIndex: number) => void
+  onResumeQueue?: () => void
+  onDiscardQueue?: () => Promise<string[]>
   onSend: (text: string) => void
   onStop: () => void
 }) {
   const [input, setInput] = useState('')
+  const [historyIdx, setHistoryIdx] = useState<number>(-1)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const lastDraftIdRef = useRef(0)
+
+  function fillTextAndFocus(nextText: string, nextHistoryIdx = -1) {
+    setHistoryIdx(nextHistoryIdx)
+    setInput(nextText)
+    requestAnimationFrame(() => {
+      autoGrow()
+      const el = textareaRef.current
+      if (el) {
+        el.focus()
+        const len = nextText.length
+        el.setSelectionRange(len, len)
+      }
+    })
+  }
 
   // v1.1 增补 4：空态快捷卡点击默认填入底部输入框并聚焦，绝不直接触发发送
   useEffect(() => {
     if (!draftRequest || draftRequest.id === lastDraftIdRef.current) return
     lastDraftIdRef.current = draftRequest.id
+    setHistoryIdx(-1)
     setInput(draftRequest.text)
     requestAnimationFrame(() => {
       autoGrow()
@@ -713,6 +744,7 @@ export function ChatComposer({
     : []
 
   function insertMention(bot: TeamBot) {
+    setHistoryIdx(-1)
     setInput(prev => prev.replace(/@[^\s@]*$/, `@${bot.name} `))
     textareaRef.current?.focus()
   }
@@ -726,12 +758,54 @@ export function ChatComposer({
   function send() {
     if (running || disabled || !input.trim()) return
     onSend(input.trim())
+    setHistoryIdx(-1)
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = ''
   }
 
+  function submitQueue(mode: QueueMode) {
+    const trimmed = input.trim()
+    if (!trimmed || disabled || !onEnqueue) return
+    onEnqueue(trimmed, mode)
+    setHistoryIdx(-1)
+    setInput('')
+    if (textareaRef.current) textareaRef.current.style.height = ''
+  }
+
+  async function handleRecall(itemId: string) {
+    if (!onRecallQueueItem) return
+    const recalled = await onRecallQueueItem(itemId)
+    if (!recalled) return
+    const merged = [recalled, input.trim()].filter(Boolean).join('\n')
+    fillTextAndFocus(merged, -1)
+  }
+
+  async function handleDiscardAll() {
+    if (!onDiscardQueue) return
+    const list = await onDiscardQueue()
+    if (!list.length) return
+    const merged = [...list, input.trim()].filter(Boolean).join('\n')
+    fillTextAndFocus(merged, -1)
+  }
+
+  const hasQueuedItems = (queueState?.items.length ?? 0) > 0
+  const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && input.trim())
+
   return (
     <div className="px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]">
+      {isSingleChat && hasQueuedItems && (
+        <div className="max-w-[1200px] w-full mx-auto">
+          <InstructionQueueBar
+            queueState={queueState}
+            onSteer={itemId => onSteerQueueItem?.(itemId)}
+            onJump={itemId => onJumpQueueItem?.(itemId)}
+            onRecall={itemId => { void handleRecall(itemId) }}
+            onMove={(itemId, targetIndex) => onMoveQueueItem?.(itemId, targetIndex)}
+            onResume={() => onResumeQueue?.()}
+            onDiscard={() => { void handleDiscardAll() }}
+          />
+        </div>
+      )}
       <div className="relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
         {mentionCandidates.length > 0 && (
           <div className="absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
@@ -753,12 +827,45 @@ export function ChatComposer({
         <textarea
           ref={textareaRef}
           value={input}
-          onChange={e => { setInput(e.target.value); autoGrow() }}
+          onChange={e => { setHistoryIdx(-1); setInput(e.target.value); autoGrow() }}
           onKeyDown={e => {
+            if (e.key === 'Escape' && isSingleChat && running && !input.trim() && queueState?.items.length && onJumpQueueItem) {
+              e.preventDefault()
+              onJumpQueueItem(queueState.items[0].id)
+              return
+            }
+            if (
+              e.key === 'ArrowUp'
+              && isSingleChat
+              && mentionCandidates.length === 0
+              && sentHistory
+              && sentHistory.length > 0
+              && (historyIdx >= 0 || (!input && (e.currentTarget.selectionStart ?? 0) === 0))
+            ) {
+              e.preventDefault()
+              const nextIdx = historyIdx < 0 ? sentHistory.length - 1 : Math.max(0, historyIdx - 1)
+              fillTextAndFocus(sentHistory[nextIdx] ?? '', nextIdx)
+              return
+            }
+            if (e.key === 'ArrowDown' && isSingleChat && historyIdx >= 0 && sentHistory) {
+              e.preventDefault()
+              if (historyIdx + 1 >= sentHistory.length) {
+                fillTextAndFocus('', -1)
+              } else {
+                const nextIdx = historyIdx + 1
+                fillTextAndFocus(sentHistory[nextIdx] ?? '', nextIdx)
+              }
+              return
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               if (mentionCandidates.length > 0 && mentionQuery !== null) {
                 e.preventDefault()
                 insertMention(mentionCandidates[0])
+                return
+              }
+              if (running && isSingleChat && onEnqueue) {
+                e.preventDefault()
+                submitQueue(e.ctrlKey || e.metaKey || e.altKey ? 'steer' : 'queue')
                 return
               }
               e.preventDefault(); send()
@@ -774,6 +881,11 @@ export function ChatComposer({
           <div className="flex items-center gap-1">
             <PlusMenu />
             <PermButton value={permissionMode} onChange={onPermissionModeChange} />
+            {running && isSingleChat && !input.trim() && (
+              <span className="hidden md:inline-block ml-1 text-[11px] text-zinc-500">
+                可直接输入排队 · Enter 排队 · Ctrl+Enter 引导{hasQueuedItems ? ' · Esc 插队' : ''}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             <ModelSelector
@@ -796,7 +908,43 @@ export function ChatComposer({
               onRetry={onRetryModels}
             />
             <ContextBattery used={ctxUsed} onCompress={onCompress} onClear={onClear} />
-            <SendKeycap hasInput={!!input.trim()} running={running} onSend={send} onStop={onStop} />
+            {showRunningQueueActions ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-composer-steer="true"
+                  onClick={() => submitQueue('steer')}
+                  title="不中断当前轮，作为下一步引导上下文注入 (Ctrl+Enter)"
+                  className="h-7 px-2 rounded-lg bg-[#0E1814] border border-[#10B981]/40 text-[11px] text-[#34D399] hover:bg-[#10B981]/15 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <CornerDownRight size={11} />
+                  <span>引导</span>
+                </button>
+                <button
+                  type="button"
+                  data-composer-jump="true"
+                  onClick={() => submitQueue('jump')}
+                  title="立即中断当前轮次并优先执行本条"
+                  className="h-7 px-2 rounded-lg bg-[#18140C] border border-[#F59E0B]/40 text-[11px] text-[#F59E0B] hover:bg-[#F59E0B]/15 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Zap size={11} />
+                  <span>插队</span>
+                </button>
+                <button
+                  type="button"
+                  data-composer-stop="true"
+                  onClick={onStop}
+                  title="停止当前生成"
+                  className="h-7 px-2 rounded-lg bg-[#1A140B] border border-[#F59E0B]/45 text-[11px] text-[#F59E0B] hover:bg-[#F59E0B]/15 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Square size={10} fill="currentColor" />
+                  <span>停止</span>
+                </button>
+                <SendKeycap hasInput={!!input.trim()} running={false} onSend={() => submitQueue('queue')} onStop={onStop} />
+              </div>
+            ) : (
+              <SendKeycap hasInput={!!input.trim()} running={running} onSend={send} onStop={onStop} />
+            )}
           </div>
         </div>
       </div>

@@ -92,6 +92,7 @@ export interface SessionSummary {
 export interface SessionMessageItem {
   role: 'user' | 'assistant'
   content: string
+  is_steer?: boolean
 }
 
 export interface SessionMessagesResponse {
@@ -121,6 +122,7 @@ export interface ChatStreamRequest {
   channel_override?: QuotaChannel | null
   cli_agent_override?: string | null
   reasoning_effort?: ReasoningEffort | null
+  is_steer?: boolean
 }
 
 export interface SSEStatusEvent {
@@ -374,6 +376,8 @@ export interface LiveMessage {
   // P1-2：建助手提案卡与派活结果条
   proposal?: BotProposalPayload
   dispatchedTask?: DispatchedTaskSummary
+  // B2-1：中途引导消息标记
+  isSteer?: boolean
 }
 
 // ── 收件箱与灵动岛前哨联动契约 ──────────────────────────────────────────────
@@ -754,4 +758,39 @@ export interface ModelFeedbackPayload {
 export interface ModelFeedbackResponse extends ModelFeedbackPayload {
   feedback_id: string
   timestamp: string
+}
+
+// ── B2-1：会话指令队列、引导、插队与撤回契约 ─────────────────────────────────
+
+export type QueueMode = 'queue' | 'steer' | 'jump'
+export type QueueItemStatus = 'queued' | 'paused'
+export type QueueActionType = 'steer' | 'jump' | 'recall' | 'move'
+export type QueueResumeAction = 'resume' | 'discard'
+
+export interface QueueItem {
+  id: string
+  session_id: string
+  content: string
+  model?: string | null
+  channel?: QuotaChannel | null
+  cli_agent?: string | null
+  reasoning_effort?: ReasoningEffort | null
+  mode: QueueMode
+  status: QueueItemStatus
+  created_at: string
+}
+
+export interface SessionQueueState {
+  session_id: string
+  paused: boolean
+  pause_reason?: string | null
+  items: QueueItem[]
+}
+
+export interface SSESteerAppliedEvent {
+  type: 'steer_applied'
+  item_id: string
+  content: string
+  run_id: string
+  bot_id?: string | null
 }

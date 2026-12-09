@@ -159,7 +159,9 @@ def main() -> int:
 
         t1 = threading.Thread(target=auto_approve, daemon=True)
         t1.start()
-        with patch("app.agents.skybot.get_provider", return_value=provider_ok):
+        with patch("app.agents.skybot.get_provider", return_value=provider_ok), patch(
+            "app.agents.skybot.aihot_mcp.get_tools_definition", return_value=[]
+        ):
             for ev in bot.stream_chat(
                 question="帮我写入 approved.txt",
                 bot_id="bot",
@@ -189,7 +191,9 @@ def main() -> int:
 
         t2 = threading.Thread(target=auto_reject, daemon=True)
         t2.start()
-        with patch("app.agents.skybot.get_provider", return_value=provider_no):
+        with patch("app.agents.skybot.get_provider", return_value=provider_no), patch(
+            "app.agents.skybot.aihot_mcp.get_tools_definition", return_value=[]
+        ):
             for ev in bot2.stream_chat(
                 question="帮我写入 rejected.txt",
                 bot_id="bot",
@@ -207,7 +211,9 @@ def main() -> int:
         print("\n=== 5. 非流式 /chat 自动安全拦截高危工具 ===")
         provider_sync = FakeApprovalProvider("sync_blocked.txt", "blocked")
         bot3 = Skybot()
-        with patch("app.agents.skybot.get_provider", return_value=provider_sync):
+        with patch("app.agents.skybot.get_provider", return_value=provider_sync), patch(
+            "app.agents.skybot.aihot_mcp.get_tools_definition", return_value=[]
+        ):
             ans, _ = bot3.chat(
                 question="同步写文件",
                 bot_id="bot",

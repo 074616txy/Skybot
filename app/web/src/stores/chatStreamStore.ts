@@ -10,26 +10,36 @@ import type {
   PermissionMode,
   ProjectCreatePayload,
   ProjectRecord,
+  QueueMode,
+  QuotaChannel,
+  ReasoningEffort,
   SessionChannelOverride,
+  SessionQueueState,
   SessionSummary,
   TraceItem,
 } from '../types/api'
 import {
+  actionSessionQueueItem,
   clearGroupMessagesApi,
   createGroupApi,
   createProjectApi,
   deleteGroupApi,
   deleteProjectApi,
   deleteSessionApi,
+  dequeueSessionItem,
+  enqueueSessionItem,
   fetchBotProposals,
   fetchGroupDetail,
   fetchGroups,
   fetchModels,
   fetchProjects,
   fetchSessionMessages,
+  fetchSessionQueue,
   fetchSessions,
+  pauseSessionQueue,
   resolveApprovalApi,
   resolveBotProposalApi,
+  resumeSessionQueue,
   streamChat,
   streamGroupChat,
   updateGroupApi,
@@ -130,6 +140,13 @@ function groupRecordToLiveMessage(rec: GroupMessageRecord): LiveMessage {
   }
 }
 
+export interface LockedQueueConfig {
+  model: string | null
+  channel: QuotaChannel | null
+  cli_agent?: string | null
+  reasoning_effort: ReasoningEffort | null
+}
+
 interface ChatStreamState {
   // 按 Bot 隔离的模型列表与已选模型（顶层字段同步当前选中 Bot）
   models: ModelItem[]
@@ -207,8 +224,31 @@ interface ChatStreamState {
   resolvingProposalIds: Record<string, boolean>
   resolveBotProposal: (proposalId: string, action: 'confirm' | 'reject', selectedItemIds?: string[]) => Promise<void>
 
-  sendMessage: (question: string) => Promise<void>
-  stopStream: (botId?: string) => void
+  // B2-1：会话指令队列、引导、插队、撤回与防烧费暂停
+  queuesBySession: Record<string, SessionQueueState>
+  activeSessionByRun: Record<string, string>
+  abortReasonByBot: Record<string, 'manual' | 'jump' | undefined>
+  loadSessionQueue: (sessionId: string) => Promise<void>
+  enqueueMessage: (content: string, mode?: QueueMode) => Promise<void>
+  steerQueueItem: (sessionId: string, itemId: string) => Promise<void>
+  jumpQueueItem: (sessionId: string, itemId: string) => Promise<void>
+  recallQueueItem: (sessionId: string, itemId: string) => Promise<string | null>
+  moveQueueItem: (sessionId: string, itemId: string, targetIndex: number) => Promise<void>
+  resumeQueue: (sessionId: string) => Promise<void>
+  discardQueue: (sessionId: string) => Promise<string[]>
+  drainSessionQueue: (sessionId: string) => Promise<void>
+
+  sendMessage: (
+    question: string,
+    options?: {
+      lockedConfig?: LockedQueueConfig
+      isSteer?: boolean
+      targetSessionId?: string
+      targetBotId?: string
+      targetProjectId?: string | null
+    },
+  ) => Promise<void>
+  stopStream: (botId?: string, reason?: 'manual' | 'jump') => void
   retryLastError: (messageId: string) => Promise<void>
 }
 
@@ -332,6 +372,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     })
     void get().loadModels(targetBot)
     void get().loadSessionMessages(targetSession, targetBot)
+    void get().loadSessionQueue(targetSession)
   },
 
   openGroupDemo: () => {
@@ -719,9 +760,10 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     const state = get()
     if (!force && state.loadedSessions[sessionId]) return
     try {
-      const [detail, proposals] = await Promise.all([
+      const [detail, proposals, queueState] = await Promise.all([
         fetchSessionMessages(sessionId),
         fetchBotProposals(sessionId).catch(() => [] as BotProposalPayload[]),
+        fetchSessionQueue(sessionId).catch(() => null),
       ])
       const fallbackBot = detail.bot_id ?? botId ?? state.selectedBotId
       const restored: LiveMessage[] = detail.messages.map((m, idx) => ({
@@ -729,6 +771,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         kind: m.role === 'user' ? 'user' : 'bot',
         botId: m.role === 'assistant' ? fallbackBot : undefined,
         text: m.content,
+        isSteer: !!m.is_steer,
         time: formatIsoTime(detail.updated_at),
       }))
       for (const prop of proposals.slice().reverse()) {
@@ -745,6 +788,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       }
       set(s => ({
         loadedSessions: { ...s.loadedSessions, [sessionId]: true },
+        ...(queueState ? { queuesBySession: { ...s.queuesBySession, [sessionId]: queueState } } : {}),
         // 若本地已有正在生成的消息则不覆盖
         messages: s.controllers[fallbackBot]
           ? s.messages
@@ -789,6 +833,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     delete nextMessages[sessionId]
     const nextLoaded = { ...state.loadedSessions }
     delete nextLoaded[sessionId]
+    const nextQueues = { ...state.queuesBySession }
+    delete nextQueues[sessionId]
     const remaining = state.sessions.filter(item => item.session_id !== sessionId)
 
     let nextActiveSession = state.activeSessionId
@@ -804,6 +850,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       sessions: remaining,
       messages: nextMessages,
       loadedSessions: nextLoaded,
+      queuesBySession: nextQueues,
       activeSessionId: nextActiveSession,
       activeSessionByBot: nextSessionsByBot,
     })
@@ -820,6 +867,177 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   permissionMode: 'accept_edits',
   setPermissionMode: (mode) => set({ permissionMode: mode }),
   resolvingProposalIds: {},
+  queuesBySession: {},
+  activeSessionByRun: {},
+  abortReasonByBot: {},
+
+  loadSessionQueue: async (sessionId) => {
+    try {
+      const q = await fetchSessionQueue(sessionId)
+      set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: q } }))
+    } catch {}
+  },
+
+  enqueueMessage: async (content, mode = 'queue') => {
+    const cleaned = content.trim()
+    const {
+      selectedBotId: botId,
+      activeSessionId: sessionId,
+      activeProjectId,
+      selectedModel: baseSelectedModel,
+      chatMode,
+      controllers,
+      sessionOverrideBySession,
+    } = get()
+    if (!cleaned || chatMode !== 'single') return
+
+    // 发送瞬间锁定模型、通道、CLI 代理与推理强度，后续切换输入框不影响已排队项
+    const sessionOverride = sessionOverrideBySession[sessionId]
+    const botRec = useBotStore.getState().bots.find(b => b.id === botId)
+    const botIsCli = !!botRec?.cli_agent
+    const channelOverride = sessionOverride?.channel ?? null
+    const effectiveChannel: QuotaChannel = channelOverride ?? (botIsCli ? 'local_cli' : 'api')
+    const cliAgentOverride = effectiveChannel === 'local_cli'
+      ? (sessionOverride?.cliAgent ?? botRec?.cli_agent ?? null)
+      : null
+    const reasoningEffort = sessionOverride?.reasoningEffort ?? null
+    let lockedModel = baseSelectedModel
+    if (sessionOverride?.modelId !== undefined && sessionOverride.modelId !== null) {
+      lockedModel = sessionOverride.modelId
+    } else if (channelOverride && channelOverride !== (botIsCli ? 'local_cli' : 'api')) {
+      lockedModel = null
+    }
+
+    const res = await enqueueSessionItem(sessionId, {
+      content: cleaned,
+      model: lockedModel,
+      channel: effectiveChannel,
+      cli_agent: cliAgentOverride,
+      reasoning_effort: reasoningEffort,
+      mode,
+    })
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+
+    if (mode === 'jump') {
+      if (controllers[botId]) {
+        get().stopStream(botId, 'jump')
+      }
+      const deq = await dequeueSessionItem(sessionId)
+      set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: deq.queue } }))
+      if (deq.item) {
+        void get().sendMessage(deq.item.content, {
+          lockedConfig: {
+            model: deq.item.model ?? null,
+            channel: deq.item.channel ?? null,
+            cli_agent: deq.item.cli_agent ?? null,
+            reasoning_effort: deq.item.reasoning_effort ?? null,
+          },
+          isSteer: false,
+          targetSessionId: sessionId,
+          targetBotId: botId,
+          targetProjectId: activeProjectId,
+        })
+      }
+      return
+    }
+
+    if (!controllers[botId] && !res.queue.paused) {
+      void get().drainSessionQueue(sessionId)
+    }
+  },
+
+  steerQueueItem: async (sessionId, itemId) => {
+    const res = await actionSessionQueueItem(sessionId, itemId, { action: 'steer' })
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+  },
+
+  jumpQueueItem: async (sessionId, itemId) => {
+    const state = get()
+    const meta = state.sessions.find(it => it.session_id === sessionId)
+    const botId = meta?.bot_id ?? (state.activeSessionId === sessionId ? state.selectedBotId : DEFAULT_BOT_ID)
+    const projectId = meta?.project_id !== undefined
+      ? meta.project_id
+      : (state.activeSessionId === sessionId ? state.activeProjectId : null)
+
+    const res = await actionSessionQueueItem(sessionId, itemId, { action: 'jump' })
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+
+    if (get().controllers[botId]) {
+      get().stopStream(botId, 'jump')
+    }
+    const deq = await dequeueSessionItem(sessionId)
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: deq.queue } }))
+    if (deq.item) {
+      void get().sendMessage(deq.item.content, {
+        lockedConfig: {
+          model: deq.item.model ?? null,
+          channel: deq.item.channel ?? null,
+          cli_agent: deq.item.cli_agent ?? null,
+          reasoning_effort: deq.item.reasoning_effort ?? null,
+        },
+        isSteer: false,
+        targetSessionId: sessionId,
+        targetBotId: botId,
+        targetProjectId: projectId,
+      })
+    }
+  },
+
+  recallQueueItem: async (sessionId, itemId) => {
+    const res = await actionSessionQueueItem(sessionId, itemId, { action: 'recall' })
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+    return res.item?.content ?? null
+  },
+
+  moveQueueItem: async (sessionId, itemId, targetIndex) => {
+    const res = await actionSessionQueueItem(sessionId, itemId, {
+      action: 'move',
+      target_index: targetIndex,
+    })
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+  },
+
+  resumeQueue: async (sessionId) => {
+    const res = await resumeSessionQueue(sessionId, 'resume')
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+    await get().drainSessionQueue(sessionId)
+  },
+
+  discardQueue: async (sessionId) => {
+    const res = await resumeSessionQueue(sessionId, 'discard')
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: res.queue } }))
+    return res.discarded_items.map(it => it.content)
+  },
+
+  drainSessionQueue: async (sessionId) => {
+    const state = get()
+    const meta = state.sessions.find(it => it.session_id === sessionId)
+    const botId = meta?.bot_id ?? (state.activeSessionId === sessionId ? state.selectedBotId : DEFAULT_BOT_ID)
+    const projectId = meta?.project_id !== undefined
+      ? meta.project_id
+      : (state.activeSessionId === sessionId ? state.activeProjectId : null)
+
+    if (state.controllers[botId]) return
+    const cachedQ = state.queuesBySession[sessionId]
+    if (cachedQ?.paused) return
+
+    const deq = await dequeueSessionItem(sessionId)
+    set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: deq.queue } }))
+    if (!deq.item) return
+
+    void get().sendMessage(deq.item.content, {
+      lockedConfig: {
+        model: deq.item.model ?? null,
+        channel: deq.item.channel ?? null,
+        cli_agent: deq.item.cli_agent ?? null,
+        reasoning_effort: deq.item.reasoning_effort ?? null,
+      },
+      isSteer: deq.item.mode === 'steer',
+      targetSessionId: sessionId,
+      targetBotId: botId,
+      targetProjectId: projectId,
+    })
+  },
 
   resolveBotProposal: async (proposalId, action, selectedItemIds) => {
     if (get().resolvingProposalIds[proposalId]) return
@@ -897,42 +1115,63 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     }
   },
 
-  sendMessage: async (question) => {
+  sendMessage: async (question, options) => {
     const {
-      selectedBotId: botId,
-      activeSessionId: sessionId,
-      activeProjectId,
+      selectedBotId: activeBotId,
+      activeSessionId: curActiveSessionId,
+      activeProjectId: curActiveProjectId,
       selectedModel: baseSelectedModel,
       permissionMode,
       chatMode,
       controllers,
       sessionOverrideBySession,
     } = get()
-    if (!question.trim() || chatMode !== 'single' || controllers[botId]) return
+    const botId = options?.targetBotId ?? activeBotId
+    const sessionId = options?.targetSessionId ?? curActiveSessionId
+    const activeProjectId = options?.targetProjectId !== undefined ? options.targetProjectId : curActiveProjectId
+    if (!question.trim() || (!options?.targetSessionId && chatMode !== 'single') || controllers[botId]) return
 
-    // P0-1 v1.1 L3：发送瞬间快照本会话临时覆盖，保证在途/已发消息不受后续切换影响
+    // P0-1 v1.1 L3 & B2-1：若从队列唤醒则使用入队瞬间锁定的配置；否则快照当前会话配置
     const sessionOverride = sessionOverrideBySession[sessionId]
-    const channelOverride = sessionOverride?.channel ?? null
-    const cliAgentOverride = channelOverride === 'local_cli' ? (sessionOverride?.cliAgent ?? null) : null
-    const reasoningEffort = sessionOverride?.reasoningEffort ?? null
     const botRec = useBotStore.getState().bots.find(b => b.id === botId)
     const botIsCli = !!botRec?.cli_agent
     let selectedModel = baseSelectedModel
-    if (sessionOverride?.modelId !== undefined && sessionOverride.modelId !== null) {
-      selectedModel = sessionOverride.modelId
-    } else if (channelOverride && channelOverride !== (botIsCli ? 'local_cli' : 'api')) {
-      selectedModel = null
+    let channelOverride = sessionOverride?.channel ?? null
+    let cliAgentOverride = channelOverride === 'local_cli' ? (sessionOverride?.cliAgent ?? null) : null
+    let reasoningEffort = sessionOverride?.reasoningEffort ?? null
+
+    if (options?.lockedConfig) {
+      selectedModel = options.lockedConfig.model
+      channelOverride = options.lockedConfig.channel
+      cliAgentOverride = channelOverride === 'local_cli' ? (options.lockedConfig.cli_agent ?? null) : null
+      reasoningEffort = options.lockedConfig.reasoning_effort
+    } else {
+      if (sessionOverride?.modelId !== undefined && sessionOverride.modelId !== null) {
+        selectedModel = sessionOverride.modelId
+      } else if (channelOverride && channelOverride !== (botIsCli ? 'local_cli' : 'api')) {
+        selectedModel = null
+      }
     }
 
-    const userMsg: LiveMessage = { id: makeId(), kind: 'user', text: question, time: nowTime() }
+    const userMsg: LiveMessage = {
+      id: makeId(),
+      kind: 'user',
+      text: question,
+      isSteer: !!options?.isSteer,
+      time: nowTime(),
+    }
     const botMsg: LiveMessage = { id: makeId(), kind: 'bot', botId, text: '', isStreaming: true, time: nowTime() }
     const ctrl = new AbortController()
+    let hadDone = false
+    let hadError = false
     set(s => ({
       loadedSessions: { ...s.loadedSessions, [sessionId]: true },
       messages: { ...s.messages, [sessionId]: [...(s.messages[sessionId] ?? []), userMsg, botMsg] },
       phase: { ...s.phase, [botId]: 'thinking' },
       toolDetail: { ...s.toolDetail, [botId]: '' },
       controllers: { ...s.controllers, [botId]: ctrl },
+      activeSessionByRun: { ...s.activeSessionByRun, [botId]: sessionId },
+      abortReasonByBot: { ...s.abortReasonByBot, [botId]: undefined },
     }))
 
     function updateRun(update: (s: ChatStreamState) => Partial<ChatStreamState>) {
@@ -965,6 +1204,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         channel_override: channelOverride,
         cli_agent_override: cliAgentOverride,
         reasoning_effort: reasoningEffort,
+        is_steer: !!options?.isSteer,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
         system_prompt: null,
       },
@@ -1074,12 +1314,34 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           void get().loadSessions()
           void useInboxStore.getState().loadInbox()
         },
+        onSteerApplied: e => {
+          updateRun(s => {
+            const list = s.messages[sessionId] ?? []
+            const steerId = `steer-${e.item_id}`
+            if (list.some(m => m.id === steerId)) return {}
+            const steerBubble: LiveMessage = {
+              id: steerId,
+              kind: 'user',
+              text: e.content,
+              isSteer: true,
+              time: nowTime(),
+            }
+            const idx = list.findIndex(m => m.id === botMsg.id)
+            const updated = idx >= 0
+              ? [...list.slice(0, idx), steerBubble, ...list.slice(idx)]
+              : [...list, steerBubble]
+            return { messages: { ...s.messages, [sessionId]: updated } }
+          })
+          void get().loadSessionQueue(sessionId)
+        },
         onDone: e => {
+          hadDone = true
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
           void get().loadSessions()
           void useInboxStore.getState().loadInbox()
         },
         onError: e => {
+          hadError = true
           finish({ error: { message: e.message, retryable: !!e.retryable } })
           void useInboxStore.getState().loadInbox()
         },
@@ -1088,13 +1350,40 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     )
 
     finish({})
+
+    if (hadDone && !hadError && !ctrl.signal.aborted) {
+      void get().drainSessionQueue(sessionId)
+    } else if (hadError) {
+      const curQ = get().queuesBySession[sessionId]
+      if (curQ && curQ.items.length > 0) {
+        const errReason = '上一轮执行出错，已自动暂停后续排队指令以防误消耗额度'
+        set(s => ({
+          queuesBySession: {
+            ...s.queuesBySession,
+            [sessionId]: {
+              ...curQ,
+              paused: true,
+              pause_reason: errReason,
+              items: curQ.items.map(it => ({ ...it, status: 'paused' as const })),
+            },
+          },
+        }))
+        void pauseSessionQueue(sessionId, errReason)
+          .then(q => set(s => ({ queuesBySession: { ...s.queuesBySession, [sessionId]: q } })))
+          .catch(() => {})
+      }
+    }
   },
 
-  stopStream: (botId) => {
+  stopStream: (botId, reason = 'manual') => {
     const id = botId ?? get().selectedBotId
-    const sessionId = get().activeSessionByBot[id] ?? get().activeSessionId
+    const stoppedSessionId = get().activeSessionByRun[id]
+      ?? (id === get().selectedBotId ? get().activeSessionId : undefined)
+      ?? get().activeSessionByBot[id]
+      ?? get().activeSessionId
     const controller = get().controllers[id]
     if (!controller) return
+    set(s => ({ abortReasonByBot: { ...s.abortReasonByBot, [id]: reason } }))
     controller.abort()
     set(s => ({
       controllers: { ...s.controllers, [id]: null },
@@ -1102,9 +1391,29 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       toolDetail: { ...s.toolDetail, [id]: '' },
       messages: {
         ...s.messages,
-        [sessionId]: (s.messages[sessionId] ?? []).map(m => m.isStreaming ? { ...m, isStreaming: false } : m),
+        [stoppedSessionId]: (s.messages[stoppedSessionId] ?? []).map(m => m.isStreaming ? { ...m, isStreaming: false } : m),
       },
     }))
+    if (reason === 'manual') {
+      const curQ = get().queuesBySession[stoppedSessionId]
+      if (curQ && curQ.items.length > 0) {
+        const stopReason = '已手动停止当前轮次，后续排队指令已暂停'
+        set(s => ({
+          queuesBySession: {
+            ...s.queuesBySession,
+            [stoppedSessionId]: {
+              ...curQ,
+              paused: true,
+              pause_reason: stopReason,
+              items: curQ.items.map(it => ({ ...it, status: 'paused' as const })),
+            },
+          },
+        }))
+        void pauseSessionQueue(stoppedSessionId, stopReason)
+          .then(q => set(s => ({ queuesBySession: { ...s.queuesBySession, [stoppedSessionId]: q } })))
+          .catch(() => {})
+      }
+    }
   },
 
   retryLastError: async (messageId) => {

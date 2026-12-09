@@ -43,6 +43,7 @@ from app.core.secrets_vault import (
     secrets_vault,
 )
 from app.core.session_manager import SessionManager
+from app.core.session_queue import session_queue
 from app.groups import (
     GroupAlreadyExistsError,
     GroupNotFoundError,
@@ -130,6 +131,17 @@ from app.schemas.projects import (
     ProjectListResponse,
     ProjectRecord,
     ProjectUpdateRequest,
+)
+from app.schemas.queue import (
+    QueueDequeueResponse,
+    QueueEnqueueRequest,
+    QueueEnqueueResponse,
+    QueueItemActionRequest,
+    QueueItemActionResponse,
+    QueuePauseRequest,
+    QueueResumeRequest,
+    QueueResumeResponse,
+    SessionQueueStateResponse,
 )
 from app.schemas.quota import (
     ChannelQuotaSummary,
@@ -1329,8 +1341,84 @@ def delete_session(session_id: str):
         sessions.store.validate_session_id(session_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    session_queue.clear_session(session_id)
     deleted = sessions.delete_session(session_id)
     return {"deleted": deleted, "session_id": session_id}
+
+
+# ---------- B2-1：会话指令队列与引导/插队/撤回接口 ----------
+
+
+def _validate_queue_session_id(session_id: str) -> str:
+    try:
+        return sessions.store.validate_session_id(session_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/sessions/{session_id}/queue", response_model=SessionQueueStateResponse)
+def get_session_queue_state(session_id: str):
+    _validate_queue_session_id(session_id)
+    return session_queue.get_state(session_id)
+
+
+@app.post("/api/sessions/{session_id}/queue", response_model=QueueEnqueueResponse, status_code=201)
+def enqueue_session_instruction(session_id: str, request: QueueEnqueueRequest):
+    _validate_queue_session_id(session_id)
+    try:
+        item, queue_state = session_queue.enqueue(
+            session_id,
+            content=request.content,
+            model=request.model,
+            channel=request.channel,
+            cli_agent=request.cli_agent,
+            reasoning_effort=request.reasoning_effort,
+            mode=request.mode,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"item": item, "queue": queue_state}
+
+
+@app.post("/api/sessions/{session_id}/queue/{item_id}/action", response_model=QueueItemActionResponse)
+def act_on_session_queue_item(session_id: str, item_id: str, request: QueueItemActionRequest):
+    _validate_queue_session_id(session_id)
+    try:
+        item, queue_state = session_queue.apply_action(
+            session_id,
+            item_id,
+            action=request.action,
+            target_index=request.target_index,
+            direction=request.direction,
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"action": request.action, "item": item, "queue": queue_state}
+
+
+@app.post("/api/sessions/{session_id}/queue/pause", response_model=SessionQueueStateResponse)
+def pause_session_queue(session_id: str, request: QueuePauseRequest = Body(default_factory=QueuePauseRequest)):
+    _validate_queue_session_id(session_id)
+    return session_queue.pause(session_id, reason=request.reason)
+
+
+@app.post("/api/sessions/{session_id}/queue/resume", response_model=QueueResumeResponse)
+def resume_session_queue(session_id: str, request: QueueResumeRequest):
+    _validate_queue_session_id(session_id)
+    try:
+        discarded, queue_state = session_queue.resume(session_id, request.action)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"action": request.action, "discarded_items": discarded, "queue": queue_state}
+
+
+@app.post("/api/sessions/{session_id}/queue/dequeue", response_model=QueueDequeueResponse)
+def dequeue_session_instruction(session_id: str):
+    _validate_queue_session_id(session_id)
+    item, queue_state = session_queue.dequeue(session_id)
+    return {"item": item, "queue": queue_state}
 
 
 # ---------- 项目空间管理接口（由项目管理 Bot） ----------
@@ -2461,6 +2549,7 @@ def chat_stream(request: ChatRequest):
         cli_override = (getattr(request, "cli_agent_override", None) or "").strip() or None
         cli_agent_id = cli_override or cli_agent_id or resolve_effective_default_agent()
         if not cli_agent_id:
+            session_queue.pause(request.session_id, reason="通道校验失败，已暂停后续排队指令")
             raise HTTPException(
                 status_code=400,
                 detail="当前会话已指定「本机订阅账号」通道，但未检测到可用 CLI 代理。按防误扣费铁律不会自动回落到 API Key，请安装/开启本地 CLI 或手动切回 API 通道。",
@@ -2477,6 +2566,11 @@ def chat_stream(request: ChatRequest):
             explicit_override=explicit_override,
             bot_id=request.bot_id,
         )
+        if getattr(request, "is_steer", False):
+            cli_prompt = (
+                f"{cli_prompt}\n\n[中途引导指令] 本条消息是用户发出的引导 (Steer)，"
+                "请在承接上文的基础上优先按该指示调整或补充执行。"
+            )
         cli_turn_meta: dict[str, Any] = {
             "cleaned_answer": None,
             "created": [],
@@ -2493,7 +2587,7 @@ def chat_stream(request: ChatRequest):
                 meta=cli_turn_meta,
             )
             cli_turn_meta["cleaned_answer"] = cleaned_ans
-            skybot.memory.add_user(request.question)
+            skybot.memory.add_user(request.question, is_steer=getattr(request, "is_steer", False))
             skybot.memory.add_assistant(cleaned_ans)
 
         effective_cli_model = request.model_id or bot_default_model
@@ -2558,6 +2652,11 @@ def chat_stream(request: ChatRequest):
                                 "title": disp["title"],
                                 "status": disp["status"],
                             }).encode("utf-8")
+                    if event.get("type") == "error":
+                        session_queue.pause(
+                            request.session_id,
+                            reason="上一轮执行出错，已自动暂停后续排队指令以防误消耗额度",
+                        )
                     if event.get("type") in ("done", "error"):
                         _record_stream_inbox_event(
                             event,
@@ -2614,6 +2713,7 @@ def chat_stream(request: ChatRequest):
                 if fallback_profile is not None:
                     profile = fallback_profile
         if not (profile.api_key or "").strip() or not (profile.base_url or "").strip():
+            session_queue.pause(request.session_id, reason="通道校验失败，已暂停后续排队指令")
             raise HTTPException(
                 status_code=400,
                 detail="当前会话已指定「API Key 按量通道」，但服务端尚未配置可用 API 密钥。按防误扣费铁律不会自动回落到本机订阅，请前往「设置 › 保险库」添加密钥或手动切回本机订阅。",
@@ -2661,6 +2761,8 @@ def chat_stream(request: ChatRequest):
             turn_tools=turn_tools,
             turn_tool_executor=turn_executor,
             reasoning_effort=reasoning_effort,
+            is_steer=getattr(request, "is_steer", False),
+            steer_consumer=(lambda sid=request.session_id: session_queue.consume_pending_steers(sid)),
         )
         emitted_inbox_idx = 0
         emitted_prop_idx = 0
@@ -2701,6 +2803,11 @@ def chat_stream(request: ChatRequest):
                     }).encode("utf-8")
                 if event is _STREAM_END:
                     break
+                if event.get("type") == "error":
+                    session_queue.pause(
+                        request.session_id,
+                        reason="上一轮执行出错，已自动暂停后续排队指令以防误消耗额度",
+                    )
                 if event.get("type") in ("done", "error"):
                     _record_stream_inbox_event(
                         event,

@@ -25,8 +25,11 @@ class SessionMemory:
         # 这里按同一套规则先裁一次，保证内存里的份量始终受控。
         self._trim()
 
-    def add_user(self, content: str):
-        self.messages.append({"role": "user", "content": content})
+    def add_user(self, content: str, *, is_steer: bool = False):
+        entry: dict = {"role": "user", "content": content}
+        if is_steer:
+            entry["is_steer"] = True
+        self.messages.append(entry)
         self._trim()
         self._persist()
 

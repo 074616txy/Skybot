@@ -93,6 +93,7 @@ class SessionListResponse(BaseModel):
 class SessionMessageItem(BaseModel):
     role: Literal["user", "assistant"]
     content: str
+    is_steer: Optional[bool] = None
 
 
 class SessionMessagesResponse(BaseModel):
