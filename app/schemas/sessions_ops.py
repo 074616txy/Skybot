@@ -62,3 +62,23 @@ class SessionRollbackResponse(BaseModel):
     code_rolled_back: bool = False
     rolled_back_to_commit: Optional[str] = None
     messages: list[SessionMessageItem] = Field(default_factory=list)
+
+
+class SessionCompactRequest(BaseModel):
+    keep_recent: int = Field(default=4, ge=0, le=20)
+    reason: Literal["manual", "auto"] = "manual"
+    model_id: Optional[str] = None
+
+
+class SessionCompactResponse(BaseModel):
+    session_id: str
+    before_tokens: int
+    after_tokens: int
+    freed_tokens: int
+    context_used_tokens: int
+    context_limit_tokens: int
+    compacted_count: int
+    kept_count: int
+    summary: str
+    reason: Literal["manual", "auto"]
+    messages: list[SessionMessageItem] = Field(default_factory=list)

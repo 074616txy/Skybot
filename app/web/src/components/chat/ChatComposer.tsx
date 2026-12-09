@@ -12,6 +12,7 @@ import type {
   QuotaChannel,
   ReasoningEffort,
   SessionChannelOverride,
+  SessionContextMetrics,
   SessionQueueState,
   SessionWorktreeChoice,
   WorktreeItem,
@@ -50,99 +51,181 @@ function modelSupportsReasoning(
   return /(o1|o3|o4|gpt-5|reasoner|claude|gemini-2\.5|gemini-4)/.test(hint)
 }
 
-// ── 上下文电池（点击弹出锁定 + 常驻百分比）────────────────────────────────
-function ContextBattery({ used, onCompress, onClear }: {
+function formatCompactTokenCount(tokens: number): string {
+  const n = Math.max(0, Math.round(tokens))
+  if (n < 1000) return String(n)
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`
+  return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
+}
+
+// ── B2-3：真实上下文占用进度条 + 悬停缓存命中率气泡 + 一键压缩对话 ───────────────
+function ContextBattery({ used, contextMetrics, compacting = false, onCompress, onClear }: {
   used: number      // 0~1
+  contextMetrics?: SessionContextMetrics
+  compacting?: boolean
   onCompress: () => void
   onClear: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [charging, setCharging] = useState(false)
-  const [flash, setFlash] = useState(false)
+  const [hoverOpen, setHoverOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  const remaining = 1 - used
-  const pct = Math.round(remaining * 100)
-  const color = pct >= 40 ? '#10B981' : pct >= 15 ? '#F59E0B' : '#EF4444'
-  const fillW = Math.round(remaining * 16)
-  const pulse = pct < 5 && !charging
+  const hoverTimerRef = useRef<number | null>(null)
+
+  const usedTokens = contextMetrics?.usedTokens ?? Math.round(used * 128_000)
+  const limitTokens = Math.max(1, contextMetrics?.limitTokens ?? 128_000)
+  const usedRatio = Math.min(1, Math.max(0, usedTokens / limitTokens))
+  const usedPct = usedTokens > 0 && usedRatio * 100 < 1 ? 1 : Math.round(usedRatio * 100)
+  const color = usedPct < 60 ? '#10B981' : usedPct < 85 ? '#F59E0B' : '#EF4444'
+  const barWidthPct = usedTokens > 0 ? Math.max(4, Math.min(100, usedRatio * 100)) : 0
+  const pulse = usedPct >= 90 && !compacting
+
+  const cacheRead = contextMetrics?.cacheReadTokens ?? 0
+  const cacheWrite = contextMetrics?.cacheWriteTokens ?? 0
+  const uncachedInput = contextMetrics?.uncachedInputTokens ?? usedTokens
+  const cacheTotal = cacheRead + cacheWrite + uncachedInput
+  const cacheHitRate = cacheTotal > 0 ? Math.round((cacheRead / cacheTotal) * 100) : 0
+  const popoverOpen = open || hoverOpen
+
+  function handleMouseEnter() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+      hoverTimerRef.current = null
+    }
+    setHoverOpen(true)
+  }
+
+  function handleMouseLeave() {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current)
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null
+      setHoverOpen(false)
+    }, 180)
+  }
+
+  useEffect(() => () => {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current)
+  }, [])
 
   // 点击空白处或 Esc 收回
   useEffect(() => {
-    if (!open) return
-    function onDown(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') setOpen(false) }
+    if (!popoverOpen) return
+    function onDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false)
+        setHoverOpen(false)
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        setHoverOpen(false)
+      }
+    }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open])
+  }, [popoverOpen])
 
   function doCompress() {
+    if (compacting) return
     onCompress()
-    setFlash(true)
-    setCharging(true)
-    setTimeout(() => { setCharging(false); setFlash(false) }, 3200)
   }
   function doClear() {
     onClear()
-    setFlash(true)
-    setCharging(true)
-    setTimeout(() => { setCharging(false); setFlash(false) }, 3200)
+    setOpen(false)
+    setHoverOpen(false)
   }
 
   return (
-    <div ref={ref} className="relative flex-shrink-0 flex items-center gap-1">
+    <div
+      ref={ref}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className="relative flex-shrink-0 flex items-center"
+    >
       <button
         type="button"
+        data-context-battery="true"
         onClick={() => setOpen(o => !o)}
-        aria-haspopup="true" aria-expanded={open}
-        title="上下文电量"
-        className="flex items-center gap-1 rounded px-0.5 py-1 hover:bg-[#222222] transition-colors"
+        aria-haspopup="true"
+        aria-expanded={popoverOpen}
+        title={`上下文已用 ${usedPct}%（${formatCompactTokenCount(usedTokens)} / ${formatCompactTokenCount(limitTokens)}）`}
+        className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-[#222222] transition-colors cursor-pointer"
       >
-        {/* 微缩 SVG 电池 */}
-        <svg width="30" height="15" viewBox="0 0 30 15" className="cursor-pointer">
-          <rect x="0.5" y="0.5" width="25" height="14" rx="3" ry="3" fill="none" stroke="#3F3F46" strokeWidth="1" />
-          <rect x="26" y="4.5" width="3" height="6" rx="1" ry="1" fill="#3F3F46" />
-          <rect x="2.5" y="2.5" width={fillW} height="10" rx="2" ry="2" fill={color} className={pulse ? 'animate-pulse' : ''} />
-          {charging && (
-            <text x="13" y="11" textAnchor="middle" fontSize="9" fill="white" className="select-none" style={{ animation: 'pulse 1s ease-in-out infinite' }}>⚡</text>
-          )}
-        </svg>
-        {/* 常驻百分比 */}
-        <span className="text-[11px] font-mono tabular-nums" style={{ color }}>{pct}%</span>
+        <div className="w-12 h-1.5 bg-[#262626] rounded-full overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${pulse ? 'animate-pulse' : ''}`}
+            style={{ width: `${barWidthPct}%`, backgroundColor: color }}
+          />
+        </div>
+        <span className="text-[11px] font-mono tabular-nums" style={{ color }}>
+          {compacting ? '压缩…' : `${usedPct}%`}
+        </span>
       </button>
 
-      {open && (
-        <div className="absolute bottom-9 right-0 w-56 bg-[#161616] border border-[#262626] rounded-xl px-3 py-2.5 shadow-2xl z-50 flex flex-col gap-2.5">
-          <div className="text-[12px] text-zinc-300">
-            上下文剩余 <span style={{ color }} className="font-semibold">{pct}%</span>
-            <span className="text-zinc-500 ml-1">（已用 {Math.round(used * 128)}k / 128k）</span>
+      {popoverOpen && (
+        <div
+          data-context-popover="true"
+          className="absolute bottom-9 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl px-3 py-2.5 shadow-2xl z-50 flex flex-col gap-2.5"
+        >
+          <div className="flex items-center justify-between text-[12px] text-zinc-200">
+            <span>
+              上下文占用 <span style={{ color }} className="font-semibold font-mono">{usedPct}%</span>
+            </span>
+            <span className="text-[10.5px] font-mono text-zinc-400">
+              {formatCompactTokenCount(usedTokens)} / {formatCompactTokenCount(limitTokens)}
+            </span>
           </div>
-          {/* 三色进度条 */}
-          <div className="flex flex-col gap-1 text-[11px] text-zinc-500">
-            {[
-              { label: '系统人设', frac: 0.08, color: '#6366F1' },
-              { label: '对话历史', frac: used * 0.78, color: '#3B82F6' },
-              { label: '挂载文件', frac: used * 0.14, color: '#8B5CF6' },
-            ].map(r => (
-              <div key={r.label} className="flex items-center gap-2">
-                <span className="w-14 shrink-0">{r.label}</span>
-                <div className="flex-1 h-1.5 bg-[#262626] rounded-full overflow-hidden">
-                  <div className="h-full rounded-full" style={{ width: `${Math.min(100, r.frac * 100)}%`, backgroundColor: r.color }} />
-                </div>
+
+          <div className="h-1.5 bg-[#262626] rounded-full overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${barWidthPct}%`, backgroundColor: color }}
+            />
+          </div>
+
+          <div className="rounded-lg bg-[#101012] border border-[#262626] px-2.5 py-2 flex flex-col gap-1.5 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">缓存命中率</span>
+              <span className="font-mono font-medium text-[#10B981]">
+                {cacheHitRate}%{contextMetrics?.isEstimated ? '（估算）' : ''}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1 text-[10px] font-mono text-zinc-400">
+              <div className="rounded bg-[#161616] px-1.5 py-1 flex flex-col">
+                <span className="text-zinc-500">读</span>
+                <span className="text-zinc-200">{formatCompactTokenCount(cacheRead)}</span>
               </div>
-            ))}
+              <div className="rounded bg-[#161616] px-1.5 py-1 flex flex-col">
+                <span className="text-zinc-500">写</span>
+                <span className="text-zinc-200">{formatCompactTokenCount(cacheWrite)}</span>
+              </div>
+              <div className="rounded bg-[#161616] px-1.5 py-1 flex flex-col">
+                <span className="text-zinc-500">未缓存</span>
+                <span className="text-zinc-200">{formatCompactTokenCount(uncachedInput)}</span>
+              </div>
+            </div>
           </div>
+
           <div className="flex gap-2 pt-0.5">
-            <button type="button" onClick={doCompress}
-              className="flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors">
-              {flash ? '压缩中…' : '一键压缩记忆'}
+            <button
+              type="button"
+              data-context-compact-btn="true"
+              disabled={compacting}
+              onClick={doCompress}
+              className="flex-1 h-7 rounded-lg text-[11px] bg-[#10B981]/15 border border-[#10B981]/40 text-[#6EE7B7] hover:bg-[#10B981]/25 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {compacting ? '压缩中…' : '压缩对话'}
             </button>
-            <button type="button" onClick={doClear}
-              className="flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors">
-              {flash ? '清空中…' : '一键清空'}
+            <button
+              type="button"
+              onClick={doClear}
+              className="flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              清空会话
             </button>
           </div>
         </div>
@@ -649,7 +732,7 @@ function SendKeycap({ hasInput, running, onSend, onStop }: {
 
 // ── 输入框主体 ───────────────────────────────────────────────────────────
 export function ChatComposer({
-  running, disabled, ctxUsed, onCompress, onClear,
+  running, disabled, ctxUsed, contextMetrics, compacting, onCompress, onClear,
   isSingleChat,
   liveModels, globalApiModels, localAgents, defaultCliAgent, botCliAgent,
   botProvider, providerUnconfigured, selectedModel, sessionOverride,
@@ -665,6 +748,8 @@ export function ChatComposer({
   running: boolean
   disabled: boolean
   ctxUsed: number
+  contextMetrics?: SessionContextMetrics
+  compacting?: boolean
   onCompress: () => void
   onClear: () => void
   isSingleChat?: boolean
@@ -799,6 +884,15 @@ export function ChatComposer({
 
   const hasQueuedItems = (queueState?.items.length ?? 0) > 0
   const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && input.trim())
+  const showCompactHint = !!isSingleChat && !running && /^\/(c(o(m(p(a(c(t)?)?)?)?)?)?)?$/i.test(input.trim())
+
+  function triggerCompactSlash() {
+    if (running || disabled || compacting) return
+    onSend('/compact')
+    setHistoryIdx(-1)
+    setInput('')
+    if (textareaRef.current) textareaRef.current.style.height = ''
+  }
 
   return (
     <div className="px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]">
@@ -816,6 +910,20 @@ export function ChatComposer({
         </div>
       )}
       <div className="relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
+        {showCompactHint && (
+          <div className="absolute left-12 bottom-full mb-2 w-72 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="px-2 py-1 text-[10.5px] text-zinc-500">斜杠指令</div>
+            <button
+              type="button"
+              data-slash-compact="true"
+              onMouseDown={e => { e.preventDefault(); triggerCompactSlash() }}
+              className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
+            >
+              <span className="font-mono text-[12px] text-[#10B981]">/compact</span>
+              <span className="text-[11px] text-zinc-400">压缩历史上下文并释放 token</span>
+            </button>
+          </div>
+        )}
         {mentionCandidates.length > 0 && (
           <div className="absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
             <div className="px-2 py-1 text-[10.5px] text-zinc-500">选择要 @ 唤醒的 Bot</div>
@@ -916,7 +1024,13 @@ export function ChatComposer({
               error={modelsError}
               onRetry={onRetryModels}
             />
-            <ContextBattery used={ctxUsed} onCompress={onCompress} onClear={onClear} />
+            <ContextBattery
+              used={ctxUsed}
+              contextMetrics={contextMetrics}
+              compacting={compacting}
+              onCompress={onCompress}
+              onClear={onClear}
+            />
             {showRunningQueueActions ? (
               <div className="flex items-center gap-1.5">
                 <button

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, GitBranch, MoreHorizontal, RefreshCw, RotateCcw, RotateCw } from 'lucide-react'
 import { STATUS_COLOR, type TeamBot } from './chatData'
-import type { InboxItemRecord, LiveMessage, LiveTraceStep } from '../../types/api'
+import type { ApprovalScope, InboxItemRecord, LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
 import { BotProposalCard } from './BotProposalCard'
 import { TaskDispatchStrip } from './TaskDispatchStrip'
@@ -264,13 +264,57 @@ function LiveHandoffStrip({ msg, bots }: { msg: LiveMessage; bots: TeamBot[] }) 
   )
 }
 
-// ── Live Approval Card (树苗阶段 #1：高危操作审批卡片) ─────────────────────
+// ── Live Compact Strip (B2-3 上下文压缩记录条) ───────────────────────────────
+function LiveCompactStrip({ msg }: { msg: LiveMessage }) {
+  const [expanded, setExpanded] = useState(false)
+  const meta = msg.compactMeta
+  if (!meta) return null
+  const reasonLabel = meta.reason === 'auto' ? '自动阈值压缩' : '手动 /compact'
+
+  return (
+    <div
+      data-compact-record="true"
+      className="my-1 rounded-xl bg-[#111214] border border-[#10B981]/30 px-3.5 py-2.5 flex flex-col gap-1.5"
+    >
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 text-[12px]">
+          <span className="px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/35 text-[#34D399] text-[10.5px] font-medium">
+            {reasonLabel}
+          </span>
+          <span className="text-zinc-200 font-medium">
+            已压缩 {meta.compacted_count} 条历史 · 腾出 {meta.freed_tokens} tokens
+          </span>
+          <span className="text-[11px] font-mono text-zinc-500">
+            ({meta.before_tokens} → {meta.after_tokens})
+          </span>
+        </div>
+        {meta.summary && (
+          <button
+            type="button"
+            onClick={() => setExpanded(v => !v)}
+            className="text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{expanded ? '收起摘要' : '查看摘要'}</span>
+            <ChevronDown size={11} className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
+          </button>
+        )}
+      </div>
+      {expanded && meta.summary && (
+        <div className="text-[11.5px] text-zinc-400 whitespace-pre-wrap leading-relaxed border-t border-[#262626] pt-1.5">
+          {meta.summary}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Live Approval Card (树苗阶段 #1 + B2-3 三态审批：仅本次 / 本会话内 / 拒绝) ──
 function LiveApprovalCard({
   msg,
   onResolve,
 }: {
   msg: LiveMessage
-  onResolve?: (approvalId: string, decision: 'approved' | 'rejected') => void
+  onResolve?: (approvalId: string, decision: 'approved' | 'rejected', scope?: ApprovalScope) => void
 }) {
   const status = msg.approvalStatus ?? 'pending'
   const riskLabel =
@@ -320,24 +364,31 @@ function LiveApprovalCard({
         {argsText}
       </pre>
 
-      <div className="flex items-center justify-between pt-0.5">
+      <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
         {status === 'pending' ? (
           <>
             <span className="text-[11px] text-[#F59E0B]">等待你的审批确认后继续…</span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
-                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'rejected')}
+                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'rejected', 'once')}
                 className="h-7 px-3 rounded-lg text-[11.5px] bg-[#0A0A0A] border border-[#262626] text-zinc-300 hover:border-[#EF4444]/60 hover:text-[#EF4444] transition-colors cursor-pointer"
               >
                 拒绝
               </button>
               <button
                 type="button"
-                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'approved')}
-                className="h-7 px-3.5 rounded-lg text-[11.5px] bg-[#10B981] text-[#0A0A0A] font-medium hover:bg-[#34D399] transition-colors cursor-pointer"
+                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'approved', 'once')}
+                className="h-7 px-3 rounded-lg text-[11.5px] bg-[#10B981] text-[#0A0A0A] font-medium hover:bg-[#34D399] transition-colors cursor-pointer"
               >
-                允许执行
+                仅本次允许
+              </button>
+              <button
+                type="button"
+                onClick={() => msg.approvalId && onResolve?.(msg.approvalId, 'approved', 'session')}
+                className="h-7 px-3 rounded-lg text-[11.5px] bg-[#3B82F6]/20 border border-[#3B82F6]/45 text-[#93C5FD] font-medium hover:bg-[#3B82F6]/30 transition-colors cursor-pointer"
+              >
+                本会话内允许
               </button>
             </div>
           </>
@@ -347,7 +398,11 @@ function LiveApprovalCard({
               status === 'approved' ? 'text-[#10B981]' : 'text-[#EF4444]'
             }`}
           >
-            {status === 'approved' ? '✓ 已允许执行' : status === 'timeout' ? '⏱ 审批超时已取消' : '✕ 已拒绝执行'}
+            {status === 'approved'
+              ? (msg.approvalScope === 'session' ? '✓ 已允许（本会话内自动放行）' : '✓ 已仅本次允许')
+              : status === 'timeout'
+                ? '⏱ 审批超时已取消'
+                : '✕ 已拒绝执行'}
           </span>
         )}
       </div>
@@ -392,7 +447,7 @@ export function MessageStream({
   groupName?: string
   groupMembers?: TeamBot[]
   onManageGroupMembers?: () => void
-  onResolveApproval?: (approvalId: string, decision: 'approved' | 'rejected') => void
+  onResolveApproval?: (approvalId: string, decision: 'approved' | 'rejected', scope?: ApprovalScope) => void
   onRetry?: () => void
   hasTopBanner?: boolean
   welcomeNode?: ReactNode
@@ -492,6 +547,9 @@ export function MessageStream({
               if (msg.kind === 'handoff') {
                 if (!showHandoff) return null
                 return <LiveHandoffStrip key={msg.id} msg={msg} bots={allBots} />
+              }
+              if (msg.kind === 'bot' && msg.compactMeta) {
+                return <LiveCompactStrip key={msg.id} msg={msg} />
               }
               const msgBot = allBots.find(b => b.id === msg.botId) ?? bot
               return (

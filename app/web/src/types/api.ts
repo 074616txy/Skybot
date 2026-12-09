@@ -92,6 +92,28 @@ export interface SessionSummary {
   last_message_preview?: string | null
 }
 
+export type ApprovalScope = 'once' | 'session'
+
+export interface CompactMeta {
+  before_tokens: number
+  after_tokens: number
+  freed_tokens: number
+  compacted_count: number
+  kept_count: number
+  reason: 'manual' | 'auto' | string
+  summary: string
+  compacted_at?: string
+}
+
+export interface SessionContextMetrics {
+  usedTokens: number
+  limitTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  uncachedInputTokens: number
+  isEstimated: boolean
+}
+
 export interface SessionMessageItem {
   role: 'user' | 'assistant'
   content: string
@@ -99,6 +121,7 @@ export interface SessionMessageItem {
   msg_id?: string | null
   git_commit?: string | null
   turn_config?: Record<string, unknown> | null
+  compact_meta?: CompactMeta | null
 }
 
 export interface SessionMessagesResponse {
@@ -194,6 +217,11 @@ export interface SSEDoneEvent {
   trace: TraceItem[]
   run_id: string
   bot_id?: string | null
+  context_used_tokens?: number
+  context_limit_tokens?: number
+  cache_read_tokens?: number
+  cache_write_tokens?: number
+  uncached_input_tokens?: number
 }
 
 export interface SSEErrorEvent {
@@ -385,6 +413,7 @@ export interface LiveMessage {
   approvalRisk?: 'read' | 'write' | 'exec'
   approvalSummary?: string
   approvalStatus?: 'pending' | 'approved' | 'rejected' | 'timeout'
+  approvalScope?: ApprovalScope
   // P1-2：建助手提案卡与派活结果条
   proposal?: BotProposalPayload
   dispatchedTask?: DispatchedTaskSummary
@@ -394,6 +423,8 @@ export interface LiveMessage {
   msgId?: string | null
   gitCommit?: string | null
   turnConfig?: Record<string, unknown> | null
+  // B2-3：上下文压缩记录
+  compactMeta?: CompactMeta | null
 }
 
 // ── 收件箱与灵动岛前哨联动契约 ──────────────────────────────────────────────
@@ -488,6 +519,7 @@ export interface InboxCreatePayload {
 export interface InboxResolvePayload {
   option_id?: string | null
   decision?: 'approved' | 'rejected' | null
+  approval_scope?: ApprovalScope
   reply_text?: string
   mark_done?: boolean
   resume_bot?: boolean
@@ -856,5 +888,21 @@ export interface SessionRollbackResponse {
   restored_turn_config?: Record<string, unknown> | null
   code_rolled_back: boolean
   rolled_back_to_commit?: string | null
+  messages: SessionMessageItem[]
+}
+
+// ── B2-3：真实上下文统计与 /compact 压缩响应契约 ─────────────────────────────
+
+export interface SessionCompactResponse {
+  session_id: string
+  before_tokens: number
+  after_tokens: number
+  freed_tokens: number
+  context_used_tokens: number
+  context_limit_tokens: number
+  compacted_count: number
+  kept_count: number
+  summary: string
+  reason: 'manual' | 'auto'
   messages: SessionMessageItem[]
 }

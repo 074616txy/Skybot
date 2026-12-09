@@ -17,7 +17,7 @@ import {
   updateInboxItemStatusApi,
 } from '../api/skybotApi'
 
-type ApprovalSyncListener = (approvalId: string, decision: 'approved' | 'rejected') => void
+type ApprovalSyncListener = (approvalId: string, decision: 'approved' | 'rejected', scope?: 'once' | 'session') => void
 let approvalSyncListener: ApprovalSyncListener | null = null
 let sessionsSyncListener: (() => void) | null = null
 
@@ -122,7 +122,8 @@ export const useInboxStore = create<InboxState>((set, get) => ({
     if (item.approval_id && approvalSyncListener) {
       const dec: 'approved' | 'rejected' =
         payload.decision ?? (payload.option_id === 'rejected' ? 'rejected' : 'approved')
-      approvalSyncListener(item.approval_id, dec)
+      const scope = payload.approval_scope ?? (payload.option_id === 'approved_session' ? 'session' : 'once')
+      approvalSyncListener(item.approval_id, dec, scope)
     }
 
     try {

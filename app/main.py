@@ -31,7 +31,8 @@ from app.bots import (
 )
 from app.bots.proposals import BotProposalStore
 from app.core import models
-from app.core.approvals import ApprovalDecision, approval_manager
+from app.core.approvals import ApprovalDecision, ApprovalScope, approval_manager
+from app.core.context_compact import compact_session_messages
 from app.core.llm import registry as llm_registry
 from app.core.llm.errors import LLMError
 from app.core.model_recommender import model_recommender
@@ -154,6 +155,8 @@ from app.schemas.queue import (
 )
 from app.schemas.sessions_ops import (
     ProjectWorktreesResponse,
+    SessionCompactRequest,
+    SessionCompactResponse,
     SessionForkRequest,
     SessionForkResponse,
     SessionRollbackRequest,
@@ -1478,6 +1481,7 @@ def delete_session(session_id: str, delete_worktree: bool = False):
                 raise HTTPException(status_code=500, detail=str(e))
 
     session_queue.clear_session(session_id)
+    approval_manager.clear_session_approvals(session_id)
     deleted = sessions.delete_session(session_id)
     return {"deleted": deleted, "session_id": session_id, "worktree_deleted": wt_deleted}
 
@@ -1593,6 +1597,54 @@ def rollback_session(session_id: str, request: SessionRollbackRequest):
         "code_rolled_back": code_rolled_back,
         "rolled_back_to_commit": rolled_back_commit,
         "messages": kept_msgs,
+    }
+
+
+@app.post("/api/sessions/{session_id}/compact", response_model=SessionCompactResponse)
+def compact_session_api(
+    session_id: str,
+    request: SessionCompactRequest = Body(default_factory=SessionCompactRequest),
+):
+    _validate_queue_session_id(session_id)
+    detail = sessions.get_session_detail(session_id)
+    raw_msgs = detail.get("messages") or []
+    bot_id = detail.get("bot_id")
+    eff_model = (request.model_id or "").strip() or None
+    eff_provider = None
+    if bot_id:
+        try:
+            bot_rec = bot_store.get_bot(str(bot_id))
+            if bot_rec:
+                if not eff_model:
+                    eff_model = bot_rec.get("default_model")
+                eff_provider = bot_rec.get("cli_agent") or bot_rec.get("provider")
+        except Exception:
+            pass
+
+    compacted = compact_session_messages(
+        raw_msgs,
+        keep_recent=request.keep_recent,
+        reason=request.reason,
+        model_id=eff_model,
+        provider=eff_provider,
+    )
+    if compacted["messages"]:
+        updated = sessions.replace_session_messages(session_id, compacted["messages"])
+        saved_msgs = updated.get("messages") or compacted["messages"]
+    else:
+        saved_msgs = []
+    return {
+        "session_id": session_id,
+        "before_tokens": compacted["before_tokens"],
+        "after_tokens": compacted["after_tokens"],
+        "freed_tokens": compacted["freed_tokens"],
+        "context_used_tokens": compacted["context_used_tokens"],
+        "context_limit_tokens": compacted["context_limit_tokens"],
+        "compacted_count": compacted["compacted_count"],
+        "kept_count": compacted["kept_count"],
+        "summary": compacted["summary"],
+        "reason": request.reason,
+        "messages": saved_msgs,
     }
 
 
@@ -2379,6 +2431,7 @@ def record_model_feedback(request: ModelFeedbackRequest):
 class ApprovalDecisionRequest(BaseModel):
     decision: ApprovalDecision
     reason: str = ""
+    scope: ApprovalScope = "once"
 
 
 @app.get("/approvals")
@@ -2388,7 +2441,12 @@ def list_pending_approvals():
 
 @app.post("/approvals/{approval_id}")
 def resolve_approval(approval_id: str, request: ApprovalDecisionRequest):
-    item = approval_manager.resolve(approval_id, request.decision, reason=request.reason)
+    item = approval_manager.resolve(
+        approval_id,
+        request.decision,
+        reason=request.reason,
+        scope=request.scope,
+    )
     if item is None:
         raise HTTPException(status_code=404, detail=f"审批单 {approval_id!r} 不存在或已过期")
     return item.to_public_dict()
@@ -2667,16 +2725,25 @@ def resolve_inbox_item(item_id: str, request: InboxResolveRequest):
 
     if existing.get("approval_id"):
         eff_decision: ApprovalDecision = decision or "approved"
+        eff_scope: ApprovalScope = (
+            "session"
+            if (getattr(request, "approval_scope", "once") == "session" or request.option_id == "approved_session")
+            else "once"
+        )
+        eff_reply = request.reply_text
+        if not eff_reply.strip() and eff_decision == "approved" and eff_scope == "session":
+            eff_reply = "本会话内允许"
         approval_manager.resolve(
             str(existing["approval_id"]),
             eff_decision,
-            reason=request.reply_text,
+            reason=eff_reply,
+            scope=eff_scope,
         )
         updated = inbox_store.resolve_item(
             item_id,
-            option_id=request.option_id or eff_decision,
+            option_id=request.option_id or ("approved_session" if eff_scope == "session" else eff_decision),
             decision=eff_decision,
-            reply_text=request.reply_text,
+            reply_text=eff_reply,
             mark_done=request.mark_done,
         )
     elif existing.get("kind") in ("decision", "action", "task") and request.resume_bot and (existing.get("bot_id") or existing.get("group_id")):

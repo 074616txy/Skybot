@@ -4,6 +4,7 @@ import time
 import uuid
 
 from app.core.approvals import ApprovalManager, should_require_approval
+from app.core.context_compact import build_context_metrics
 from app.core.llm import SYSTEM_PROMPT
 from app.core.llm.errors import LLMError
 from app.core.llm.registry import get_provider
@@ -283,7 +284,7 @@ class Skybot:
         call_count = 0
         # 1E 红线：整次 SSE 请求是否已向前端发过文字或 trace。
         # 用可变的 dict 让内层生成器也能更新它。
-        state = {"emitted": False}
+        state = {"emitted": False, "last_usage": None}
         # P0：一次请求一个 run_id，所有事件共用同一份 meta
         run_id = uuid.uuid4().hex[:12]
         meta = {"run_id": run_id, "bot_id": bot_id}
@@ -402,7 +403,14 @@ class Skybot:
             for st in applied_steers:
                 self.memory.add_user(st["content"], is_steer=True)
             self.memory.add_assistant(answer)
-            yield {"type": "done", "answer": answer, "trace": trace, **meta}
+            ctx_metrics = build_context_metrics(
+                messages=self.memory.get_messages(),
+                system_prompt=system_prompt,
+                model_id=getattr(resolved, "model", None) or getattr(resolved, "id", None),
+                provider=getattr(resolved, "provider", None),
+                usage=state.get("last_usage"),
+            )
+            yield {"type": "done", "answer": answer, "trace": trace, **ctx_metrics, **meta}
 
         except GeneratorExit:
             # 客户端断开（关页面/取消请求）：直接收尾，不写记忆
@@ -477,7 +485,8 @@ class Skybot:
                 elif isinstance(event, ToolCallsReadyEvent):
                     tool_calls = event.tool_calls
                 elif isinstance(event, StreamDoneEvent):
-                    # 结束标记：工具结果已在事件里给过，这里不需要额外动作
+                    if event.usage is not None:
+                        state["last_usage"] = event.usage
                     continue
         finally:
             # 正常结束、异常、客户端断连都会走到这里：关闭上游事件流
@@ -537,8 +546,12 @@ class Skybot:
         trace.append(item)
         yield {"type": "trace", "item": item, **meta}
 
-        # 树苗阶段 #1：权限拦截与 Human-in-the-Loop 高危审批门
-        if should_require_approval(tool_name, permission_mode):
+        # 树苗阶段 #1 + B2-3：权限拦截与 Human-in-the-Loop 高危审批门（支持本会话内允许）
+        already_allowed = (
+            approval_manager is not None
+            and approval_manager.is_session_allowed(session_id, tool_name)
+        )
+        if should_require_approval(tool_name, permission_mode) and not already_allowed:
             if approval_manager is None:
                 deny_msg = f"安全拦截：工具 {tool_name} 需要用户审批，但当前未启用审批通道，已拒绝执行。"
                 err_item = {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}

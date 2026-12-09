@@ -107,6 +107,8 @@ class SessionStore:
                     entry["git_commit"] = item["git_commit"].strip()
                 if role == "user" and isinstance(item.get("turn_config"), dict) and item["turn_config"]:
                     entry["turn_config"] = dict(item["turn_config"])
+                if role == "assistant" and isinstance(item.get("compact_meta"), dict) and item["compact_meta"]:
+                    entry["compact_meta"] = dict(item["compact_meta"])
                 cleaned.append(entry)
             else:
                 logger.warning(f"[记忆持久化] 会话 {session_id} 中有非法消息，已丢弃：{item!r}")

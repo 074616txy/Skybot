@@ -15847,6 +15847,14 @@ async function rollbackSessionApi(sessionId, payload) {
   });
   return parseJsonOrThrow(res);
 }
+async function compactSessionApi(sessionId, payload) {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/compact`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {})
+  });
+  return parseJsonOrThrow(res);
+}
 async function fetchProjectWorktrees(projectId) {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/worktrees`);
   return parseJsonOrThrow(res);
@@ -16112,11 +16120,11 @@ async function postModelFeedback(payload) {
   });
   return parseJsonOrThrow(res);
 }
-async function resolveApprovalApi(approvalId, decision, reason = "") {
+async function resolveApprovalApi(approvalId, decision, reason = "", scope = "once") {
   const res = await fetch(`/approvals/${encodeURIComponent(approvalId)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ decision, reason })
+    body: JSON.stringify({ decision, reason, scope })
   });
   return parseJsonOrThrow(res);
 }
@@ -16540,7 +16548,8 @@ const useInboxStore = create((set, get) => ({
     set((s) => ({ resolvingIds: { ...s.resolvingIds, [item.id]: true } }));
     if (item.approval_id && approvalSyncListener) {
       const dec = payload.decision ?? (payload.option_id === "rejected" ? "rejected" : "approved");
-      approvalSyncListener(item.approval_id, dec);
+      const scope = payload.approval_scope ?? (payload.option_id === "approved_session" ? "session" : "once");
+      approvalSyncListener(item.approval_id, dec, scope);
     }
     try {
       const updated = await resolveInboxItemApi(item.id, payload);
@@ -16658,6 +16667,36 @@ function groupRecordToLiveMessage(rec) {
     kind: "user",
     text: rec.text ?? "",
     time: rec.time ?? ""
+  };
+}
+function inferContextLimitByModel(modelId) {
+  const hint = (modelId ?? "").toLowerCase();
+  if (hint.includes("gemini")) return hint.includes("hydrogen") || hint.includes("argon") ? 5e5 : 1e6;
+  if (/(claude|anthropic|gpt-5|o3|o4|codex)/.test(hint)) return 2e5;
+  return 128e3;
+}
+function estimateLocalContextMetrics(messages, modelId) {
+  let usedTokens = 0;
+  for (const m of messages) {
+    if (m.kind !== "user" && m.kind !== "bot") continue;
+    usedTokens += 6;
+    let wide = 0;
+    let ascii = 0;
+    for (const ch of m.text) {
+      if (ch.charCodeAt(0) > 127) wide += 1;
+      else ascii += 1;
+    }
+    if (m.text) {
+      usedTokens += Math.max(1, Math.ceil(wide / 1.5) + Math.ceil(ascii / 4));
+    }
+  }
+  return {
+    usedTokens,
+    limitTokens: inferContextLimitByModel(modelId),
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    uncachedInputTokens: usedTokens,
+    isEstimated: true
   };
 }
 const initialBotId = loadStoredBotId();
@@ -17127,6 +17166,7 @@ const useChatStreamStore = create((set, get) => ({
         msgId: m.msg_id ?? `${sessionId}-${idx}`,
         gitCommit: m.git_commit ?? null,
         turnConfig: m.turn_config ?? null,
+        compactMeta: m.compact_meta ?? null,
         time: formatIsoTime(detail.updated_at)
       }));
       for (const prop of proposals.slice().reverse()) {
@@ -17144,9 +17184,11 @@ const useChatStreamStore = create((set, get) => ({
           });
         }
       }
+      const fallbackMetrics = estimateLocalContextMetrics(restored, state.selectedModel);
       set((s) => ({
         loadedSessions: { ...s.loadedSessions, [sessionId]: true },
         ...queueState ? { queuesBySession: { ...s.queuesBySession, [sessionId]: queueState } } : {},
+        contextUsageBySession: s.contextUsageBySession[sessionId] ? s.contextUsageBySession : { ...s.contextUsageBySession, [sessionId]: fallbackMetrics },
         // 若本地已有正在生成的消息则不覆盖
         messages: s.controllers[fallbackBot] ? s.messages : { ...s.messages, [sessionId]: restored }
       }));
@@ -17186,6 +17228,8 @@ const useChatStreamStore = create((set, get) => ({
     delete nextQueues[sessionId];
     const nextWtChoices = { ...state.worktreeChoiceBySession };
     delete nextWtChoices[sessionId];
+    const nextCtx = { ...state.contextUsageBySession };
+    delete nextCtx[sessionId];
     const remaining = state.sessions.filter((item) => item.session_id !== sessionId);
     let nextActiveSession = state.activeSessionId;
     const nextSessionsByBot = { ...state.activeSessionByBot };
@@ -17201,6 +17245,7 @@ const useChatStreamStore = create((set, get) => ({
       loadedSessions: nextLoaded,
       queuesBySession: nextQueues,
       worktreeChoiceBySession: nextWtChoices,
+      contextUsageBySession: nextCtx,
       activeSessionId: nextActiveSession,
       activeSessionByBot: nextSessionsByBot
     });
@@ -17245,6 +17290,7 @@ const useChatStreamStore = create((set, get) => ({
       msgId: m.msg_id ?? `${forkedMeta.session_id}-${idx}`,
       gitCommit: m.git_commit ?? null,
       turnConfig: m.turn_config ?? null,
+      compactMeta: m.compact_meta ?? null,
       time: formatIsoTime(forkedMeta.updated_at)
     }));
     set((s) => ({
@@ -17279,6 +17325,7 @@ const useChatStreamStore = create((set, get) => ({
         msgId: m.msg_id ?? `${sessionId}-${idx}`,
         gitCommit: m.git_commit ?? null,
         turnConfig: m.turn_config ?? null,
+        compactMeta: m.compact_meta ?? null,
         time: nowTime()
       }));
       set((s) => {
@@ -17287,7 +17334,11 @@ const useChatStreamStore = create((set, get) => ({
         return {
           loadedSessions: { ...s.loadedSessions, [sessionId]: true },
           messages: { ...s.messages, [sessionId]: restored },
-          queuesBySession: nextQ
+          queuesBySession: nextQ,
+          contextUsageBySession: {
+            ...s.contextUsageBySession,
+            [sessionId]: estimateLocalContextMetrics(restored, s.selectedModel)
+          }
         };
       });
       void get().loadSessions();
@@ -17350,6 +17401,8 @@ const useChatStreamStore = create((set, get) => ({
   controllers: {},
   permissionMode: "accept_edits",
   setPermissionMode: (mode) => set({ permissionMode: mode }),
+  contextUsageBySession: {},
+  compactingBySession: {},
   resolvingProposalIds: {},
   queuesBySession: {},
   activeSessionByRun: {},
@@ -17547,26 +17600,78 @@ const useChatStreamStore = create((set, get) => ({
       });
     }
   },
-  resolveApproval: async (approvalId, decision) => {
+  resolveApproval: async (approvalId, decision, scope = "once") => {
     set((s) => {
       const next = {};
       for (const [sid, list] of Object.entries(s.messages)) {
         next[sid] = list.map(
-          (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+          (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision, approvalScope: decision === "approved" ? scope : "once" } : m
         );
       }
       const nextGroups = {};
       for (const [gid, list] of Object.entries(s.groupMessages)) {
         nextGroups[gid] = list.map(
-          (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+          (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision, approvalScope: decision === "approved" ? scope : "once" } : m
         );
       }
       return { messages: next, groupMessages: nextGroups };
     });
     try {
-      await resolveApprovalApi(approvalId, decision);
+      await resolveApprovalApi(approvalId, decision, "", scope);
       void useInboxStore.getState().loadInbox();
     } catch {
+    }
+  },
+  compactSession: async (sessionId, reason = "manual") => {
+    var _a;
+    const state = get();
+    if (state.compactingBySession[sessionId]) return null;
+    const meta = state.sessions.find((it) => it.session_id === sessionId);
+    const botId = (meta == null ? void 0 : meta.bot_id) ?? (state.activeSessionId === sessionId ? state.selectedBotId : DEFAULT_BOT_ID);
+    const effModel = ((_a = state.sessionOverrideBySession[sessionId]) == null ? void 0 : _a.modelId) ?? state.selectedModel ?? null;
+    set((s) => ({ compactingBySession: { ...s.compactingBySession, [sessionId]: true } }));
+    try {
+      const res = await compactSessionApi(sessionId, {
+        keep_recent: 4,
+        reason,
+        model_id: effModel
+      });
+      const restored = res.messages.map((m, idx) => ({
+        id: m.msg_id ?? `${sessionId}-cmp-${Date.now().toString(36)}-${idx}`,
+        kind: m.role === "user" ? "user" : "bot",
+        botId: m.role === "assistant" ? botId : void 0,
+        text: m.content,
+        isSteer: !!m.is_steer,
+        msgId: m.msg_id ?? `${sessionId}-cmp-${idx}`,
+        gitCommit: m.git_commit ?? null,
+        turnConfig: m.turn_config ?? null,
+        compactMeta: m.compact_meta ?? null,
+        time: nowTime()
+      }));
+      set((s) => {
+        var _a2, _b;
+        return {
+          loadedSessions: { ...s.loadedSessions, [sessionId]: true },
+          messages: { ...s.messages, [sessionId]: restored },
+          contextUsageBySession: {
+            ...s.contextUsageBySession,
+            [sessionId]: {
+              usedTokens: res.context_used_tokens,
+              limitTokens: res.context_limit_tokens,
+              cacheReadTokens: ((_a2 = s.contextUsageBySession[sessionId]) == null ? void 0 : _a2.cacheReadTokens) ?? 0,
+              cacheWriteTokens: ((_b = s.contextUsageBySession[sessionId]) == null ? void 0 : _b.cacheWriteTokens) ?? 0,
+              uncachedInputTokens: res.context_used_tokens,
+              isEstimated: false
+            }
+          }
+        };
+      });
+      void get().loadSessions();
+      return res;
+    } catch {
+      return null;
+    } finally {
+      set((s) => ({ compactingBySession: { ...s.compactingBySession, [sessionId]: false } }));
     }
   },
   sendMessage: async (question, options) => {
@@ -17584,6 +17689,10 @@ const useChatStreamStore = create((set, get) => ({
     const sessionId = (options == null ? void 0 : options.targetSessionId) ?? curActiveSessionId;
     const activeProjectId = (options == null ? void 0 : options.targetProjectId) !== void 0 ? options.targetProjectId : curActiveProjectId;
     if (!question.trim() || !(options == null ? void 0 : options.targetSessionId) && chatMode !== "single" || controllers[botId]) return;
+    if (/^\/compact(\s+.*)?$/i.test(question.trim())) {
+      await get().compactSession(sessionId, "manual");
+      return;
+    }
     const sessionOverride = sessionOverrideBySession[sessionId];
     const botRec = useBotStore.getState().bots.find((b) => b.id === botId);
     const botIsCli = !!(botRec == null ? void 0 : botRec.cli_agent);
@@ -17784,6 +17893,30 @@ const useChatStreamStore = create((set, get) => ({
           var _a;
           hadDone = true;
           finish({ text: e.answer, ...((_a = e.trace) == null ? void 0 : _a.length) ? { traceSteps: e.trace.map(toTraceStep) } : {} });
+          if (typeof e.context_used_tokens === "number" && typeof e.context_limit_tokens === "number") {
+            const limitTok = Math.max(1, e.context_limit_tokens);
+            const usedTok = Math.max(0, e.context_used_tokens);
+            const metrics = {
+              usedTokens: usedTok,
+              limitTokens: limitTok,
+              cacheReadTokens: Math.max(0, e.cache_read_tokens ?? 0),
+              cacheWriteTokens: Math.max(0, e.cache_write_tokens ?? 0),
+              uncachedInputTokens: Math.max(0, e.uncached_input_tokens ?? usedTok),
+              isEstimated: false
+            };
+            set((s) => ({
+              contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: metrics }
+            }));
+            if (usedTok / limitTok >= 0.9 && !get().compactingBySession[sessionId]) {
+              void get().compactSession(sessionId, "auto");
+            }
+          } else {
+            const latestMsgs = get().messages[sessionId] ?? [];
+            const est = estimateLocalContextMetrics(latestMsgs, selectedModel);
+            set((s) => ({
+              contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: est }
+            }));
+          }
           void get().loadSessions();
           if (activeProjectId && (wtChoice == null ? void 0 : wtChoice.mode) === "new") {
             void get().loadProjectWorktrees(activeProjectId);
@@ -17876,18 +18009,18 @@ const useChatStreamStore = create((set, get) => ({
     await sendMessage(question.text);
   }
 }));
-registerApprovalSyncListener((approvalId, decision) => {
+registerApprovalSyncListener((approvalId, decision, scope) => {
   useChatStreamStore.setState((s) => {
     const next = {};
     for (const [sid, list] of Object.entries(s.messages)) {
       next[sid] = list.map(
-        (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+        (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision, approvalScope: decision === "approved" ? scope ?? "once" : "once" } : m
       );
     }
     const nextGroups = {};
     for (const [gid, list] of Object.entries(s.groupMessages)) {
       nextGroups[gid] = list.map(
-        (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision } : m
+        (m) => m.kind === "approval" && m.approvalId === approvalId ? { ...m, approvalStatus: decision, approvalScope: decision === "approved" ? scope ?? "once" : "once" } : m
       );
     }
     return { messages: next, groupMessages: nextGroups };
@@ -18373,6 +18506,193 @@ function OrbAvatar3D({
   );
 }
 const AUTO_POPPED_KEYS = /* @__PURE__ */ new Set();
+const ISLAND_BUCKET_ORDER = {
+  waiting_reply: 0,
+  failed: 1,
+  completed: 2,
+  running: 3
+};
+function sortGlobalIslandItems(items) {
+  return [...items].sort((a, b) => {
+    const bDiff = ISLAND_BUCKET_ORDER[a.bucket] - ISLAND_BUCKET_ORDER[b.bucket];
+    if (bDiff !== 0) return bDiff;
+    return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+  });
+}
+const BUCKET_BADGE_STYLE = {
+  waiting_reply: { label: "等你回复", className: "bg-[#F59E0B]/15 text-[#FCD34D] border-[#F59E0B]/35" },
+  failed: { label: "失败", className: "bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/35" },
+  completed: { label: "已完成", className: "bg-[#10B981]/15 text-[#6EE7B7] border-[#10B981]/35" },
+  running: { label: "运行中", className: "bg-[#22D3EE]/15 text-[#67E8F9] border-[#22D3EE]/35" }
+};
+function isComplexOutpostItem(item) {
+  if (item.options.length > 4) return true;
+  if ((item.body || "").trim().length > 260) return true;
+  return false;
+}
+function InlineOutpostControls({
+  item,
+  busy,
+  onResolve,
+  onNavigate,
+  onInputFocusChange
+}) {
+  const [replyText, setReplyText] = reactExports.useState("");
+  function submitInlineText() {
+    const trimmed = replyText.trim();
+    if (!trimmed || busy) return;
+    onResolve(item, {
+      option_id: "reply",
+      decision: "approved",
+      reply_text: trimmed,
+      resume_bot: true
+    });
+    setReplyText("");
+  }
+  if (item.kind === "approval") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-island-inline-reply": "true", className: "flex flex-wrap items-center justify-center gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          "data-island-approve-once": "true",
+          disabled: busy,
+          onClick: () => onResolve(item, { decision: "approved", option_id: "approved", approval_scope: "once" }),
+          className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
+          children: "✓ 仅本次允许"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          "data-island-approve-session": "true",
+          disabled: busy,
+          onClick: () => onResolve(item, {
+            decision: "approved",
+            option_id: "approved_session",
+            approval_scope: "session",
+            reply_text: "本会话内允许"
+          }),
+          className: "bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 disabled:opacity-50 border border-[#3B82F6]/45 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#93C5FD] transition-colors cursor-pointer",
+          children: "✓ 本会话内允许"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          "data-island-approve-reject": "true",
+          disabled: busy,
+          onClick: () => onResolve(item, { decision: "rejected", option_id: "rejected", approval_scope: "once" }),
+          className: "bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer",
+          children: "✕ 拒绝"
+        }
+      )
+    ] });
+  }
+  if (isComplexOutpostItem(item)) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-island-inline-reply": "true", className: "flex items-center justify-center gap-2", children: onNavigate && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "button",
+      {
+        type: "button",
+        "data-island-goto-session": "true",
+        onClick: () => onNavigate(item),
+        className: "bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/40 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#FCD34D] transition-colors cursor-pointer inline-flex items-center gap-1",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 12 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "去会话里回答" })
+        ]
+      }
+    ) });
+  }
+  if (item.options.length > 0) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-island-inline-reply": "true", className: "flex flex-wrap items-center justify-center gap-1.5", children: item.options.slice(0, 4).map((opt) => {
+      const isPrimary = opt.recommended || opt.style === "primary";
+      const isDanger = opt.style === "danger";
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: () => onResolve(item, { option_id: opt.id, resume_bot: true }),
+          className: [
+            "rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border",
+            isPrimary ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium" : isDanger ? "bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]" : "bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200"
+          ].join(" "),
+          children: opt.label
+        },
+        opt.id
+      );
+    }) });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-island-inline-reply": "true", className: "w-full flex flex-col gap-1.5", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "input",
+        {
+          type: "text",
+          value: replyText,
+          onChange: (e) => setReplyText(e.target.value),
+          onFocus: () => onInputFocusChange == null ? void 0 : onInputFocusChange(true),
+          onBlur: () => onInputFocusChange == null ? void 0 : onInputFocusChange(false),
+          onKeyDown: (e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submitInlineText();
+            }
+          },
+          placeholder: "就地输入一句回复，回车直接继续…",
+          className: "flex-1 h-7 px-2.5 rounded-full bg-white/[0.06] border border-white/[0.12] focus:border-[#10B981]/60 outline-none text-[11px] text-zinc-100 placeholder:text-zinc-500"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: busy || !replyText.trim(),
+          onClick: submitInlineText,
+          className: "h-7 px-3 rounded-full bg-[#10B981]/20 hover:bg-[#10B981]/30 disabled:opacity-40 border border-[#10B981]/45 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer shrink-0",
+          children: "直答"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: () => onResolve(item, { option_id: "confirm", decision: "approved", resume_bot: true }),
+          className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3 py-1 text-[10.5px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
+          children: "✓ 确认继续"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: () => onResolve(item, { option_id: "defer", decision: "rejected", resume_bot: false }),
+          className: "bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3 py-1 text-[10.5px] text-zinc-300 transition-colors cursor-pointer",
+          children: "✕ 暂缓"
+        }
+      ),
+      onNavigate && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          onClick: () => onNavigate(item),
+          className: "text-[10.5px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-0.5 cursor-pointer",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "去会话里回答" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 10 })
+          ]
+        }
+      )
+    ] })
+  ] });
+}
 function DotAvatar({ color, size = 22, dim = false }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
@@ -18573,10 +18893,12 @@ function IslandPill({
   topInProgress,
   needsYouCount = 0,
   inboxBadgeCount = 0,
+  globalActiveSessions,
   resolvingInboxIds,
   onResolveInboxItem,
   onOpenInbox,
   onNavigateToInboxSource,
+  onSelectGlobalSession,
   onManageGroupMembers,
   onChangeGroupLeader,
   onOpenProjectFiles,
@@ -18585,6 +18907,8 @@ function IslandPill({
   onAbort
 }) {
   const [open, setOpen] = reactExports.useState(false);
+  const [hoverOpen, setHoverOpen] = reactExports.useState(false);
+  const [expandedRowInboxId, setExpandedRowInboxId] = reactExports.useState(null);
   const [rendered, setRendered] = reactExports.useState(false);
   const [closing, setClosing] = reactExports.useState(false);
   const [pressing, setPressing] = reactExports.useState(false);
@@ -18595,9 +18919,41 @@ function IslandPill({
   const cardRef = reactExports.useRef(null);
   const ctxRef = reactExports.useRef(null);
   const closeTimerRef = reactExports.useRef(null);
+  const hoverTimerRef = reactExports.useRef(null);
+  const inlineInputFocusedRef = reactExports.useRef(false);
   const renderedRef = reactExports.useRef(rendered);
   renderedRef.current = rendered;
+  const expanded = open || hoverOpen;
   const { glow } = st;
+  function closeAllIsland() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setOpen(false);
+    setHoverOpen(false);
+    setExpandedRowInboxId(null);
+  }
+  function handleMouseEnterIsland() {
+    if (ctxOpen) return;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoverOpen(true);
+  }
+  function handleMouseLeaveIsland() {
+    if (inlineInputFocusedRef.current) return;
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      if (!inlineInputFocusedRef.current) {
+        setHoverOpen(false);
+      }
+    }, 240);
+  }
   const outpostPopKey = !demo && isOutpost && topNeedsYou ? `${topNeedsYou.id}:${topNeedsYou.updated_at || ""}` : null;
   reactExports.useEffect(() => {
     if (!outpostPopKey) return;
@@ -18607,12 +18963,18 @@ function IslandPill({
       setOpen(true);
     }
   }, [outpostPopKey]);
+  reactExports.useEffect(() => () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
   reactExports.useEffect(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
-    if (open) {
+    if (expanded) {
       setClosing(false);
       setRendered(true);
       const t = window.setTimeout(() => setInnerVisible(true), 95);
@@ -18633,20 +18995,20 @@ function IslandPill({
         }
       };
     }
-  }, [open]);
+  }, [expanded]);
   reactExports.useEffect(() => {
     function close(e) {
-      if (cardRef.current && !cardRef.current.contains(e.target)) setOpen(false);
+      if (cardRef.current && !cardRef.current.contains(e.target)) closeAllIsland();
       if (ctxRef.current && !ctxRef.current.contains(e.target)) setCtxOpen(false);
     }
-    if (open || ctxOpen) document.addEventListener("mousedown", close);
+    if (expanded || ctxOpen) document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
-  }, [open, ctxOpen]);
+  }, [expanded, ctxOpen]);
   const pillShadow = [
     "inset 0 1px 0.5px rgba(255,255,255,0.22)",
     "inset 0 -2px 4px rgba(0,0,0,0.9)",
-    `0 0 0 1px ${open ? `${glow}dd` : `${glow}aa`}`,
-    `0 0 ${open ? "24px" : "18px"} ${open ? `${glow}78` : `${glow}5a`}`,
+    `0 0 0 1px ${expanded ? `${glow}dd` : `${glow}aa`}`,
+    `0 0 ${expanded ? "24px" : "18px"} ${expanded ? `${glow}78` : `${glow}5a`}`,
     "0 14px 32px rgba(0,0,0,0.92)"
   ].join(", ");
   const isRunning = st.id === "coding" || st.id === "chatting" || st.id === "thinking" || st.id === "searching" || st.id === "handoff";
@@ -18659,547 +19021,605 @@ function IslandPill({
   const pillLabel = !demo && isGroup && !isOutpost && !isWorkingOutpost && st.id === "ready" ? `TEAM · ${(effectiveGroupMembers == null ? void 0 : effectiveGroupMembers.length) ?? dockBots.length}` : st.label;
   const memberById = new Map(dockBots.map((m) => [m.id, m]));
   const activeRelayChain = !demo && isGroup && groupRelayChain && groupRelayChain.length > 0 ? groupRelayChain : null;
+  const sortedGlobalSessions = !demo && (globalActiveSessions == null ? void 0 : globalActiveSessions.length) ? sortGlobalIslandItems(globalActiveSessions) : [];
   function handleQuickResolve(item, payload) {
+    inlineInputFocusedRef.current = false;
     onResolveInboxItem == null ? void 0 : onResolveInboxItem(item, payload);
-    setOpen(false);
+    closeAllIsland();
   }
   const pillW = "clamp(188px, 18.5%, 244px)";
-  const cardW = "clamp(340px, 36%, 440px)";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: cardRef, style: { perspective: "900px" }, className: "relative pointer-events-auto flex flex-col items-center", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "button",
-      {
-        type: "button",
-        title: subOverride ?? st.sub,
-        "aria-expanded": open,
-        onClick: () => {
-          setPressing(false);
-          setCtxOpen(false);
-          setOpen((o) => !o);
-        },
-        onMouseDown: () => setPressing(true),
-        onMouseUp: () => setPressing(false),
-        onContextMenu: (e) => {
-          e.preventDefault();
-          setCtxOpen((o) => !o);
-          setOpen(false);
-        },
-        style: {
-          width: pillW,
-          height: 38,
-          background: "#020205",
-          boxShadow: pillShadow,
-          borderRadius: 999,
-          transform: pressing ? "scale(0.97)" : "scale(1)",
-          transition: pressing ? "transform 60ms ease, box-shadow 240ms ease" : "transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 260ms ease",
-          position: "relative",
-          overflow: "hidden"
-        },
-        className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: false, glow }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "span",
-            {
-              onClick: (e) => {
-                e.stopPropagation();
-                onOpenBot(working.id);
-              },
-              className: "relative z-10 flex items-center",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name })
+  const cardW = "clamp(360px, 38%, 460px)";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      ref: cardRef,
+      style: { perspective: "900px" },
+      onMouseEnter: handleMouseEnterIsland,
+      onMouseLeave: handleMouseLeaveIsland,
+      className: "relative pointer-events-auto flex flex-col items-center",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            title: subOverride ?? st.sub,
+            "aria-expanded": expanded,
+            onClick: () => {
+              setPressing(false);
+              setCtxOpen(false);
+              if (expanded && !open) {
+                setOpen(true);
+              } else if (open) {
+                closeAllIsland();
+              } else {
+                setOpen(true);
+              }
+            },
+            onMouseDown: () => setPressing(true),
+            onMouseUp: () => setPressing(false),
+            onContextMenu: (e) => {
+              e.preventDefault();
+              setCtxOpen((o) => !o);
+              closeAllIsland();
+            },
+            style: {
+              width: pillW,
+              height: 38,
+              background: "#020205",
+              boxShadow: pillShadow,
+              borderRadius: 999,
+              transform: pressing ? "scale(0.97)" : "scale(1)",
+              transition: pressing ? "transform 60ms ease, box-shadow 240ms ease" : "transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 260ms ease",
+              position: "relative",
+              overflow: "hidden"
+            },
+            className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: false, glow }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "span",
+                {
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    onOpenBot(working.id);
+                  },
+                  className: "relative z-10 flex items-center",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 20, mood: st.id, interactive: true, title: working.name })
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "span",
+                {
+                  className: "relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none",
+                  style: { textShadow: "0 1px 3px rgba(0,0,0,0.95)" },
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: pillLabel }),
+                    isOutpost && needsYouCount > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0", children: [
+                      "+",
+                      needsYouCount - 1
+                    ] })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex items-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow }) })
+            ]
+          }
+        ),
+        rendered && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            "aria-hidden": true,
+            className: "pointer-events-none absolute z-30",
+            style: {
+              top: 38,
+              width: 24,
+              height: 9,
+              opacity: closing ? 0 : 0.85,
+              transition: "opacity 180ms ease",
+              background: `radial-gradient(ellipse at center, ${glow}88 0%, transparent 75%)`
             }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "span",
-            {
-              className: "relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none",
-              style: { textShadow: "0 1px 3px rgba(0,0,0,0.95)" },
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: pillLabel }),
-                isOutpost && needsYouCount > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0", children: [
-                  "+",
-                  needsYouCount - 1
-                ] })
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex items-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow }) })
-        ]
-      }
-    ),
-    rendered && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "div",
-      {
-        "aria-hidden": true,
-        className: "pointer-events-none absolute z-30",
-        style: {
-          top: 38,
-          width: 24,
-          height: 9,
-          opacity: closing ? 0 : 0.85,
-          transition: "opacity 180ms ease",
-          background: `radial-gradient(ellipse at center, ${glow}88 0%, transparent 75%)`
-        }
-      }
-    ),
-    rendered && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
-      {
-        style: {
-          width: cardW,
-          background: "#020205",
-          boxShadow: pillShadow,
-          borderRadius: 24,
-          overflow: "hidden",
-          position: "absolute",
-          top: 46,
-          transformOrigin: "top center",
-          animation: closing ? "islandDropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards" : "islandDropIn 420ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards"
-        },
-        className: "z-50 flex flex-col",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: true, glow }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "div",
-            {
-              className: "relative z-10 flex flex-col",
-              style: {
-                opacity: innerVisible && !closing ? 1 : 0,
-                transform: innerVisible && !closing ? "translateY(0)" : "translateY(-4px)",
-                transition: "opacity 200ms ease, transform 220ms ease"
-              },
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 px-4 pt-3.5 pb-2.5", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "span",
-                    {
-                      onClick: () => {
-                        onOpenBot(working.id);
-                        setOpen(false);
-                      },
-                      className: "cursor-pointer flex items-center",
-                      title: `查看 ${working.name} 配置`,
-                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 26, mood: st.id, interactive: true, title: working.name })
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 min-w-0", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono tracking-widest text-zinc-100", children: st.label }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-400 truncate", children: subOverride ?? st.sub })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
-                ] }),
-                !demo && isOutpost && topNeedsYou && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-2.5 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 flex flex-col gap-1", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
-                    topNeedsYou.tool_name && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#EF4444]/15 border border-[#EF4444]/30 text-[#FCA5A5] shrink-0", children: topNeedsYou.tool_name }),
-                    topNeedsYou.kind === "action" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] px-1.5 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#FCD34D] shrink-0", children: "需你操作" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-100 truncate", children: topNeedsYou.title })
-                  ] }),
-                  topNeedsYou.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 line-clamp-2 leading-relaxed", children: topNeedsYou.body })
-                ] }) }),
-                !demo && isWorkingOutpost && topInProgress && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#A855F7]/10 border border-[#A855F7]/30 px-3 py-2 flex flex-col gap-1", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] font-medium text-zinc-100 truncate", children: topInProgress.title }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-purple-200/80 leading-relaxed", children: "Bot 已收到你的回应，正在后台继续推进…" })
-                ] }) }),
-                !demo && isGroup && !isOutpost && !isWorkingOutpost && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col gap-2", children: activeRelayChain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap items-center gap-1.5 text-[11px] font-mono", children: activeRelayChain.map((node, idx) => {
-                    const member = memberById.get(node.botId);
-                    const label = (member == null ? void 0 : member.name) ?? node.botId;
-                    const isNodeDone = node.status === "done";
-                    const isNodeActive = node.status === "active";
-                    return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1", children: [
-                      idx > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
+          }
+        ),
+        rendered && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            style: {
+              width: cardW,
+              background: "#020205",
+              boxShadow: pillShadow,
+              borderRadius: 24,
+              overflow: "hidden",
+              position: "absolute",
+              top: 46,
+              transformOrigin: "top center",
+              animation: closing ? "islandDropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards" : "islandDropIn 420ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards"
+            },
+            className: "z-50 flex flex-col",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed: true, glow }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "div",
+                {
+                  className: "relative z-10 flex flex-col",
+                  style: {
+                    opacity: innerVisible && !closing ? 1 : 0,
+                    transform: innerVisible && !closing ? "translateY(0)" : "translateY(-4px)",
+                    transition: "opacity 200ms ease, transform 220ms ease"
+                  },
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 px-4 pt-3.5 pb-2.5", children: [
                       /* @__PURE__ */ jsxRuntimeExports.jsx(
                         "span",
                         {
-                          style: { color: isNodeActive ? glow : isNodeDone ? (member == null ? void 0 : member.color) ?? "#E4E4E7" : "#71717A" },
-                          title: node.task || label,
-                          children: label
+                          onClick: () => {
+                            onOpenBot(working.id);
+                            setOpen(false);
+                          },
+                          className: "cursor-pointer flex items-center",
+                          title: `查看 ${working.name} 配置`,
+                          children: /* @__PURE__ */ jsxRuntimeExports.jsx(OrbAvatar3D, { color: working.color, size: 26, mood: st.id, interactive: true, title: working.name })
                         }
                       ),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(
-                        "span",
-                        {
-                          style: { color: isNodeDone ? "#10B981" : isNodeActive ? glow : "#52525B" },
-                          className: isNodeActive ? "animate-pulse" : "",
-                          children: isNodeDone ? "✓" : isNodeActive ? "●" : "○"
-                        }
-                      )
-                    ] }, `${node.botId}-${idx}`);
-                  }) }),
-                  isRunning && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-[3px] rounded-full bg-white/[0.07] overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "div",
-                    {
-                      className: "h-full rounded-full",
-                      style: {
-                        width: `${Math.min(92, Math.max(28, Math.round((activeRelayChain.filter((n) => n.status === "done").length + 0.5) / activeRelayChain.length * 100)))}%`,
-                        background: `linear-gradient(to right, ${glow}aa, ${glow})`,
-                        boxShadow: `0 0 6px ${glow}88`,
-                        animation: "progressPulse 2s ease-in-out infinite"
-                      }
-                    }
-                  ) })
-                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2 flex flex-col gap-1.5", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-400", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: projectName ? `项目：${projectName}` : "项目群聊" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: groupName || "团队群聊" })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-1.5", children: [
-                    visibleDockBots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                      "button",
-                      {
-                        type: "button",
-                        onClick: () => {
-                          onOpenBot(m.id);
-                          setOpen(false);
-                        },
-                        className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
-                        children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0", style: { backgroundColor: m.color } }),
-                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.name }),
-                          m.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[9px] text-[#F59E0B]", children: "★" })
-                        ]
-                      },
-                      m.id
-                    )),
-                    hiddenDockCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                      "button",
-                      {
-                        type: "button",
-                        onClick: () => {
-                          onManageGroupMembers == null ? void 0 : onManageGroupMembers();
-                          setOpen(false);
-                        },
-                        className: "inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer",
-                        title: `还有 ${hiddenDockCount} 位群成员，点击查看全部`,
-                        children: [
-                          "+",
-                          hiddenDockCount
-                        ]
-                      }
-                    )
-                  ] })
-                ] }) }),
-                demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex flex-col gap-2", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[11px] font-mono", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F5E6C8]", children: "白珑" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "#10B981" }, children: "✓" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: glow }, children: "橘栀" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: glow }, children: "●" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: "紫璃" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-700", children: "○" })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-[3px] rounded-full bg-white/[0.07] overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "div",
-                    {
-                      className: "h-full rounded-full",
-                      style: {
-                        width: "66%",
-                        background: `linear-gradient(to right, ${glow}aa, ${glow})`,
-                        boxShadow: `0 0 6px ${glow}88`,
-                        animation: "progressPulse 2s ease-in-out infinite"
-                      }
-                    }
-                  ) })
-                ] }),
-                !demo && isOutpost && topNeedsYou && onResolveInboxItem ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-wrap items-center justify-center gap-2", children: topNeedsYou.kind === "approval" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => handleQuickResolve(topNeedsYou, { decision: "approved", option_id: "approved" }),
-                      className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
-                      children: "✓ 允许执行"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => handleQuickResolve(topNeedsYou, { decision: "rejected", option_id: "rejected" }),
-                      className: "bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer",
-                      children: "✕ 拒绝"
-                    }
-                  )
-                ] }) : topNeedsYou.options.length > 0 ? topNeedsYou.options.slice(0, 3).map((opt) => {
-                  const isPrimary = opt.recommended || opt.style === "primary";
-                  const isDanger = opt.style === "danger";
-                  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => handleQuickResolve(topNeedsYou, { option_id: opt.id, resume_bot: true }),
-                      className: [
-                        "rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border",
-                        isPrimary ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium" : isDanger ? "bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]" : "bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200"
-                      ].join(" "),
-                      children: opt.label
-                    },
-                    opt.id
-                  );
-                }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => handleQuickResolve(topNeedsYou, { option_id: "confirm", decision: "approved", resume_bot: true }),
-                      className: "bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer",
-                      children: "✓ 确认继续"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
-                      onClick: () => handleQuickResolve(topNeedsYou, { option_id: "defer", decision: "rejected", resume_bot: false }),
-                      className: "bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer",
-                      children: "✕ 暂缓"
-                    }
-                  )
-                ] }) }) : onAbort ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
-                  onAbort();
-                  setOpen(false);
-                }, className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer", children: isGroup ? "✕ 终止本轮群聊" : "✕ 终止" }) }) : !demo && isGroup && !isWorkingOutpost && (onManageGroupMembers || onOpenProjectFiles) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: [
-                  onManageGroupMembers && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      onClick: () => {
-                        onManageGroupMembers();
-                        setOpen(false);
-                      },
-                      className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer",
-                      children: "👥 管理群成员"
-                    }
-                  ),
-                  onOpenProjectFiles && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      onClick: () => {
-                        onOpenProjectFiles();
-                        setOpen(false);
-                      },
-                      className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer",
-                      children: "📁 项目文件"
-                    }
-                  )
-                ] }) : demo && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: st.id === "approve" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "✓ 批准执行" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 拦截" })
-                ] }) : st.id === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⚡ 快速派单" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "⚙ 团队调度" })
-                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⏸ 暂停" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⇄ 换人" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setOpen(false), className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 终止" })
-                ] }) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
-                    visibleDockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                      "button",
-                      {
-                        type: "button",
-                        onClick: () => {
-                          onOpenBot(b.id);
-                          setOpen(false);
-                        },
-                        className: "relative",
-                        title: b.name,
-                        children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
-                          (demo ? b.status === "running" : b.status === "running" || b.id === working.id && !!onAbort) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 min-w-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono tracking-widest text-zinc-100", children: st.label }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-400 truncate", children: subOverride ?? st.sub })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
+                    ] }),
+                    !demo && isOutpost && topNeedsYou && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-2.5 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 flex flex-col gap-1", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                        topNeedsYou.tool_name && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#EF4444]/15 border border-[#EF4444]/30 text-[#FCA5A5] shrink-0", children: topNeedsYou.tool_name }),
+                        topNeedsYou.kind === "action" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] px-1.5 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#FCD34D] shrink-0", children: "需你操作" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-100 truncate", children: topNeedsYou.title })
+                      ] }),
+                      topNeedsYou.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 line-clamp-2 leading-relaxed", children: topNeedsYou.body })
+                    ] }) }),
+                    !demo && isWorkingOutpost && topInProgress && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#A855F7]/10 border border-[#A855F7]/30 px-3 py-2 flex flex-col gap-1", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] font-medium text-zinc-100 truncate", children: topInProgress.title }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-purple-200/80 leading-relaxed", children: "Bot 已收到你的回应，正在后台继续推进…" })
+                    ] }) }),
+                    !demo && isGroup && !isOutpost && !isWorkingOutpost && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col gap-2", children: activeRelayChain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap items-center gap-1.5 text-[11px] font-mono", children: activeRelayChain.map((node, idx) => {
+                        const member = memberById.get(node.botId);
+                        const label = (member == null ? void 0 : member.name) ?? node.botId;
+                        const isNodeDone = node.status === "done";
+                        const isNodeActive = node.status === "active";
+                        return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1", children: [
+                          idx > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(
                             "span",
                             {
-                              className: "absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]",
-                              style: { backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }
+                              style: { color: isNodeActive ? glow : isNodeDone ? (member == null ? void 0 : member.color) ?? "#E4E4E7" : "#71717A" },
+                              title: node.task || label,
+                              children: label
+                            }
+                          ),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            "span",
+                            {
+                              style: { color: isNodeDone ? "#10B981" : isNodeActive ? glow : "#52525B" },
+                              className: isNodeActive ? "animate-pulse" : "",
+                              children: isNodeDone ? "✓" : isNodeActive ? "●" : "○"
                             }
                           )
-                        ]
-                      },
-                      b.id
-                    )),
-                    hiddenDockCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                      "button",
+                        ] }, `${node.botId}-${idx}`);
+                      }) }),
+                      isRunning && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-[3px] rounded-full bg-white/[0.07] overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "div",
+                        {
+                          className: "h-full rounded-full",
+                          style: {
+                            width: `${Math.min(92, Math.max(28, Math.round((activeRelayChain.filter((n) => n.status === "done").length + 0.5) / activeRelayChain.length * 100)))}%`,
+                            background: `linear-gradient(to right, ${glow}aa, ${glow})`,
+                            boxShadow: `0 0 6px ${glow}88`,
+                            animation: "progressPulse 2s ease-in-out infinite"
+                          }
+                        }
+                      ) })
+                    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2 flex flex-col gap-1.5", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-400", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: projectName ? `项目：${projectName}` : "项目群聊" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: groupName || "团队群聊" })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-1.5", children: [
+                        visibleDockBots.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: () => {
+                              onOpenBot(m.id);
+                              setOpen(false);
+                            },
+                            className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full shrink-0", style: { backgroundColor: m.color } }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: m.name }),
+                              m.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[9px] text-[#F59E0B]", children: "★" })
+                            ]
+                          },
+                          m.id
+                        )),
+                        hiddenDockCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: () => {
+                              onManageGroupMembers == null ? void 0 : onManageGroupMembers();
+                              setOpen(false);
+                            },
+                            className: "inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-mono text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer",
+                            title: `还有 ${hiddenDockCount} 位群成员，点击查看全部`,
+                            children: [
+                              "+",
+                              hiddenDockCount
+                            ]
+                          }
+                        )
+                      ] })
+                    ] }) }),
+                    demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex flex-col gap-2", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[11px] font-mono", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F5E6C8]", children: "白珑" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "#10B981" }, children: "✓" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: glow }, children: "橘栀" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: glow }, children: "●" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: "──▶" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: "紫璃" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-700", children: "○" })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-[3px] rounded-full bg-white/[0.07] overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "div",
+                        {
+                          className: "h-full rounded-full",
+                          style: {
+                            width: "66%",
+                            background: `linear-gradient(to right, ${glow}aa, ${glow})`,
+                            boxShadow: `0 0 6px ${glow}88`,
+                            animation: "progressPulse 2s ease-in-out infinite"
+                          }
+                        }
+                      ) })
+                    ] }),
+                    !demo && isOutpost && topNeedsYou && onResolveInboxItem ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex flex-col items-center gap-2", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      InlineOutpostControls,
                       {
-                        type: "button",
-                        onClick: () => {
-                          onManageGroupMembers == null ? void 0 : onManageGroupMembers();
-                          setOpen(false);
-                        },
-                        className: "h-4 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[9.5px] font-mono text-zinc-300 flex items-center justify-center transition-colors cursor-pointer",
-                        title: `还有 ${hiddenDockCount} 位成员`,
-                        children: [
-                          "+",
-                          hiddenDockCount
-                        ]
+                        item: topNeedsYou,
+                        busy: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[topNeedsYou.id]),
+                        onResolve: handleQuickResolve,
+                        onNavigate: onNavigateToInboxSource ? (target) => {
+                          onNavigateToInboxSource(target);
+                          closeAllIsland();
+                        } : void 0,
+                        onInputFocusChange: (focused) => {
+                          inlineInputFocusedRef.current = focused;
+                          if (focused) setOpen(true);
+                        }
                       }
-                    )
-                  ] }),
-                  !demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-                    (isOutpost ? topNeedsYou : isWorkingOutpost ? topInProgress : null) && onNavigateToInboxSource && (() => {
-                      const targetItem = isOutpost ? topNeedsYou : topInProgress;
-                      if (!targetItem || !(targetItem.session_id || targetItem.group_id || targetItem.bot_id)) return null;
-                      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    ) }) : onAbort ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
+                      onAbort();
+                      setOpen(false);
+                    }, className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer", children: isGroup ? "✕ 终止本轮群聊" : "✕ 终止" }) }) : !demo && isGroup && !isWorkingOutpost && (onManageGroupMembers || onOpenProjectFiles) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: [
+                      onManageGroupMembers && /* @__PURE__ */ jsxRuntimeExports.jsx(
                         "button",
                         {
                           type: "button",
                           onClick: () => {
-                            onNavigateToInboxSource(targetItem);
+                            onManageGroupMembers();
                             setOpen(false);
                           },
-                          className: "flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer",
-                          title: "跳转到原项目对话",
-                          children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 11 }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "原对话" })
-                          ]
+                          className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-200 transition-colors cursor-pointer",
+                          children: "👥 管理群成员"
                         }
-                      );
-                    })(),
-                    onOpenInbox && (inboxBadgeCount > 0 || isOutpost || isWorkingOutpost) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                      "button",
+                      ),
+                      onOpenProjectFiles && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => {
+                            onOpenProjectFiles();
+                            setOpen(false);
+                          },
+                          className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer",
+                          children: "📁 项目文件"
+                        }
+                      )
+                    ] }) : demo && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 flex items-center justify-center gap-2", children: st.id === "approve" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "✓ 批准执行" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 拦截" })
+                    ] }) : st.id === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⚡ 快速派单" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "⚙ 团队调度" })
+                    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⏸ 暂停" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-200 transition-colors", children: "⇄ 换人" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setOpen(false), className: "bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-400 transition-colors", children: "✕ 终止" })
+                    ] }) }),
+                    !demo && sortedGlobalSessions.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "div",
                       {
-                        type: "button",
-                        onClick: () => {
-                          onOpenInbox();
-                          setOpen(false);
-                        },
-                        className: "flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
+                        "data-island-active-sessions": "true",
+                        className: "border-t border-white/[0.07] px-3.5 py-2.5 flex flex-col gap-1.5 max-h-56 overflow-y-auto [&::-webkit-scrollbar]:hidden",
                         children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 10 }),
-                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                            "收件箱",
-                            inboxBadgeCount > 0 ? ` (${inboxBadgeCount})` : "",
-                            " ↗"
-                          ] })
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between px-0.5 text-[10px] font-mono tracking-wider text-zinc-500", children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                              "全局活跃会话 · ",
+                              sortedGlobalSessions.length
+                            ] }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "等你回复 › 失败 › 已完成 › 运行中" })
+                          ] }),
+                          sortedGlobalSessions.slice(0, 8).map((row) => {
+                            const badge = BUCKET_BADGE_STYLE[row.bucket];
+                            const rowInbox = row.inboxItem;
+                            const canInlineExpand = row.bucket === "waiting_reply" && !!rowInbox && !!onResolveInboxItem;
+                            const isRowExpanded = !!rowInbox && expandedRowInboxId === rowInbox.id;
+                            return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                              "div",
+                              {
+                                "data-island-session-bucket": row.bucket,
+                                className: `rounded-xl border transition-colors ${row.isCurrent ? "bg-white/[0.06] border-white/[0.14]" : "bg-white/[0.025] border-white/[0.06] hover:bg-white/[0.055]"}`,
+                                children: [
+                                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 px-2.5 py-1.5", children: [
+                                    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                                      "button",
+                                      {
+                                        type: "button",
+                                        onClick: () => {
+                                          onSelectGlobalSession == null ? void 0 : onSelectGlobalSession(row);
+                                          closeAllIsland();
+                                        },
+                                        className: "flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer",
+                                        children: [
+                                          /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: row.botColor, size: 16 }),
+                                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+                                            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-medium text-zinc-100 truncate", children: row.title }),
+                                              row.isCurrent && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[9.5px] px-1 py-0.2 rounded bg-white/[0.08] text-zinc-400 shrink-0", children: "当前" })
+                                            ] }),
+                                            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10px] text-zinc-500 truncate", children: row.subtitle })
+                                          ] })
+                                        ]
+                                      }
+                                    ),
+                                    canInlineExpand && rowInbox ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                      "button",
+                                      {
+                                        type: "button",
+                                        onClick: () => setExpandedRowInboxId((cur) => cur === rowInbox.id ? null : rowInbox.id),
+                                        className: `text-[10px] px-2 py-0.5 rounded-full border shrink-0 cursor-pointer ${badge.className}`,
+                                        title: "展开就地回答",
+                                        children: isRowExpanded ? "收起" : badge.label
+                                      }
+                                    ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `text-[10px] px-2 py-0.5 rounded-full border shrink-0 ${badge.className}`, children: badge.label })
+                                  ] }),
+                                  isRowExpanded && rowInbox && onResolveInboxItem && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2.5 pb-2.5 pt-1 border-t border-white/[0.06]", children: [
+                                    rowInbox.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] text-zinc-400 mb-1.5 line-clamp-2", children: rowInbox.body }),
+                                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                      InlineOutpostControls,
+                                      {
+                                        item: rowInbox,
+                                        busy: !!(resolvingInboxIds == null ? void 0 : resolvingInboxIds[rowInbox.id]),
+                                        onResolve: handleQuickResolve,
+                                        onNavigate: onNavigateToInboxSource ? (target) => {
+                                          onNavigateToInboxSource(target);
+                                          closeAllIsland();
+                                        } : void 0,
+                                        onInputFocusChange: (focused) => {
+                                          inlineInputFocusedRef.current = focused;
+                                          if (focused) setOpen(true);
+                                        }
+                                      }
+                                    )
+                                  ] })
+                                ]
+                              },
+                              row.key
+                            );
+                          })
                         ]
                       }
-                    )
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
+                        visibleDockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: () => {
+                              onOpenBot(b.id);
+                              setOpen(false);
+                            },
+                            className: "relative",
+                            title: b.name,
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
+                              (demo ? b.status === "running" : b.status === "running" || b.id === working.id && !!onAbort) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                "span",
+                                {
+                                  className: "absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#020205]",
+                                  style: { backgroundColor: glow, boxShadow: `0 0 4px ${glow}` }
+                                }
+                              )
+                            ]
+                          },
+                          b.id
+                        )),
+                        hiddenDockCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: () => {
+                              onManageGroupMembers == null ? void 0 : onManageGroupMembers();
+                              setOpen(false);
+                            },
+                            className: "h-4 px-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[9.5px] font-mono text-zinc-300 flex items-center justify-center transition-colors cursor-pointer",
+                            title: `还有 ${hiddenDockCount} 位成员`,
+                            children: [
+                              "+",
+                              hiddenDockCount
+                            ]
+                          }
+                        )
+                      ] }),
+                      !demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                        (isOutpost ? topNeedsYou : isWorkingOutpost ? topInProgress : null) && onNavigateToInboxSource && (() => {
+                          const targetItem = isOutpost ? topNeedsYou : topInProgress;
+                          if (!targetItem || !(targetItem.session_id || targetItem.group_id || targetItem.bot_id)) return null;
+                          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                            "button",
+                            {
+                              type: "button",
+                              onClick: () => {
+                                onNavigateToInboxSource(targetItem);
+                                setOpen(false);
+                              },
+                              className: "flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer",
+                              title: "跳转到原项目对话",
+                              children: [
+                                /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 11 }),
+                                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "原对话" })
+                              ]
+                            }
+                          );
+                        })(),
+                        onOpenInbox && (inboxBadgeCount > 0 || isOutpost || isWorkingOutpost) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: () => {
+                              onOpenInbox();
+                              setOpen(false);
+                            },
+                            className: "flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] text-zinc-200 transition-colors cursor-pointer",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(Inbox, { size: 10 }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                                "收件箱",
+                                inboxBadgeCount > 0 ? ` (${inboxBadgeCount})` : "",
+                                " ↗"
+                              ] })
+                            ]
+                          }
+                        )
+                      ] }),
+                      demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono text-zinc-500", children: "4.2s · 3 tools" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: onCycleState,
+                            title: "遍历状态演示",
+                            className: "text-[10px] font-mono text-zinc-600 hover:text-zinc-300 transition-colors",
+                            children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
+                          }
+                        )
+                      ] })
+                    ] })
+                  ]
+                }
+              )
+            ]
+          }
+        ),
+        ctxOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: ctxRef, className: "absolute left-1/2 -translate-x-1/2 top-12 w-48 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  setBotMenuOpen((o) => !o);
+                  setLeaderMenuOpen(false);
+                },
+                className: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Settings2, { size: 13, strokeWidth: 1.75, className: "text-zinc-500" }),
+                    "配置 Bot"
                   ] }),
-                  demo && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono text-zinc-500", children: "4.2s · 3 tools" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        onClick: onCycleState,
-                        title: "遍历状态演示",
-                        className: "text-[10px] font-mono text-zinc-600 hover:text-zinc-300 transition-colors",
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
-                      }
-                    )
-                  ] })
-                ] })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, strokeWidth: 1.75, className: "text-zinc-600" })
+                ]
+              }
+            ),
+            botMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  onOpenBot(b.id);
+                  setCtxOpen(false);
+                  setBotMenuOpen(false);
+                },
+                className: "flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
+                  b.name
+                ]
+              },
+              b.id
+            )) })
+          ] }),
+          isGroup && onChangeGroupLeader && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  setLeaderMenuOpen((o) => !o);
+                  setBotMenuOpen(false);
+                },
+                className: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 13, strokeWidth: 1.75, className: "text-zinc-500" }),
+                    "切换 Leader"
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, strokeWidth: 1.75, className: "text-zinc-600" })
+                ]
+              }
+            ),
+            leaderMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-40 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  onChangeGroupLeader(b.id);
+                  setCtxOpen(false);
+                  setLeaderMenuOpen(false);
+                },
+                className: "flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2 min-w-0", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: b.name })
+                  ] }),
+                  b.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-[#F59E0B] shrink-0", children: "★" })
+                ]
+              },
+              b.id
+            )) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-t border-[#262626] my-1 mx-1.5" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => {
+                onAbort == null ? void 0 : onAbort();
+                setCtxOpen(false);
+              },
+              className: `w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${isRunning ? "text-[#F59E0B] hover:bg-[#F59E0B]/10" : "text-zinc-600 cursor-not-allowed"}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Pause, { size: 13, strokeWidth: 1.75 }),
+                "紧急暂停任务"
               ]
             }
           )
-        ]
-      }
-    ),
-    ctxOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: ctxRef, className: "absolute left-1/2 -translate-x-1/2 top-12 w-48 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              setBotMenuOpen((o) => !o);
-              setLeaderMenuOpen(false);
-            },
-            className: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Settings2, { size: 13, strokeWidth: 1.75, className: "text-zinc-500" }),
-                "配置 Bot"
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, strokeWidth: 1.75, className: "text-zinc-600" })
-            ]
-          }
-        ),
-        botMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-36 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              onOpenBot(b.id);
-              setCtxOpen(false);
-              setBotMenuOpen(false);
-            },
-            className: "flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
-              b.name
-            ]
-          },
-          b.id
-        )) })
-      ] }),
-      isGroup && onChangeGroupLeader && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              setLeaderMenuOpen((o) => !o);
-              setBotMenuOpen(false);
-            },
-            className: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 13, strokeWidth: 1.75, className: "text-zinc-500" }),
-                "切换 Leader"
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, strokeWidth: 1.75, className: "text-zinc-600" })
-            ]
-          }
-        ),
-        leaderMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute left-2 top-0 translate-x-full ml-1 w-40 bg-[#111114] border border-[#303035] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-10", children: dockBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              onChangeGroupLeader(b.id);
-              setCtxOpen(false);
-              setLeaderMenuOpen(false);
-            },
-            className: "flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1a1a1f] transition-colors",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2 min-w-0", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 16 }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: b.name })
-              ] }),
-              b.isLeader && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-[#F59E0B] shrink-0", children: "★" })
-            ]
-          },
-          b.id
-        )) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-t border-[#262626] my-1 mx-1.5" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => {
-            onAbort == null ? void 0 : onAbort();
-            setCtxOpen(false);
-          },
-          className: `w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${isRunning ? "text-[#F59E0B] hover:bg-[#F59E0B]/10" : "text-zinc-600 cursor-not-allowed"}`,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Pause, { size: 13, strokeWidth: 1.75 }),
-            "紧急暂停任务"
-          ]
-        }
-      )
-    ] })
-  ] });
+        ] })
+      ]
+    }
+  );
 }
 function TraceMenu({ showTrace, showHandoff, onToggleTrace, onToggleHandoff }) {
   const [open, setOpen] = reactExports.useState(false);
@@ -19285,6 +19705,8 @@ function TopBar({
   needsYouCount = 0,
   inboxBadgeCount = 0,
   resolvingInboxIds,
+  globalActiveSessions,
+  onSelectGlobalSession,
   onResolveInboxItem,
   onOpenInbox,
   onNavigateToInboxSource
@@ -19346,10 +19768,12 @@ function TopBar({
           topInProgress,
           needsYouCount,
           inboxBadgeCount,
+          globalActiveSessions,
           resolvingInboxIds,
           onResolveInboxItem,
           onOpenInbox,
           onNavigateToInboxSource,
+          onSelectGlobalSession,
           onManageGroupMembers,
           onChangeGroupLeader,
           onOpenProjectFiles: () => onOpenRightDrawer("files"),
@@ -22551,6 +22975,53 @@ function LiveHandoffStrip({ msg, bots }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" })
   ] });
 }
+function LiveCompactStrip({ msg }) {
+  const [expanded, setExpanded] = reactExports.useState(false);
+  const meta = msg.compactMeta;
+  if (!meta) return null;
+  const reasonLabel = meta.reason === "auto" ? "自动阈值压缩" : "手动 /compact";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-compact-record": "true",
+      className: "my-1 rounded-xl bg-[#111214] border border-[#10B981]/30 px-3.5 py-2.5 flex flex-col gap-1.5",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 text-[12px]", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/35 text-[#34D399] text-[10.5px] font-medium", children: reasonLabel }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-200 font-medium", children: [
+              "已压缩 ",
+              meta.compacted_count,
+              " 条历史 · 腾出 ",
+              meta.freed_tokens,
+              " tokens"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-zinc-500", children: [
+              "(",
+              meta.before_tokens,
+              " → ",
+              meta.after_tokens,
+              ")"
+            ] })
+          ] }),
+          meta.summary && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setExpanded((v) => !v),
+              className: "text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 cursor-pointer",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: expanded ? "收起摘要" : "查看摘要" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, className: `transition-transform ${expanded ? "rotate-180" : ""}` })
+              ]
+            }
+          )
+        ] }),
+        expanded && meta.summary && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-400 whitespace-pre-wrap leading-relaxed border-t border-[#262626] pt-1.5", children: meta.summary })
+      ]
+    }
+  );
+}
 function LiveApprovalCard({
   msg,
   onResolve
@@ -22587,14 +23058,14 @@ function LiveApprovalCard({
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] text-zinc-200 leading-relaxed", children: msg.approvalSummary || `请求执行工具 ${msg.approvalTool}` }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "text-[11px] font-mono text-zinc-400 bg-[#0A0A0A] border border-[#262626] rounded-lg px-2.5 py-2 overflow-x-auto whitespace-pre-wrap break-all", children: argsText }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-between pt-0.5", children: status === "pending" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-between gap-2 flex-wrap pt-0.5", children: status === "pending" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-[#F59E0B]", children: "等待你的审批确认后继续…" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-wrap", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
                 type: "button",
-                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "rejected")),
+                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "rejected", "once")),
                 className: "h-7 px-3 rounded-lg text-[11.5px] bg-[#0A0A0A] border border-[#262626] text-zinc-300 hover:border-[#EF4444]/60 hover:text-[#EF4444] transition-colors cursor-pointer",
                 children: "拒绝"
               }
@@ -22603,9 +23074,18 @@ function LiveApprovalCard({
               "button",
               {
                 type: "button",
-                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "approved")),
-                className: "h-7 px-3.5 rounded-lg text-[11.5px] bg-[#10B981] text-[#0A0A0A] font-medium hover:bg-[#34D399] transition-colors cursor-pointer",
-                children: "允许执行"
+                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "approved", "once")),
+                className: "h-7 px-3 rounded-lg text-[11.5px] bg-[#10B981] text-[#0A0A0A] font-medium hover:bg-[#34D399] transition-colors cursor-pointer",
+                children: "仅本次允许"
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: () => msg.approvalId && (onResolve == null ? void 0 : onResolve(msg.approvalId, "approved", "session")),
+                className: "h-7 px-3 rounded-lg text-[11.5px] bg-[#3B82F6]/20 border border-[#3B82F6]/45 text-[#93C5FD] font-medium hover:bg-[#3B82F6]/30 transition-colors cursor-pointer",
+                children: "本会话内允许"
               }
             )
           ] })
@@ -22613,7 +23093,7 @@ function LiveApprovalCard({
           "span",
           {
             className: `text-[11.5px] font-medium ${status === "approved" ? "text-[#10B981]" : "text-[#EF4444]"}`,
-            children: status === "approved" ? "✓ 已允许执行" : status === "timeout" ? "⏱ 审批超时已取消" : "✕ 已拒绝执行"
+            children: status === "approved" ? msg.approvalScope === "session" ? "✓ 已允许（本会话内自动放行）" : "✓ 已仅本次允许" : status === "timeout" ? "⏱ 审批超时已取消" : "✕ 已拒绝执行"
           }
         ) })
       ]
@@ -22730,6 +23210,9 @@ function MessageStream({
         if (msg.kind === "handoff") {
           if (!showHandoff) return null;
           return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveHandoffStrip, { msg, bots: allBots }, msg.id);
+        }
+        if (msg.kind === "bot" && msg.compactMeta) {
+          return /* @__PURE__ */ jsxRuntimeExports.jsx(LiveCompactStrip, { msg }, msg.id);
         }
         const msgBot = allBots.find((b) => b.id === msg.botId) ?? bot;
         return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -23019,23 +23502,60 @@ function modelSupportsReasoning(channel, agentId, modelId, modelLabel) {
   }
   return /(o1|o3|o4|gpt-5|reasoner|claude|gemini-2\.5|gemini-4)/.test(hint);
 }
-function ContextBattery({ used, onCompress, onClear }) {
+function formatCompactTokenCount(tokens) {
+  const n = Math.max(0, Math.round(tokens));
+  if (n < 1e3) return String(n);
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2).replace(/\.?0+$/, "")}M`;
+  return `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}k`;
+}
+function ContextBattery({ used, contextMetrics, compacting = false, onCompress, onClear }) {
   const [open, setOpen] = reactExports.useState(false);
-  const [charging, setCharging] = reactExports.useState(false);
-  const [flash, setFlash] = reactExports.useState(false);
+  const [hoverOpen, setHoverOpen] = reactExports.useState(false);
   const ref = reactExports.useRef(null);
-  const remaining = 1 - used;
-  const pct = Math.round(remaining * 100);
-  const color = pct >= 40 ? "#10B981" : pct >= 15 ? "#F59E0B" : "#EF4444";
-  const fillW = Math.round(remaining * 16);
-  const pulse = pct < 5 && !charging;
+  const hoverTimerRef = reactExports.useRef(null);
+  const usedTokens = (contextMetrics == null ? void 0 : contextMetrics.usedTokens) ?? Math.round(used * 128e3);
+  const limitTokens = Math.max(1, (contextMetrics == null ? void 0 : contextMetrics.limitTokens) ?? 128e3);
+  const usedRatio = Math.min(1, Math.max(0, usedTokens / limitTokens));
+  const usedPct = usedTokens > 0 && usedRatio * 100 < 1 ? 1 : Math.round(usedRatio * 100);
+  const color = usedPct < 60 ? "#10B981" : usedPct < 85 ? "#F59E0B" : "#EF4444";
+  const barWidthPct = usedTokens > 0 ? Math.max(4, Math.min(100, usedRatio * 100)) : 0;
+  const pulse = usedPct >= 90 && !compacting;
+  const cacheRead = (contextMetrics == null ? void 0 : contextMetrics.cacheReadTokens) ?? 0;
+  const cacheWrite = (contextMetrics == null ? void 0 : contextMetrics.cacheWriteTokens) ?? 0;
+  const uncachedInput = (contextMetrics == null ? void 0 : contextMetrics.uncachedInputTokens) ?? usedTokens;
+  const cacheTotal = cacheRead + cacheWrite + uncachedInput;
+  const cacheHitRate = cacheTotal > 0 ? Math.round(cacheRead / cacheTotal * 100) : 0;
+  const popoverOpen = open || hoverOpen;
+  function handleMouseEnter() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoverOpen(true);
+  }
+  function handleMouseLeave() {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setHoverOpen(false);
+    }, 180);
+  }
+  reactExports.useEffect(() => () => {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+  }, []);
   reactExports.useEffect(() => {
-    if (!open) return;
+    if (!popoverOpen) return;
     function onDown(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target)) {
+        setOpen(false);
+        setHoverOpen(false);
+      }
     }
     function onKey(e) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        setHoverOpen(false);
+      }
     }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -23043,92 +23563,125 @@ function ContextBattery({ used, onCompress, onClear }) {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [popoverOpen]);
   function doCompress() {
+    if (compacting) return;
     onCompress();
-    setFlash(true);
-    setCharging(true);
-    setTimeout(() => {
-      setCharging(false);
-      setFlash(false);
-    }, 3200);
   }
   function doClear() {
     onClear();
-    setFlash(true);
-    setCharging(true);
-    setTimeout(() => {
-      setCharging(false);
-      setFlash(false);
-    }, 3200);
+    setOpen(false);
+    setHoverOpen(false);
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref, className: "relative flex-shrink-0 flex items-center gap-1", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "button",
-      {
-        type: "button",
-        onClick: () => setOpen((o) => !o),
-        "aria-haspopup": "true",
-        "aria-expanded": open,
-        title: "上下文电量",
-        className: "flex items-center gap-1 rounded px-0.5 py-1 hover:bg-[#222222] transition-colors",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "30", height: "15", viewBox: "0 0 30 15", className: "cursor-pointer", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: "0.5", y: "0.5", width: "25", height: "14", rx: "3", ry: "3", fill: "none", stroke: "#3F3F46", strokeWidth: "1" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: "26", y: "4.5", width: "3", height: "6", rx: "1", ry: "1", fill: "#3F3F46" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: "2.5", y: "2.5", width: fillW, height: "10", rx: "2", ry: "2", fill: color, className: pulse ? "animate-pulse" : "" }),
-            charging && /* @__PURE__ */ jsxRuntimeExports.jsx("text", { x: "13", y: "11", textAnchor: "middle", fontSize: "9", fill: "white", className: "select-none", style: { animation: "pulse 1s ease-in-out infinite" }, children: "⚡" })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono tabular-nums", style: { color }, children: [
-            pct,
-            "%"
-          ] })
-        ]
-      }
-    ),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-9 right-0 w-56 bg-[#161616] border border-[#262626] rounded-xl px-3 py-2.5 shadow-2xl z-50 flex flex-col gap-2.5", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[12px] text-zinc-300", children: [
-        "上下文剩余 ",
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color }, className: "font-semibold", children: [
-          pct,
-          "%"
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-500 ml-1", children: [
-          "（已用 ",
-          Math.round(used * 128),
-          "k / 128k）"
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1 text-[11px] text-zinc-500", children: [
-        { label: "系统人设", frac: 0.08, color: "#6366F1" },
-        { label: "对话历史", frac: used * 0.78, color: "#3B82F6" },
-        { label: "挂载文件", frac: used * 0.14, color: "#8B5CF6" }
-      ].map((r) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-14 shrink-0", children: r.label }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-1.5 bg-[#262626] rounded-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full rounded-full", style: { width: `${Math.min(100, r.frac * 100)}%`, backgroundColor: r.color } }) })
-      ] }, r.label)) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex gap-2 pt-0.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      ref,
+      onMouseEnter: handleMouseEnter,
+      onMouseLeave: handleMouseLeave,
+      className: "relative flex-shrink-0 flex items-center",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
-            onClick: doCompress,
-            className: "flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors",
-            children: flash ? "压缩中…" : "一键压缩记忆"
+            "data-context-battery": "true",
+            onClick: () => setOpen((o) => !o),
+            "aria-haspopup": "true",
+            "aria-expanded": popoverOpen,
+            title: `上下文已用 ${usedPct}%（${formatCompactTokenCount(usedTokens)} / ${formatCompactTokenCount(limitTokens)}）`,
+            className: "flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-[#222222] transition-colors cursor-pointer",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-12 h-1.5 bg-[#262626] rounded-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "div",
+                {
+                  className: `h-full rounded-full transition-all duration-300 ${pulse ? "animate-pulse" : ""}`,
+                  style: { width: `${barWidthPct}%`, backgroundColor: color }
+                }
+              ) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono tabular-nums", style: { color }, children: compacting ? "压缩…" : `${usedPct}%` })
+            ]
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
+        popoverOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
           {
-            type: "button",
-            onClick: doClear,
-            className: "flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors",
-            children: flash ? "清空中…" : "一键清空"
+            "data-context-popover": "true",
+            className: "absolute bottom-9 right-0 w-64 bg-[#161616] border border-[#262626] rounded-xl px-3 py-2.5 shadow-2xl z-50 flex flex-col gap-2.5",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[12px] text-zinc-200", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                  "上下文占用 ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color }, className: "font-semibold font-mono", children: [
+                    usedPct,
+                    "%"
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] font-mono text-zinc-400", children: [
+                  formatCompactTokenCount(usedTokens),
+                  " / ",
+                  formatCompactTokenCount(limitTokens)
+                ] })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-1.5 bg-[#262626] rounded-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "div",
+                {
+                  className: "h-full rounded-full transition-all duration-300",
+                  style: { width: `${barWidthPct}%`, backgroundColor: color }
+                }
+              ) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-[#101012] border border-[#262626] px-2.5 py-2 flex flex-col gap-1.5 text-[11px]", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-400", children: "缓存命中率" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono font-medium text-[#10B981]", children: [
+                    cacheHitRate,
+                    "%",
+                    (contextMetrics == null ? void 0 : contextMetrics.isEstimated) ? "（估算）" : ""
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-3 gap-1 text-[10px] font-mono text-zinc-400", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded bg-[#161616] px-1.5 py-1 flex flex-col", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: "读" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-200", children: formatCompactTokenCount(cacheRead) })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded bg-[#161616] px-1.5 py-1 flex flex-col", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: "写" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-200", children: formatCompactTokenCount(cacheWrite) })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded bg-[#161616] px-1.5 py-1 flex flex-col", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500", children: "未缓存" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-200", children: formatCompactTokenCount(uncachedInput) })
+                  ] })
+                ] })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex gap-2 pt-0.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    "data-context-compact-btn": "true",
+                    disabled: compacting,
+                    onClick: doCompress,
+                    className: "flex-1 h-7 rounded-lg text-[11px] bg-[#10B981]/15 border border-[#10B981]/40 text-[#6EE7B7] hover:bg-[#10B981]/25 disabled:opacity-50 transition-colors cursor-pointer",
+                    children: compacting ? "压缩中…" : "压缩对话"
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: doClear,
+                    className: "flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer",
+                    children: "清空会话"
+                  }
+                )
+              ] })
+            ]
           }
         )
-      ] })
-    ] })
-  ] });
+      ]
+    }
+  );
 }
 function ModelSelector({
   isSingleChat = false,
@@ -23580,6 +24133,8 @@ function ChatComposer({
   running,
   disabled,
   ctxUsed,
+  contextMetrics,
+  compacting,
   onCompress,
   onClear,
   isSingleChat,
@@ -23702,6 +24257,14 @@ function ChatComposer({
   }
   const hasQueuedItems = ((queueState == null ? void 0 : queueState.items.length) ?? 0) > 0;
   const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && input.trim());
+  const showCompactHint = !!isSingleChat && !running && /^\/(c(o(m(p(a(c(t)?)?)?)?)?)?)?$/i.test(input.trim());
+  function triggerCompactSlash() {
+    if (running || disabled || compacting) return;
+    onSend("/compact");
+    setHistoryIdx(-1);
+    setInput("");
+    if (textareaRef.current) textareaRef.current.style.height = "";
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pb-4 pt-2 shrink-0 bg-[#0A0A0A]", children: [
     isSingleChat && hasQueuedItems && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-w-[1200px] w-full mx-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       InstructionQueueBar,
@@ -23720,6 +24283,25 @@ function ChatComposer({
       }
     ) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors", children: [
+      showCompactHint && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-12 bottom-full mb-2 w-72 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500", children: "斜杠指令" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            "data-slash-compact": "true",
+            onMouseDown: (e) => {
+              e.preventDefault();
+              triggerCompactSlash();
+            },
+            className: "flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[12px] text-[#10B981]", children: "/compact" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-400", children: "压缩历史上下文并释放 token" })
+            ]
+          }
+        )
+      ] }),
       mentionCandidates.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500", children: "选择要 @ 唤醒的 Bot" }),
         mentionCandidates.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -23826,7 +24408,16 @@ function ChatComposer({
               onRetry: onRetryModels
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ContextBattery, { used: ctxUsed, onCompress, onClear }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ContextBattery,
+            {
+              used: ctxUsed,
+              contextMetrics,
+              compacting,
+              onCompress,
+              onClear
+            }
+          ),
           showRunningQueueActions ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
@@ -24511,7 +25102,6 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   var _a, _b;
   const [showTrace, setShowTrace] = reactExports.useState(true);
   const [showHandoff, setShowHandoff] = reactExports.useState(true);
-  const [ctxUsed, setCtxUsed] = reactExports.useState(0.68);
   const [editMembersOpen, setEditMembersOpen] = reactExports.useState(false);
   const bots = useBotStore((s) => s.bots);
   const loadBots = useBotStore((s) => s.loadBots);
@@ -24526,6 +25116,12 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const singleToolDetail = useChatStreamStore((s) => s.toolDetail[selectedBotId] ?? "");
   const singleMessages = useChatStreamStore((s) => s.messages[activeSessionId] ?? EMPTY_MESSAGES);
   const singleRunning = useChatStreamStore((s) => !!s.controllers[selectedBotId]);
+  const allControllers = useChatStreamStore((s) => s.controllers);
+  const allPhases = useChatStreamStore((s) => s.phase);
+  const activeSessionByRun = useChatStreamStore((s) => s.activeSessionByRun);
+  const contextUsageBySession = useChatStreamStore((s) => s.contextUsageBySession);
+  const compactingBySession = useChatStreamStore((s) => s.compactingBySession);
+  const compactSession = useChatStreamStore((s) => s.compactSession);
   const groups = useChatStreamStore((s) => s.groups);
   const activeGroupId = useChatStreamStore((s) => s.activeGroupId);
   const groupMessages = useChatStreamStore((s) => s.groupMessages[activeGroupId] ?? EMPTY_MESSAGES);
@@ -24674,15 +25270,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     stopGroupStream();
   }, [stopGroupStream, stopStream]);
   function handleCompress() {
-    const start = ctxUsed;
-    const target = 0.18;
-    const steps = 30;
-    let i = 0;
-    const timer = setInterval(() => {
-      i++;
-      setCtxUsed(start - (start - target) * (i / steps));
-      if (i >= steps) clearInterval(timer);
-    }, 100);
+    if (isGroup) return;
+    void compactSession(activeSessionId, "manual");
   }
   function handleClear() {
     if (isGroup) {
@@ -24690,7 +25279,112 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     } else {
       createNewSession(selectedBotId, activeProjectId);
     }
-    setCtxUsed(0);
+  }
+  const effectiveModelId = isGroup ? null : (sessionOverride == null ? void 0 : sessionOverride.modelId) ?? selectedModel;
+  const storedMetrics = !isGroup ? contextUsageBySession[activeSessionId] : void 0;
+  const activeContextMetrics = storedMetrics ?? estimateLocalContextMetrics(messages, effectiveModelId);
+  const ctxUsed = activeContextMetrics.limitTokens > 0 ? Math.min(1, Math.max(0, activeContextMetrics.usedTokens / activeContextMetrics.limitTokens)) : 0;
+  const compactingCurrent = !isGroup && !!compactingBySession[activeSessionId];
+  const globalActiveSessions = (() => {
+    const bucketRank = {
+      waiting_reply: 0,
+      failed: 1,
+      completed: 2,
+      running: 3
+    };
+    const map = /* @__PURE__ */ new Map();
+    function putItem(candidate) {
+      const existing = map.get(candidate.key);
+      if (!existing) {
+        map.set(candidate.key, candidate);
+        return;
+      }
+      if (bucketRank[candidate.bucket] < bucketRank[existing.bucket]) {
+        map.set(candidate.key, candidate);
+      } else if (bucketRank[candidate.bucket] === bucketRank[existing.bucket] && (candidate.updatedAt || "").localeCompare(existing.updatedAt || "") > 0) {
+        map.set(candidate.key, candidate);
+      }
+    }
+    const botById = new Map(bots.map((b) => [b.id, b]));
+    const projById = new Map(projects.map((p) => [p.id, p]));
+    const sessById = new Map(sessions.map((s) => [s.session_id, s]));
+    for (const [bid, ctrl] of Object.entries(allControllers)) {
+      if (!ctrl) continue;
+      const sid = activeSessionByRun[bid] ?? `skybot-${bid}`;
+      const bRec = botById.get(bid);
+      const sMeta = sessById.get(sid);
+      const pMeta = (sMeta == null ? void 0 : sMeta.project_id) ? projById.get(sMeta.project_id) : void 0;
+      const phaseNow = allPhases[bid] ?? "thinking";
+      putItem({
+        key: `session:${sid}`,
+        bucket: "running",
+        title: (sMeta == null ? void 0 : sMeta.title) || `${(bRec == null ? void 0 : bRec.name) ?? bid} 对话`,
+        subtitle: `${(pMeta == null ? void 0 : pMeta.name) || "个人对话"} · ${(bRec == null ? void 0 : bRec.name) ?? bid} · ${phaseNow === "tool_running" ? "调用工具中" : "运行中"}`,
+        botId: bid,
+        botName: (bRec == null ? void 0 : bRec.name) ?? bid,
+        botColor: (bRec == null ? void 0 : bRec.theme_color) ?? "#10B981",
+        sessionId: sid,
+        projectId: (sMeta == null ? void 0 : sMeta.project_id) ?? null,
+        updatedAt: "9999-12-31T23:59:59Z",
+        isCurrent: !isGroup && activeSessionId === sid
+      });
+    }
+    if (groupRunning) {
+      const gMeta = groups.find((g) => g.id === activeGroupId);
+      const gProj = (gMeta == null ? void 0 : gMeta.project_id) ? projById.get(gMeta.project_id) : void 0;
+      const gBot = (groupActiveBotId ? botById.get(groupActiveBotId) : void 0) ?? groupLeaderRecord;
+      putItem({
+        key: `group:${activeGroupId}`,
+        bucket: "running",
+        title: (gMeta == null ? void 0 : gMeta.name) || "团队群聊",
+        subtitle: `${(gProj == null ? void 0 : gProj.name) || "项目群聊"} · ${(gBot == null ? void 0 : gBot.name) ?? "群聊协作"} 运行中`,
+        botId: gBot == null ? void 0 : gBot.id,
+        botName: (gBot == null ? void 0 : gBot.name) ?? "群聊",
+        botColor: (gBot == null ? void 0 : gBot.theme_color) ?? "#22D3EE",
+        groupId: activeGroupId,
+        projectId: (gMeta == null ? void 0 : gMeta.project_id) ?? null,
+        updatedAt: "9999-12-31T23:59:59Z",
+        isCurrent: isGroup
+      });
+    }
+    for (const it of inboxItems) {
+      if (it.status === "archived" || it.status === "done") continue;
+      let bucket = null;
+      if (it.status === "needs_you") bucket = "waiting_reply";
+      else if (it.status === "in_progress") bucket = "running";
+      else if (it.kind === "error" || it.failed) bucket = "failed";
+      else if (it.status === "unread") bucket = "completed";
+      if (!bucket) continue;
+      const bRec = it.bot_id ? botById.get(it.bot_id) : void 0;
+      const rowKey = it.group_id ? `group:${it.group_id}` : it.session_id ? `session:${it.session_id}` : `inbox:${it.id}`;
+      putItem({
+        key: rowKey,
+        bucket,
+        title: it.title,
+        subtitle: `${it.project_name || "个人对话"} · ${it.bot_name || (bRec == null ? void 0 : bRec.name) || "Skybot"}`,
+        botId: it.bot_id ?? void 0,
+        botName: it.bot_name || (bRec == null ? void 0 : bRec.name) || "Skybot",
+        botColor: (bRec == null ? void 0 : bRec.theme_color) ?? (bucket === "failed" ? "#EF4444" : "#10B981"),
+        sessionId: it.session_id ?? null,
+        groupId: it.group_id ?? null,
+        projectId: it.project_id ?? null,
+        updatedAt: it.updated_at || it.created_at || "",
+        inboxItem: it,
+        isCurrent: it.group_id ? isGroup && activeGroupId === it.group_id : !isGroup && !!it.session_id && activeSessionId === it.session_id
+      });
+    }
+    return sortGlobalIslandItems(Array.from(map.values()));
+  })();
+  function handleSelectGlobalSession(row) {
+    if (row.groupId) {
+      openGroupChat(row.groupId);
+    } else if (row.sessionId || row.botId) {
+      openSingleChat(row.botId ?? selectedBotId, row.sessionId ?? void 0, row.projectId ?? null);
+    } else if (row.inboxItem) {
+      openInboxItem(row.inboxItem.id);
+      return;
+    }
+    setActiveView("chat");
   }
   function handleNavigateFromOutpost(item) {
     if (item.group_id) {
@@ -24804,12 +25498,14 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             topInProgress,
             needsYouCount: inboxCounts.needs_you,
             inboxBadgeCount: inboxCounts.badge,
+            globalActiveSessions,
             resolvingInboxIds,
             onResolveInboxItem: (item, payload) => {
               void resolveInboxItem(item, payload);
             },
             onOpenInbox: () => setActiveView("inbox"),
-            onNavigateToInboxSource: handleNavigateFromOutpost
+            onNavigateToInboxSource: handleNavigateFromOutpost,
+            onSelectGlobalSession: handleSelectGlobalSession
           }
         ),
         (bannerProject || isTaskSubSession || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch)) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pt-[64px] pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0", children: [
@@ -24886,8 +25582,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             groupName: activeGroup == null ? void 0 : activeGroup.name,
             groupMembers,
             onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
-            onResolveApproval: (approvalId, decision) => {
-              void resolveApproval(approvalId, decision);
+            onResolveApproval: (approvalId, decision, scope) => {
+              void resolveApproval(approvalId, decision, scope);
             },
             onRetry: !isGroup && phase === "error" && lastMessage ? () => {
               void retryLastError(lastMessage.id);
@@ -24961,6 +25657,8 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             running,
             disabled: false,
             ctxUsed,
+            contextMetrics: activeContextMetrics,
+            compacting: compactingCurrent,
             onCompress: handleCompress,
             onClear: handleClear,
             isSingleChat: !isGroup,

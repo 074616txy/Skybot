@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Generator
 
+from app.core.context_compact import build_context_metrics
 from app.core.usage_ledger import usage_ledger
 
 logger = logging.getLogger(__name__)
@@ -567,6 +568,15 @@ def _stream_antigravity_acp_chat(
             chosen_option_id: str | None = None
             if permission_mode == "full_access" and not tool_call_id.startswith("interaction_"):
                 chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=False)
+            elif (
+                not tool_call_id.startswith("interaction_")
+                and approval_manager is not None
+                and approval_manager.is_session_allowed(
+                    skybot_session_id,
+                    str(tool_call.get("title") or tool_call.get("name") or "agy:action"),
+                )
+            ):
+                chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=True)
             elif approval_manager is not None and options:
                 tool_title = str(tool_call.get("title") or tool_call.get("name") or "agy:action")
                 raw_input = tool_call.get("rawInput") if isinstance(tool_call.get("rawInput"), dict) else {}
@@ -911,7 +921,14 @@ def _stream_antigravity_acp_chat(
             on_complete(final_answer)
 
         _record("ok")
-        yield {"type": "done", "answer": final_answer, "trace": trace, **meta}
+        ctx_metrics = build_context_metrics(
+            messages=[{"role": "user", "content": prompt}, {"role": "assistant", "content": final_answer}],
+            system_prompt=None,
+            model_id=model_id,
+            provider=spec.id,
+            usage=None,
+        )
+        yield {"type": "done", "answer": final_answer, "trace": trace, **ctx_metrics, **meta}
 
     except GeneratorExit:
         if proc and proc.poll() is None:
@@ -1231,7 +1248,14 @@ def stream_local_cli_chat(
             on_complete(final_answer)
 
         _record_cli("ok", dur_ms=duration_ms, usage=cli_usage)
-        yield {"type": "done", "answer": final_answer, "trace": trace, **meta}
+        ctx_metrics = build_context_metrics(
+            messages=[*history, {"role": "user", "content": question}, {"role": "assistant", "content": final_answer}],
+            system_prompt=system_prompt,
+            model_id=model_id,
+            provider=spec.id,
+            usage=cli_usage or None,
+        )
+        yield {"type": "done", "answer": final_answer, "trace": trace, **ctx_metrics, **meta}
 
     except GeneratorExit:
         if proc and proc.poll() is None:

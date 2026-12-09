@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { GitBranch } from 'lucide-react'
-import { TopBar } from './StatusIsland'
+import { TopBar, sortGlobalIslandItems, type GlobalIslandBucket, type GlobalIslandSessionItem } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
 import { WelcomeEmptyState } from './WelcomeEmptyState'
 import { ForkSessionModal, RollbackSessionModal } from './SessionOpsModals'
 import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
-import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore'
+import { useChatStreamStore, DEFAULT_BOT_ID, estimateLocalContextMetrics } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
@@ -33,7 +33,6 @@ export interface ChatWorkspaceProps {
 export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const [showTrace, setShowTrace] = useState(true)
   const [showHandoff, setShowHandoff] = useState(true)
-  const [ctxUsed, setCtxUsed] = useState(0.68)
   const [editMembersOpen, setEditMembersOpen] = useState(false)
 
   const bots = useBotStore(s => s.bots)
@@ -52,6 +51,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const singleToolDetail = useChatStreamStore(s => s.toolDetail[selectedBotId] ?? '')
   const singleMessages = useChatStreamStore(s => s.messages[activeSessionId] ?? EMPTY_MESSAGES)
   const singleRunning = useChatStreamStore(s => !!s.controllers[selectedBotId])
+  const allControllers = useChatStreamStore(s => s.controllers)
+  const allPhases = useChatStreamStore(s => s.phase)
+  const activeSessionByRun = useChatStreamStore(s => s.activeSessionByRun)
+  const contextUsageBySession = useChatStreamStore(s => s.contextUsageBySession)
+  const compactingBySession = useChatStreamStore(s => s.compactingBySession)
+  const compactSession = useChatStreamStore(s => s.compactSession)
 
   // P2 群聊状态
   const groups = useChatStreamStore(s => s.groups)
@@ -247,15 +252,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   }, [stopGroupStream, stopStream])
 
   function handleCompress() {
-    const start = ctxUsed
-    const target = 0.18
-    const steps = 30
-    let i = 0
-    const timer = setInterval(() => {
-      i++
-      setCtxUsed(start - (start - target) * (i / steps))
-      if (i >= steps) clearInterval(timer)
-    }, 100)
+    if (isGroup) return
+    void compactSession(activeSessionId, 'manual')
   }
 
   function handleClear() {
@@ -264,7 +262,132 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     } else {
       createNewSession(selectedBotId, activeProjectId)
     }
-    setCtxUsed(0)
+  }
+
+  const effectiveModelId = isGroup ? null : (sessionOverride?.modelId ?? selectedModel)
+  const storedMetrics = !isGroup ? contextUsageBySession[activeSessionId] : undefined
+  const activeContextMetrics = storedMetrics ?? estimateLocalContextMetrics(messages, effectiveModelId)
+  const ctxUsed = activeContextMetrics.limitTokens > 0
+    ? Math.min(1, Math.max(0, activeContextMetrics.usedTokens / activeContextMetrics.limitTokens))
+    : 0
+  const compactingCurrent = !isGroup && !!compactingBySession[activeSessionId]
+
+  const globalActiveSessions = (() => {
+    const bucketRank: Record<GlobalIslandBucket, number> = {
+      waiting_reply: 0,
+      failed: 1,
+      completed: 2,
+      running: 3,
+    }
+    const map = new Map<string, GlobalIslandSessionItem>()
+    function putItem(candidate: GlobalIslandSessionItem) {
+      const existing = map.get(candidate.key)
+      if (!existing) {
+        map.set(candidate.key, candidate)
+        return
+      }
+      if (bucketRank[candidate.bucket] < bucketRank[existing.bucket]) {
+        map.set(candidate.key, candidate)
+      } else if (
+        bucketRank[candidate.bucket] === bucketRank[existing.bucket]
+        && (candidate.updatedAt || '').localeCompare(existing.updatedAt || '') > 0
+      ) {
+        map.set(candidate.key, candidate)
+      }
+    }
+
+    const botById = new Map(bots.map(b => [b.id, b]))
+    const projById = new Map(projects.map(p => [p.id, p]))
+    const sessById = new Map(sessions.map(s => [s.session_id, s]))
+
+    for (const [bid, ctrl] of Object.entries(allControllers)) {
+      if (!ctrl) continue
+      const sid = activeSessionByRun[bid] ?? `skybot-${bid}`
+      const bRec = botById.get(bid)
+      const sMeta = sessById.get(sid)
+      const pMeta = sMeta?.project_id ? projById.get(sMeta.project_id) : undefined
+      const phaseNow = allPhases[bid] ?? 'thinking'
+      putItem({
+        key: `session:${sid}`,
+        bucket: 'running',
+        title: sMeta?.title || `${bRec?.name ?? bid} 对话`,
+        subtitle: `${pMeta?.name || '个人对话'} · ${bRec?.name ?? bid} · ${phaseNow === 'tool_running' ? '调用工具中' : '运行中'}`,
+        botId: bid,
+        botName: bRec?.name ?? bid,
+        botColor: bRec?.theme_color ?? '#10B981',
+        sessionId: sid,
+        projectId: sMeta?.project_id ?? null,
+        updatedAt: '9999-12-31T23:59:59Z',
+        isCurrent: !isGroup && activeSessionId === sid,
+      })
+    }
+
+    if (groupRunning) {
+      const gMeta = groups.find(g => g.id === activeGroupId)
+      const gProj = gMeta?.project_id ? projById.get(gMeta.project_id) : undefined
+      const gBot = (groupActiveBotId ? botById.get(groupActiveBotId) : undefined) ?? groupLeaderRecord
+      putItem({
+        key: `group:${activeGroupId}`,
+        bucket: 'running',
+        title: gMeta?.name || '团队群聊',
+        subtitle: `${gProj?.name || '项目群聊'} · ${gBot?.name ?? '群聊协作'} 运行中`,
+        botId: gBot?.id,
+        botName: gBot?.name ?? '群聊',
+        botColor: gBot?.theme_color ?? '#22D3EE',
+        groupId: activeGroupId,
+        projectId: gMeta?.project_id ?? null,
+        updatedAt: '9999-12-31T23:59:59Z',
+        isCurrent: isGroup,
+      })
+    }
+
+    for (const it of inboxItems) {
+      if (it.status === 'archived' || it.status === 'done') continue
+      let bucket: GlobalIslandBucket | null = null
+      if (it.status === 'needs_you') bucket = 'waiting_reply'
+      else if (it.status === 'in_progress') bucket = 'running'
+      else if (it.kind === 'error' || it.failed) bucket = 'failed'
+      else if (it.status === 'unread') bucket = 'completed'
+      if (!bucket) continue
+
+      const bRec = it.bot_id ? botById.get(it.bot_id) : undefined
+      const rowKey = it.group_id
+        ? `group:${it.group_id}`
+        : it.session_id
+          ? `session:${it.session_id}`
+          : `inbox:${it.id}`
+      putItem({
+        key: rowKey,
+        bucket,
+        title: it.title,
+        subtitle: `${it.project_name || '个人对话'} · ${it.bot_name || bRec?.name || 'Skybot'}`,
+        botId: it.bot_id ?? undefined,
+        botName: it.bot_name || bRec?.name || 'Skybot',
+        botColor: bRec?.theme_color ?? (bucket === 'failed' ? '#EF4444' : '#10B981'),
+        sessionId: it.session_id ?? null,
+        groupId: it.group_id ?? null,
+        projectId: it.project_id ?? null,
+        updatedAt: it.updated_at || it.created_at || '',
+        inboxItem: it,
+        isCurrent: it.group_id
+          ? (isGroup && activeGroupId === it.group_id)
+          : (!isGroup && !!it.session_id && activeSessionId === it.session_id),
+      })
+    }
+
+    return sortGlobalIslandItems(Array.from(map.values()))
+  })()
+
+  function handleSelectGlobalSession(row: GlobalIslandSessionItem) {
+    if (row.groupId) {
+      openGroupChat(row.groupId)
+    } else if (row.sessionId || row.botId) {
+      openSingleChat(row.botId ?? selectedBotId, row.sessionId ?? undefined, row.projectId ?? null)
+    } else if (row.inboxItem) {
+      openInboxItem(row.inboxItem.id)
+      return
+    }
+    setActiveView('chat')
   }
 
   function handleNavigateFromOutpost(item: InboxItemRecord) {
@@ -379,10 +502,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         topInProgress={topInProgress}
         needsYouCount={inboxCounts.needs_you}
         inboxBadgeCount={inboxCounts.badge}
+        globalActiveSessions={globalActiveSessions}
         resolvingInboxIds={resolvingInboxIds}
         onResolveInboxItem={(item, payload) => { void resolveInboxItem(item, payload) }}
         onOpenInbox={() => setActiveView('inbox')}
         onNavigateToInboxSource={handleNavigateFromOutpost}
+        onSelectGlobalSession={handleSelectGlobalSession}
       />
       {/* 项目上下文提示条、助手事项子会话提示条、分叉来源与 Worktree 状态条 */}
       {(bannerProject || isTaskSubSession || !!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch) && (
@@ -461,7 +586,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         groupName={activeGroup?.name}
         groupMembers={groupMembers}
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
-        onResolveApproval={(approvalId, decision) => { void resolveApproval(approvalId, decision) }}
+        onResolveApproval={(approvalId, decision, scope) => { void resolveApproval(approvalId, decision, scope) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
         hasTopBanner={!!bannerProject || isTaskSubSession || (!isGroup && (!!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch))}
         running={running}
@@ -516,6 +641,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         running={running}
         disabled={false}
         ctxUsed={ctxUsed}
+        contextMetrics={activeContextMetrics}
+        compacting={compactingCurrent}
         onCompress={handleCompress}
         onClear={handleClear}
         isSingleChat={!isGroup}

@@ -94,6 +94,7 @@ class InboxCreateRequest(BaseModel):
 class InboxResolveRequest(BaseModel):
     option_id: str | None = None
     decision: Literal["approved", "rejected"] | None = None
+    approval_scope: Literal["once", "session"] = "once"
     reply_text: str = Field(default="", max_length=2000)
     mark_done: bool = True
     resume_bot: bool = True

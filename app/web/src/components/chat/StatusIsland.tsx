@@ -11,6 +11,224 @@ import { OrbAvatar3D } from './OrbAvatar3D'
 // 记录已自动弹出的阻塞事项 key（id:updated_at），防止轮询时对用户手动暂存收起的事项反复打扰
 const AUTO_POPPED_KEYS = new Set<string>()
 
+export type GlobalIslandBucket = 'waiting_reply' | 'failed' | 'completed' | 'running'
+
+export interface GlobalIslandSessionItem {
+  key: string
+  bucket: GlobalIslandBucket
+  title: string
+  subtitle: string
+  botId?: string
+  botName: string
+  botColor: string
+  sessionId?: string | null
+  groupId?: string | null
+  projectId?: string | null
+  updatedAt: string
+  inboxItem?: InboxItemRecord
+  isCurrent?: boolean
+}
+
+const ISLAND_BUCKET_ORDER: Record<GlobalIslandBucket, number> = {
+  waiting_reply: 0,
+  failed: 1,
+  completed: 2,
+  running: 3,
+}
+
+export function sortGlobalIslandItems(items: GlobalIslandSessionItem[]): GlobalIslandSessionItem[] {
+  return [...items].sort((a, b) => {
+    const bDiff = ISLAND_BUCKET_ORDER[a.bucket] - ISLAND_BUCKET_ORDER[b.bucket]
+    if (bDiff !== 0) return bDiff
+    return (b.updatedAt || '').localeCompare(a.updatedAt || '')
+  })
+}
+
+const BUCKET_BADGE_STYLE: Record<GlobalIslandBucket, { label: string; className: string }> = {
+  waiting_reply: { label: '等你回复', className: 'bg-[#F59E0B]/15 text-[#FCD34D] border-[#F59E0B]/35' },
+  failed: { label: '失败', className: 'bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/35' },
+  completed: { label: '已完成', className: 'bg-[#10B981]/15 text-[#6EE7B7] border-[#10B981]/35' },
+  running: { label: '运行中', className: 'bg-[#22D3EE]/15 text-[#67E8F9] border-[#22D3EE]/35' },
+}
+
+function isComplexOutpostItem(item: InboxItemRecord): boolean {
+  if (item.options.length > 4) return true
+  if ((item.body || '').trim().length > 260) return true
+  return false
+}
+
+function InlineOutpostControls({
+  item,
+  busy,
+  onResolve,
+  onNavigate,
+  onInputFocusChange,
+}: {
+  item: InboxItemRecord
+  busy: boolean
+  onResolve: (item: InboxItemRecord, payload: InboxResolvePayload) => void
+  onNavigate?: (item: InboxItemRecord) => void
+  onInputFocusChange?: (focused: boolean) => void
+}) {
+  const [replyText, setReplyText] = useState('')
+
+  function submitInlineText() {
+    const trimmed = replyText.trim()
+    if (!trimmed || busy) return
+    onResolve(item, {
+      option_id: 'reply',
+      decision: 'approved',
+      reply_text: trimmed,
+      resume_bot: true,
+    })
+    setReplyText('')
+  }
+
+  if (item.kind === 'approval') {
+    return (
+      <div data-island-inline-reply="true" className="flex flex-wrap items-center justify-center gap-1.5">
+        <button
+          type="button"
+          data-island-approve-once="true"
+          disabled={busy}
+          onClick={() => onResolve(item, { decision: 'approved', option_id: 'approved', approval_scope: 'once' })}
+          className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
+        >
+          ✓ 仅本次允许
+        </button>
+        <button
+          type="button"
+          data-island-approve-session="true"
+          disabled={busy}
+          onClick={() => onResolve(item, {
+            decision: 'approved',
+            option_id: 'approved_session',
+            approval_scope: 'session',
+            reply_text: '本会话内允许',
+          })}
+          className="bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 disabled:opacity-50 border border-[#3B82F6]/45 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#93C5FD] transition-colors cursor-pointer"
+        >
+          ✓ 本会话内允许
+        </button>
+        <button
+          type="button"
+          data-island-approve-reject="true"
+          disabled={busy}
+          onClick={() => onResolve(item, { decision: 'rejected', option_id: 'rejected', approval_scope: 'once' })}
+          className="bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer"
+        >
+          ✕ 拒绝
+        </button>
+      </div>
+    )
+  }
+
+  if (isComplexOutpostItem(item)) {
+    return (
+      <div data-island-inline-reply="true" className="flex items-center justify-center gap-2">
+        {onNavigate && (
+          <button
+            type="button"
+            data-island-goto-session="true"
+            onClick={() => onNavigate(item)}
+            className="bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/40 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#FCD34D] transition-colors cursor-pointer inline-flex items-center gap-1"
+          >
+            <ArrowUpRight size={12} />
+            <span>去会话里回答</span>
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  if (item.options.length > 0) {
+    return (
+      <div data-island-inline-reply="true" className="flex flex-wrap items-center justify-center gap-1.5">
+        {item.options.slice(0, 4).map(opt => {
+          const isPrimary = opt.recommended || opt.style === 'primary'
+          const isDanger = opt.style === 'danger'
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={busy}
+              onClick={() => onResolve(item, { option_id: opt.id, resume_bot: true })}
+              className={[
+                'rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border',
+                isPrimary
+                  ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium'
+                  : isDanger
+                    ? 'bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200',
+              ].join(' ')}
+            >
+              {opt.label}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+
+  return (
+    <div data-island-inline-reply="true" className="w-full flex flex-col gap-1.5">
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={replyText}
+          onChange={e => setReplyText(e.target.value)}
+          onFocus={() => onInputFocusChange?.(true)}
+          onBlur={() => onInputFocusChange?.(false)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              submitInlineText()
+            }
+          }}
+          placeholder="就地输入一句回复，回车直接继续…"
+          className="flex-1 h-7 px-2.5 rounded-full bg-white/[0.06] border border-white/[0.12] focus:border-[#10B981]/60 outline-none text-[11px] text-zinc-100 placeholder:text-zinc-500"
+        />
+        <button
+          type="button"
+          disabled={busy || !replyText.trim()}
+          onClick={submitInlineText}
+          className="h-7 px-3 rounded-full bg-[#10B981]/20 hover:bg-[#10B981]/30 disabled:opacity-40 border border-[#10B981]/45 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer shrink-0"
+        >
+          直答
+        </button>
+      </div>
+      <div className="flex items-center justify-center gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onResolve(item, { option_id: 'confirm', decision: 'approved', resume_bot: true })}
+          className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3 py-1 text-[10.5px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
+        >
+          ✓ 确认继续
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onResolve(item, { option_id: 'defer', decision: 'rejected', resume_bot: false })}
+          className="bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3 py-1 text-[10.5px] text-zinc-300 transition-colors cursor-pointer"
+        >
+          ✕ 暂缓
+        </button>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={() => onNavigate(item)}
+            className="text-[10.5px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-0.5 cursor-pointer"
+          >
+            <span>去会话里回答</span>
+            <ArrowUpRight size={10} />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export interface ChatWorkspaceCallbacks {
   onOpenRightDrawer: (tab: 'bot' | 'files', botId?: string) => void
 }
@@ -259,8 +477,8 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
 function IslandPill({
   st, demo, bot, avatarBot, teamBots, isGroup = false, groupName, projectName, groupMembers, groupRelayChain,
   subOverride, isOutpost, isWorkingOutpost, topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0,
-  resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
-  onManageGroupMembers, onChangeGroupLeader, onOpenProjectFiles,
+  globalActiveSessions, resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
+  onSelectGlobalSession, onManageGroupMembers, onChangeGroupLeader, onOpenProjectFiles,
   onCycleState, onOpenBot, onAbort,
 }: {
   st: IslandState
@@ -280,10 +498,12 @@ function IslandPill({
   topInProgress?: InboxItemRecord | null
   needsYouCount?: number
   inboxBadgeCount?: number
+  globalActiveSessions?: GlobalIslandSessionItem[]
   resolvingInboxIds?: Record<string, boolean>
   onResolveInboxItem?: (item: InboxItemRecord, payload: InboxResolvePayload) => void
   onOpenInbox?: () => void
   onNavigateToInboxSource?: (item: InboxItemRecord) => void
+  onSelectGlobalSession?: (session: GlobalIslandSessionItem) => void
   onManageGroupMembers?: () => void
   onChangeGroupLeader?: (leaderId: string) => void
   onOpenProjectFiles?: () => void
@@ -292,6 +512,8 @@ function IslandPill({
   onAbort?: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const [hoverOpen, setHoverOpen] = useState(false)
+  const [expandedRowInboxId, setExpandedRowInboxId] = useState<string | null>(null)
   const [rendered, setRendered] = useState(false)
   const [closing, setClosing] = useState(false)
   const [pressing, setPressing] = useState(false)
@@ -302,10 +524,45 @@ function IslandPill({
   const cardRef = useRef<HTMLDivElement>(null)
   const ctxRef  = useRef<HTMLDivElement>(null)
   const closeTimerRef = useRef<number | null>(null)
+  const hoverTimerRef = useRef<number | null>(null)
+  const inlineInputFocusedRef = useRef(false)
   const renderedRef = useRef(rendered)
   renderedRef.current = rendered
 
+  const expanded = open || hoverOpen
   const { glow } = st
+
+  function closeAllIsland() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+      hoverTimerRef.current = null
+    }
+    setOpen(false)
+    setHoverOpen(false)
+    setExpandedRowInboxId(null)
+  }
+
+  function handleMouseEnterIsland() {
+    if (ctxOpen) return
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+      hoverTimerRef.current = null
+    }
+    setHoverOpen(true)
+  }
+
+  function handleMouseLeaveIsland() {
+    if (inlineInputFocusedRef.current) return
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null
+      if (!inlineInputFocusedRef.current) {
+        setHoverOpen(false)
+      }
+    }, 240)
+  }
 
   // 新待你处理事项到达时自动弹窗一次（被手动收起后保持状态不打扰，更新后会再次提醒）
   const outpostPopKey = !demo && isOutpost && topNeedsYou
@@ -320,13 +577,20 @@ function IslandPill({
     }
   }, [outpostPopKey])
 
+  useEffect(() => () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+      hoverTimerRef.current = null
+    }
+  }, [])
+
   // 展开与退场双阶段动画控制
   useEffect(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
       closeTimerRef.current = null
     }
-    if (open) {
+    if (expanded) {
       setClosing(false)
       setRendered(true)
       const t = window.setTimeout(() => setInnerVisible(true), 95)
@@ -347,23 +611,23 @@ function IslandPill({
         }
       }
     }
-  }, [open])
+  }, [expanded])
 
   // 点击空白暂存收起（未回应条目仍保持 APPROVE / NEEDS YOU 状态，点击小药丸可再唤醒）
   useEffect(() => {
     function close(e: MouseEvent) {
-      if (cardRef.current && !cardRef.current.contains(e.target as Node)) setOpen(false)
+      if (cardRef.current && !cardRef.current.contains(e.target as Node)) closeAllIsland()
       if (ctxRef.current  && !ctxRef.current.contains(e.target as Node))  setCtxOpen(false)
     }
-    if (open || ctxOpen) document.addEventListener('mousedown', close)
+    if (expanded || ctxOpen) document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
-  }, [open, ctxOpen])
+  }, [expanded, ctxOpen])
 
   const pillShadow = [
     'inset 0 1px 0.5px rgba(255,255,255,0.22)',
     'inset 0 -2px 4px rgba(0,0,0,0.9)',
-    `0 0 0 1px ${open ? `${glow}dd` : `${glow}aa`}`,
-    `0 0 ${open ? '24px' : '18px'} ${open ? `${glow}78` : `${glow}5a`}`,
+    `0 0 0 1px ${expanded ? `${glow}dd` : `${glow}aa`}`,
+    `0 0 ${expanded ? '24px' : '18px'} ${expanded ? `${glow}78` : `${glow}5a`}`,
     '0 14px 32px rgba(0,0,0,0.92)',
   ].join(', ')
 
@@ -381,28 +645,48 @@ function IslandPill({
     : st.label
   const memberById = new Map<string, TeamBot>(dockBots.map(m => [m.id, m]))
   const activeRelayChain = !demo && isGroup && groupRelayChain && groupRelayChain.length > 0 ? groupRelayChain : null
+  const sortedGlobalSessions = !demo && globalActiveSessions?.length
+    ? sortGlobalIslandItems(globalActiveSessions)
+    : []
 
   function handleQuickResolve(item: InboxItemRecord, payload: InboxResolvePayload) {
+    inlineInputFocusedRef.current = false
     onResolveInboxItem?.(item, payload)
-    setOpen(false)
+    closeAllIsland()
   }
 
   // 小岛尺寸：clamp 用内联 style
   const pillW = 'clamp(188px, 18.5%, 244px)'
   // 大岛尺寸
-  const cardW = 'clamp(340px, 36%, 440px)'
+  const cardW = 'clamp(360px, 38%, 460px)'
 
   return (
-    <div ref={cardRef} style={{ perspective: '900px' }} className="relative pointer-events-auto flex flex-col items-center">
+    <div
+      ref={cardRef}
+      style={{ perspective: '900px' }}
+      onMouseEnter={handleMouseEnterIsland}
+      onMouseLeave={handleMouseLeaveIsland}
+      className="relative pointer-events-auto flex flex-col items-center"
+    >
       {/* ── 收起态 3D 药丸（始终保留在顶部，不被大灵动岛覆盖） ── */}
       <button
         type="button"
         title={subOverride ?? st.sub}
-        aria-expanded={open}
-        onClick={() => { setPressing(false); setCtxOpen(false); setOpen(o => !o) }}
+        aria-expanded={expanded}
+        onClick={() => {
+          setPressing(false)
+          setCtxOpen(false)
+          if (expanded && !open) {
+            setOpen(true)
+          } else if (open) {
+            closeAllIsland()
+          } else {
+            setOpen(true)
+          }
+        }}
         onMouseDown={() => setPressing(true)}
         onMouseUp={() => setPressing(false)}
-        onContextMenu={e => { e.preventDefault(); setCtxOpen(o => !o); setOpen(false) }}
+        onContextMenu={e => { e.preventDefault(); setCtxOpen(o => !o); closeAllIsland() }}
         style={{
           width: pillW,
           height: 38,
@@ -645,71 +929,21 @@ function IslandPill({
               </div>
             </div>}
 
-            {/* Layer 3: 前哨 1 秒盲操按钮区 / 终止流控制 */}
+            {/* Layer 3: 前哨就地直答区（审批三态 / ≤4单选 / 单行文本 / 复杂问题跳转） / 终止流控制 */}
             {!demo && isOutpost && topNeedsYou && onResolveInboxItem ? (
-              <div className="px-4 pb-3 flex flex-wrap items-center justify-center gap-2">
-                {topNeedsYou.kind === 'approval' ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => handleQuickResolve(topNeedsYou, { decision: 'approved', option_id: 'approved' })}
-                      className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
-                    >
-                      ✓ 允许执行
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => handleQuickResolve(topNeedsYou, { decision: 'rejected', option_id: 'rejected' })}
-                      className="bg-white/[0.06] hover:bg-[#EF4444]/20 disabled:opacity-50 border border-white/[0.1] hover:border-[#EF4444]/40 rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 hover:text-[#FCA5A5] transition-colors cursor-pointer"
-                    >
-                      ✕ 拒绝
-                    </button>
-                  </>
-                ) : topNeedsYou.options.length > 0 ? (
-                  topNeedsYou.options.slice(0, 3).map(opt => {
-                    const isPrimary = opt.recommended || opt.style === 'primary'
-                    const isDanger = opt.style === 'danger'
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                        onClick={() => handleQuickResolve(topNeedsYou, { option_id: opt.id, resume_bot: true })}
-                        className={[
-                          'rounded-full px-3 py-1.5 text-[11px] transition-colors cursor-pointer disabled:opacity-50 border',
-                          isPrimary
-                            ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#6EE7B7] font-medium'
-                            : isDanger
-                              ? 'bg-white/[0.06] hover:bg-[#EF4444]/20 border-white/[0.1] hover:border-[#EF4444]/40 text-zinc-300 hover:text-[#FCA5A5]'
-                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200',
-                        ].join(' ')}
-                      >
-                        {opt.label}
-                      </button>
-                    )
-                  })
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => handleQuickResolve(topNeedsYou, { option_id: 'confirm', decision: 'approved', resume_bot: true })}
-                      className="bg-[#10B981]/15 hover:bg-[#10B981]/25 disabled:opacity-50 border border-[#10B981]/45 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#6EE7B7] transition-colors cursor-pointer"
-                    >
-                      ✓ 确认继续
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!!resolvingInboxIds?.[topNeedsYou.id]}
-                      onClick={() => handleQuickResolve(topNeedsYou, { option_id: 'defer', decision: 'rejected', resume_bot: false })}
-                      className="bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-white/[0.1] rounded-full px-3.5 py-1.5 text-[11px] text-zinc-300 transition-colors cursor-pointer"
-                    >
-                      ✕ 暂缓
-                    </button>
-                  </>
-                )}
+              <div className="px-4 pb-3 flex flex-col items-center gap-2">
+                <InlineOutpostControls
+                  item={topNeedsYou}
+                  busy={!!resolvingInboxIds?.[topNeedsYou.id]}
+                  onResolve={handleQuickResolve}
+                  onNavigate={onNavigateToInboxSource
+                    ? (target) => { onNavigateToInboxSource(target); closeAllIsland() }
+                    : undefined}
+                  onInputFocusChange={focused => {
+                    inlineInputFocusedRef.current = focused
+                    if (focused) setOpen(true)
+                  }}
+                />
               </div>
             ) : onAbort ? (
               <div className="px-4 pb-3 flex items-center justify-center">
@@ -757,6 +991,91 @@ function IslandPill({
                 </>
               )}
             </div>}
+
+            {/* B2-3：全局活跃会话列表（排序：等你回复 > 失败 > 已完成 > 运行中，支持就地直答或直达） */}
+            {!demo && sortedGlobalSessions.length > 0 && (
+              <div
+                data-island-active-sessions="true"
+                className="border-t border-white/[0.07] px-3.5 py-2.5 flex flex-col gap-1.5 max-h-56 overflow-y-auto [&::-webkit-scrollbar]:hidden"
+              >
+                <div className="flex items-center justify-between px-0.5 text-[10px] font-mono tracking-wider text-zinc-500">
+                  <span>全局活跃会话 · {sortedGlobalSessions.length}</span>
+                  <span>等你回复 › 失败 › 已完成 › 运行中</span>
+                </div>
+                {sortedGlobalSessions.slice(0, 8).map(row => {
+                  const badge = BUCKET_BADGE_STYLE[row.bucket]
+                  const rowInbox = row.inboxItem
+                  const canInlineExpand = row.bucket === 'waiting_reply' && !!rowInbox && !!onResolveInboxItem
+                  const isRowExpanded = !!rowInbox && expandedRowInboxId === rowInbox.id
+                  return (
+                    <div
+                      key={row.key}
+                      data-island-session-bucket={row.bucket}
+                      className={`rounded-xl border transition-colors ${
+                        row.isCurrent
+                          ? 'bg-white/[0.06] border-white/[0.14]'
+                          : 'bg-white/[0.025] border-white/[0.06] hover:bg-white/[0.055]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 px-2.5 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectGlobalSession?.(row)
+                            closeAllIsland()
+                          }}
+                          className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                        >
+                          <DotAvatar color={row.botColor} size={16} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11.5px] font-medium text-zinc-100 truncate">{row.title}</span>
+                              {row.isCurrent && (
+                                <span className="text-[9.5px] px-1 py-0.2 rounded bg-white/[0.08] text-zinc-400 shrink-0">当前</span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-zinc-500 truncate">{row.subtitle}</div>
+                          </div>
+                        </button>
+                        {canInlineExpand && rowInbox ? (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedRowInboxId(cur => (cur === rowInbox.id ? null : rowInbox.id))}
+                            className={`text-[10px] px-2 py-0.5 rounded-full border shrink-0 cursor-pointer ${badge.className}`}
+                            title="展开就地回答"
+                          >
+                            {isRowExpanded ? '收起' : badge.label}
+                          </button>
+                        ) : (
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full border shrink-0 ${badge.className}`}>
+                            {badge.label}
+                          </span>
+                        )}
+                      </div>
+                      {isRowExpanded && rowInbox && onResolveInboxItem && (
+                        <div className="px-2.5 pb-2.5 pt-1 border-t border-white/[0.06]">
+                          {rowInbox.body && (
+                            <div className="text-[10.5px] text-zinc-400 mb-1.5 line-clamp-2">{rowInbox.body}</div>
+                          )}
+                          <InlineOutpostControls
+                            item={rowInbox}
+                            busy={!!resolvingInboxIds?.[rowInbox.id]}
+                            onResolve={handleQuickResolve}
+                            onNavigate={onNavigateToInboxSource
+                              ? (target) => { onNavigateToInboxSource(target); closeAllIsland() }
+                              : undefined}
+                            onInputFocusChange={focused => {
+                              inlineInputFocusedRef.current = focused
+                              if (focused) setOpen(true)
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
 
             {/* Layer 4: Dock 底栏 */}
             <div className="border-t border-white/[0.07] px-4 py-2.5 flex items-center justify-between">
@@ -939,6 +1258,7 @@ export function TopBar({
   phase, toolDetail, errorDetail, onAbort, showTrace, showHandoff,
   onToggleTrace, onToggleHandoff, onOpenRightDrawer, onManageGroupMembers, onChangeGroupLeader,
   topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
+  globalActiveSessions, onSelectGlobalSession,
   onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
 }: {
   demo: boolean
@@ -964,6 +1284,8 @@ export function TopBar({
   needsYouCount?: number
   inboxBadgeCount?: number
   resolvingInboxIds?: Record<string, boolean>
+  globalActiveSessions?: GlobalIslandSessionItem[]
+  onSelectGlobalSession?: (session: GlobalIslandSessionItem) => void
   onResolveInboxItem?: (item: InboxItemRecord, payload: InboxResolvePayload) => void
   onOpenInbox?: () => void
   onNavigateToInboxSource?: (item: InboxItemRecord) => void
@@ -1054,10 +1376,12 @@ export function TopBar({
           topInProgress={topInProgress}
           needsYouCount={needsYouCount}
           inboxBadgeCount={inboxBadgeCount}
+          globalActiveSessions={globalActiveSessions}
           resolvingInboxIds={resolvingInboxIds}
           onResolveInboxItem={onResolveInboxItem}
           onOpenInbox={onOpenInbox}
           onNavigateToInboxSource={onNavigateToInboxSource}
+          onSelectGlobalSession={onSelectGlobalSession}
           onManageGroupMembers={onManageGroupMembers}
           onChangeGroupLeader={onChangeGroupLeader}
           onOpenProjectFiles={() => onOpenRightDrawer('files')}

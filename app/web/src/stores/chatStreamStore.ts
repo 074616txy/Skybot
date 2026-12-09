@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  ApprovalScope,
   BotProposalPayload,
   GroupMessageRecord,
   GroupRelayNode,
@@ -15,6 +16,8 @@ import type {
   QuotaChannel,
   ReasoningEffort,
   SessionChannelOverride,
+  SessionCompactResponse,
+  SessionContextMetrics,
   SessionForkResponse,
   SessionQueueState,
   SessionRollbackScope,
@@ -25,6 +28,7 @@ import type {
 import {
   actionSessionQueueItem,
   clearGroupMessagesApi,
+  compactSessionApi,
   createGroupApi,
   createProjectApi,
   deleteGroupApi,
@@ -147,6 +151,41 @@ function groupRecordToLiveMessage(rec: GroupMessageRecord): LiveMessage {
   }
 }
 
+function inferContextLimitByModel(modelId: string | null | undefined): number {
+  const hint = (modelId ?? '').toLowerCase()
+  if (hint.includes('gemini')) return hint.includes('hydrogen') || hint.includes('argon') ? 500_000 : 1_000_000
+  if (/(claude|anthropic|gpt-5|o3|o4|codex)/.test(hint)) return 200_000
+  return 128_000
+}
+
+export function estimateLocalContextMetrics(
+  messages: LiveMessage[],
+  modelId: string | null | undefined,
+): SessionContextMetrics {
+  let usedTokens = 0
+  for (const m of messages) {
+    if (m.kind !== 'user' && m.kind !== 'bot') continue
+    usedTokens += 6
+    let wide = 0
+    let ascii = 0
+    for (const ch of m.text) {
+      if (ch.charCodeAt(0) > 127) wide += 1
+      else ascii += 1
+    }
+    if (m.text) {
+      usedTokens += Math.max(1, Math.ceil(wide / 1.5) + Math.ceil(ascii / 4))
+    }
+  }
+  return {
+    usedTokens,
+    limitTokens: inferContextLimitByModel(modelId),
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    uncachedInputTokens: usedTokens,
+    isEstimated: true,
+  }
+}
+
 export interface LockedQueueConfig {
   model: string | null
   channel: QuotaChannel | null
@@ -242,10 +281,13 @@ interface ChatStreamState {
   toolDetail: Record<string, string>
   controllers: Record<string, AbortController | null>
 
-  // 树苗阶段 #1：权限档位与高危审批动作
+  // 树苗阶段 #1 + B2-3：权限档位、三态审批动作与真实上下文管理
   permissionMode: PermissionMode
   setPermissionMode: (mode: PermissionMode) => void
-  resolveApproval: (approvalId: string, decision: 'approved' | 'rejected') => Promise<void>
+  resolveApproval: (approvalId: string, decision: 'approved' | 'rejected', scope?: ApprovalScope) => Promise<void>
+  contextUsageBySession: Record<string, SessionContextMetrics>
+  compactingBySession: Record<string, boolean>
+  compactSession: (sessionId: string, reason?: 'manual' | 'auto') => Promise<SessionCompactResponse | null>
   resolvingProposalIds: Record<string, boolean>
   resolveBotProposal: (proposalId: string, action: 'confirm' | 'reject', selectedItemIds?: string[]) => Promise<void>
 
@@ -800,6 +842,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         msgId: m.msg_id ?? `${sessionId}-${idx}`,
         gitCommit: m.git_commit ?? null,
         turnConfig: m.turn_config ?? null,
+        compactMeta: m.compact_meta ?? null,
         time: formatIsoTime(detail.updated_at),
       }))
       for (const prop of proposals.slice().reverse()) {
@@ -814,9 +857,13 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           })
         }
       }
+      const fallbackMetrics = estimateLocalContextMetrics(restored, state.selectedModel)
       set(s => ({
         loadedSessions: { ...s.loadedSessions, [sessionId]: true },
         ...(queueState ? { queuesBySession: { ...s.queuesBySession, [sessionId]: queueState } } : {}),
+        contextUsageBySession: s.contextUsageBySession[sessionId]
+          ? s.contextUsageBySession
+          : { ...s.contextUsageBySession, [sessionId]: fallbackMetrics },
         // 若本地已有正在生成的消息则不覆盖
         messages: s.controllers[fallbackBot]
           ? s.messages
@@ -865,6 +912,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     delete nextQueues[sessionId]
     const nextWtChoices = { ...state.worktreeChoiceBySession }
     delete nextWtChoices[sessionId]
+    const nextCtx = { ...state.contextUsageBySession }
+    delete nextCtx[sessionId]
     const remaining = state.sessions.filter(item => item.session_id !== sessionId)
 
     let nextActiveSession = state.activeSessionId
@@ -882,6 +931,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       loadedSessions: nextLoaded,
       queuesBySession: nextQueues,
       worktreeChoiceBySession: nextWtChoices,
+      contextUsageBySession: nextCtx,
       activeSessionId: nextActiveSession,
       activeSessionByBot: nextSessionsByBot,
     })
@@ -930,6 +980,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       msgId: m.msg_id ?? `${forkedMeta.session_id}-${idx}`,
       gitCommit: m.git_commit ?? null,
       turnConfig: m.turn_config ?? null,
+      compactMeta: m.compact_meta ?? null,
       time: formatIsoTime(forkedMeta.updated_at),
     }))
     set(s => ({
@@ -965,6 +1016,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         msgId: m.msg_id ?? `${sessionId}-${idx}`,
         gitCommit: m.git_commit ?? null,
         turnConfig: m.turn_config ?? null,
+        compactMeta: m.compact_meta ?? null,
         time: nowTime(),
       }))
       set(s => {
@@ -974,6 +1026,10 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           loadedSessions: { ...s.loadedSessions, [sessionId]: true },
           messages: { ...s.messages, [sessionId]: restored },
           queuesBySession: nextQ,
+          contextUsageBySession: {
+            ...s.contextUsageBySession,
+            [sessionId]: estimateLocalContextMetrics(restored, s.selectedModel),
+          },
         }
       })
       void get().loadSessions()
@@ -1045,6 +1101,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
   permissionMode: 'accept_edits',
   setPermissionMode: (mode) => set({ permissionMode: mode }),
+  contextUsageBySession: {},
+  compactingBySession: {},
   resolvingProposalIds: {},
   queuesBySession: {},
   activeSessionByRun: {},
@@ -1265,14 +1323,14 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     }
   },
 
-  resolveApproval: async (approvalId, decision) => {
+  resolveApproval: async (approvalId, decision, scope = 'once') => {
     // 乐观更新单聊与群聊卡片状态，防止重复点击
     set(s => {
       const next: Record<string, LiveMessage[]> = {}
       for (const [sid, list] of Object.entries(s.messages)) {
         next[sid] = list.map(m =>
           m.kind === 'approval' && m.approvalId === approvalId
-            ? { ...m, approvalStatus: decision }
+            ? { ...m, approvalStatus: decision, approvalScope: decision === 'approved' ? scope : 'once' }
             : m,
         )
       }
@@ -1280,17 +1338,67 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       for (const [gid, list] of Object.entries(s.groupMessages)) {
         nextGroups[gid] = list.map(m =>
           m.kind === 'approval' && m.approvalId === approvalId
-            ? { ...m, approvalStatus: decision }
+            ? { ...m, approvalStatus: decision, approvalScope: decision === 'approved' ? scope : 'once' }
             : m,
         )
       }
       return { messages: next, groupMessages: nextGroups }
     })
     try {
-      await resolveApprovalApi(approvalId, decision)
+      await resolveApprovalApi(approvalId, decision, '', scope)
       void useInboxStore.getState().loadInbox()
     } catch {
       // 网络失败时由后端超时或用户重试兜底
+    }
+  },
+
+  compactSession: async (sessionId, reason = 'manual') => {
+    const state = get()
+    if (state.compactingBySession[sessionId]) return null
+    const meta = state.sessions.find(it => it.session_id === sessionId)
+    const botId = meta?.bot_id ?? (state.activeSessionId === sessionId ? state.selectedBotId : DEFAULT_BOT_ID)
+    const effModel = state.sessionOverrideBySession[sessionId]?.modelId ?? state.selectedModel ?? null
+
+    set(s => ({ compactingBySession: { ...s.compactingBySession, [sessionId]: true } }))
+    try {
+      const res = await compactSessionApi(sessionId, {
+        keep_recent: 4,
+        reason,
+        model_id: effModel,
+      })
+      const restored: LiveMessage[] = res.messages.map((m, idx) => ({
+        id: m.msg_id ?? `${sessionId}-cmp-${Date.now().toString(36)}-${idx}`,
+        kind: m.role === 'user' ? 'user' : 'bot',
+        botId: m.role === 'assistant' ? botId : undefined,
+        text: m.content,
+        isSteer: !!m.is_steer,
+        msgId: m.msg_id ?? `${sessionId}-cmp-${idx}`,
+        gitCommit: m.git_commit ?? null,
+        turnConfig: m.turn_config ?? null,
+        compactMeta: m.compact_meta ?? null,
+        time: nowTime(),
+      }))
+      set(s => ({
+        loadedSessions: { ...s.loadedSessions, [sessionId]: true },
+        messages: { ...s.messages, [sessionId]: restored },
+        contextUsageBySession: {
+          ...s.contextUsageBySession,
+          [sessionId]: {
+            usedTokens: res.context_used_tokens,
+            limitTokens: res.context_limit_tokens,
+            cacheReadTokens: s.contextUsageBySession[sessionId]?.cacheReadTokens ?? 0,
+            cacheWriteTokens: s.contextUsageBySession[sessionId]?.cacheWriteTokens ?? 0,
+            uncachedInputTokens: res.context_used_tokens,
+            isEstimated: false,
+          },
+        },
+      }))
+      void get().loadSessions()
+      return res
+    } catch {
+      return null
+    } finally {
+      set(s => ({ compactingBySession: { ...s.compactingBySession, [sessionId]: false } }))
     }
   },
 
@@ -1309,6 +1417,11 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     const sessionId = options?.targetSessionId ?? curActiveSessionId
     const activeProjectId = options?.targetProjectId !== undefined ? options.targetProjectId : curActiveProjectId
     if (!question.trim() || (!options?.targetSessionId && chatMode !== 'single') || controllers[botId]) return
+
+    if (/^\/compact(\s+.*)?$/i.test(question.trim())) {
+      await get().compactSession(sessionId, 'manual')
+      return
+    }
 
     // P0-1 v1.1 L3 & B2-1：若从队列唤醒则使用入队瞬间锁定的配置；否则快照当前会话配置
     const sessionOverride = sessionOverrideBySession[sessionId]
@@ -1524,6 +1637,30 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         onDone: e => {
           hadDone = true
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
+          if (typeof e.context_used_tokens === 'number' && typeof e.context_limit_tokens === 'number') {
+            const limitTok = Math.max(1, e.context_limit_tokens)
+            const usedTok = Math.max(0, e.context_used_tokens)
+            const metrics: SessionContextMetrics = {
+              usedTokens: usedTok,
+              limitTokens: limitTok,
+              cacheReadTokens: Math.max(0, e.cache_read_tokens ?? 0),
+              cacheWriteTokens: Math.max(0, e.cache_write_tokens ?? 0),
+              uncachedInputTokens: Math.max(0, e.uncached_input_tokens ?? usedTok),
+              isEstimated: false,
+            }
+            set(s => ({
+              contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: metrics },
+            }))
+            if (usedTok / limitTok >= 0.9 && !get().compactingBySession[sessionId]) {
+              void get().compactSession(sessionId, 'auto')
+            }
+          } else {
+            const latestMsgs = get().messages[sessionId] ?? []
+            const est = estimateLocalContextMetrics(latestMsgs, selectedModel)
+            set(s => ({
+              contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: est },
+            }))
+          }
           void get().loadSessions()
           if (activeProjectId && wtChoice?.mode === 'new') {
             void get().loadProjectWorktrees(activeProjectId)
@@ -1626,13 +1763,13 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   },
 }))
 
-registerApprovalSyncListener((approvalId, decision) => {
+registerApprovalSyncListener((approvalId, decision, scope) => {
   useChatStreamStore.setState(s => {
     const next: Record<string, LiveMessage[]> = {}
     for (const [sid, list] of Object.entries(s.messages)) {
       next[sid] = list.map(m =>
         m.kind === 'approval' && m.approvalId === approvalId
-          ? { ...m, approvalStatus: decision }
+          ? { ...m, approvalStatus: decision, approvalScope: decision === 'approved' ? (scope ?? 'once') : 'once' }
           : m,
       )
     }
@@ -1640,7 +1777,7 @@ registerApprovalSyncListener((approvalId, decision) => {
     for (const [gid, list] of Object.entries(s.groupMessages)) {
       nextGroups[gid] = list.map(m =>
         m.kind === 'approval' && m.approvalId === approvalId
-          ? { ...m, approvalStatus: decision }
+          ? { ...m, approvalStatus: decision, approvalScope: decision === 'approved' ? (scope ?? 'once') : 'once' }
           : m,
       )
     }

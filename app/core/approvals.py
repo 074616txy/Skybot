@@ -24,6 +24,7 @@ from typing import Any, Callable, Literal
 from app.tools.workspace import ToolRisk, get_tool_risk, is_workspace_tool
 
 ApprovalDecision = Literal["approved", "rejected"]
+ApprovalScope = Literal["once", "session"]
 ApprovalStatus = Literal["pending", "approved", "rejected", "timeout"]
 
 
@@ -60,6 +61,7 @@ class PendingApproval:
     project_id: str | None = None
     created_at: str = field(default_factory=_utc_now)
     status: ApprovalStatus = "pending"
+    scope: ApprovalScope = "once"
     reason: str = ""
     _event: threading.Event = field(default_factory=threading.Event, repr=False)
 
@@ -74,6 +76,7 @@ class PendingApproval:
             "session_id": self.session_id,
             "project_id": self.project_id,
             "status": self.status,
+            "scope": self.scope,
             "reason": self.reason,
             "created_at": self.created_at,
         }
@@ -85,9 +88,29 @@ class ApprovalManager:
     def __init__(self, default_timeout: float = 180.0):
         self.default_timeout = default_timeout
         self._items: dict[str, PendingApproval] = {}
+        self._session_allowed_tools: dict[str, set[str]] = {}
         self._lock = threading.Lock()
         self._created_listeners: list[Callable[[PendingApproval], None]] = []
         self._resolved_listeners: list[Callable[[PendingApproval], None]] = []
+
+    def is_session_allowed(self, session_id: str | None, tool_name: str) -> bool:
+        """判断该会话是否已授权同类工具「本会话内允许」。"""
+        if not session_id or not tool_name:
+            return False
+        with self._lock:
+            return tool_name in self._session_allowed_tools.get(session_id, ())
+
+    def allow_for_session(self, session_id: str | None, tool_name: str) -> None:
+        if not session_id or not tool_name:
+            return
+        with self._lock:
+            self._session_allowed_tools.setdefault(session_id, set()).add(tool_name)
+
+    def clear_session_approvals(self, session_id: str) -> None:
+        if not session_id:
+            return
+        with self._lock:
+            self._session_allowed_tools.pop(session_id, None)
 
     def add_listener(
         self,
@@ -162,16 +185,22 @@ class ApprovalManager:
         approval_id: str,
         decision: ApprovalDecision,
         reason: str = "",
+        *,
+        scope: ApprovalScope = "once",
     ) -> PendingApproval | None:
         listeners: list[Callable[[PendingApproval], None]] = []
         changed = False
+        eff_scope: ApprovalScope = "session" if scope == "session" else "once"
         with self._lock:
             item = self._items.get(approval_id)
             if item is None:
                 return None
             if item.status == "pending":
                 item.status = decision
+                item.scope = eff_scope if decision == "approved" else "once"
                 item.reason = reason.strip()
+                if decision == "approved" and eff_scope == "session" and item.session_id:
+                    self._session_allowed_tools.setdefault(item.session_id, set()).add(item.tool)
                 item._event.set()
                 changed = True
                 listeners = list(self._resolved_listeners)

@@ -100,6 +100,7 @@ class SessionMessageItem(BaseModel):
     msg_id: Optional[str] = None
     git_commit: Optional[str] = None
     turn_config: Optional[dict] = None
+    compact_meta: Optional[dict] = None
 
 
 class SessionMessagesResponse(BaseModel):

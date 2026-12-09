@@ -1,4 +1,5 @@
 import type {
+  ApprovalScope,
   BotCreatePayload,
   BotProposalPayload,
   BotProposalResolveRequest,
@@ -48,6 +49,7 @@ import type {
   SSEStatusEvent,
   SSETaskDispatchedEvent,
   SSETraceEvent,
+  SessionCompactResponse,
   SessionForkResponse,
   SessionMessagesResponse,
   SessionQueueState,
@@ -232,6 +234,18 @@ export async function rollbackSessionApi(
     body: JSON.stringify(payload),
   })
   return parseJsonOrThrow<SessionRollbackResponse>(res)
+}
+
+export async function compactSessionApi(
+  sessionId: string,
+  payload?: { keep_recent?: number; reason?: 'manual' | 'auto'; model_id?: string | null },
+): Promise<SessionCompactResponse> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/compact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  })
+  return parseJsonOrThrow<SessionCompactResponse>(res)
 }
 
 export async function fetchProjectWorktrees(projectId: string): Promise<ProjectWorktreesResponse> {
@@ -628,13 +642,14 @@ export async function resolveApprovalApi(
   approvalId: string,
   decision: 'approved' | 'rejected',
   reason = '',
-): Promise<{ approval_id: string; status: string }> {
+  scope: ApprovalScope = 'once',
+): Promise<{ approval_id: string; status: string; scope?: ApprovalScope }> {
   const res = await fetch(`/approvals/${encodeURIComponent(approvalId)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ decision, reason }),
+    body: JSON.stringify({ decision, reason, scope }),
   })
-  return parseJsonOrThrow<{ approval_id: string; status: string }>(res)
+  return parseJsonOrThrow<{ approval_id: string; status: string; scope?: ApprovalScope }>(res)
 }
 
 // ── 收件箱与灵动岛前哨联动 APIs ──────────────────────────────────────────────
