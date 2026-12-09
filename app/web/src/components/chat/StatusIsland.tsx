@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Activity, ChevronDown, Pause, Users, Settings2,
+  Activity, ChevronDown, Columns2, Pause, Users, Settings2,
   PanelRight, MoreHorizontal, Inbox, ArrowUpRight,
 } from 'lucide-react'
 import { TEAM_BOTS, type TeamBot } from './chatData'
@@ -1260,6 +1260,10 @@ export function TopBar({
   topNeedsYou, topInProgress, needsYouCount = 0, inboxBadgeCount = 0, resolvingInboxIds,
   globalActiveSessions, onSelectGlobalSession,
   onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
+  splitEnabled = false,
+  onToggleSplit,
+  secondaryPaneAlert = null,
+  onFocusOtherPane,
 }: {
   demo: boolean
   bot: TeamBot
@@ -1289,6 +1293,10 @@ export function TopBar({
   onResolveInboxItem?: (item: InboxItemRecord, payload: InboxResolvePayload) => void
   onOpenInbox?: () => void
   onNavigateToInboxSource?: (item: InboxItemRecord) => void
+  splitEnabled?: boolean
+  onToggleSplit?: () => void
+  secondaryPaneAlert?: { pane: 'left' | 'right'; label: string; tone: 'running' | 'waiting' | 'error' } | null
+  onFocusOtherPane?: (pane: 'left' | 'right') => void
 }) {
   const [demoIdx, setDemoIdx] = useState(0)
   const isApprovalOutpost = !demo && topNeedsYou?.kind === 'approval'
@@ -1357,43 +1365,87 @@ export function TopBar({
       <div className="absolute top-0 inset-x-0 z-20 h-20 pt-4 px-5 bg-gradient-to-b from-[#0A0A0A] via-[#0A0A0A]/85 to-transparent pointer-events-none flex items-start justify-between">
         <TraceMenu showTrace={showTrace} showHandoff={showHandoff} onToggleTrace={onToggleTrace} onToggleHandoff={onToggleHandoff} />
 
-        <IslandPill
-          key={demo ? 'demo' : 'live'}
-          st={st}
-          demo={demo}
-          bot={bot}
-          avatarBot={activeAvatarBot}
-          teamBots={teamBots}
-          isGroup={isGroup}
-          groupName={groupName}
-          projectName={projectName}
-          groupMembers={groupMembers}
-          groupRelayChain={groupRelayChain}
-          subOverride={subOverride}
-          isOutpost={isOutpost}
-          isWorkingOutpost={isWorkingOutpost}
-          topNeedsYou={topNeedsYou}
-          topInProgress={topInProgress}
-          needsYouCount={needsYouCount}
-          inboxBadgeCount={inboxBadgeCount}
-          globalActiveSessions={globalActiveSessions}
-          resolvingInboxIds={resolvingInboxIds}
-          onResolveInboxItem={onResolveInboxItem}
-          onOpenInbox={onOpenInbox}
-          onNavigateToInboxSource={onNavigateToInboxSource}
-          onSelectGlobalSession={onSelectGlobalSession}
-          onManageGroupMembers={onManageGroupMembers}
-          onChangeGroupLeader={onChangeGroupLeader}
-          onOpenProjectFiles={() => onOpenRightDrawer('files')}
-          onCycleState={cycleDemo}
-          onOpenBot={id => onOpenRightDrawer('bot', id)}
-          onAbort={onAbort}
-        />
+        <div className="relative flex items-start justify-center">
+          <IslandPill
+            key={demo ? 'demo' : 'live'}
+            st={st}
+            demo={demo}
+            bot={bot}
+            avatarBot={activeAvatarBot}
+            teamBots={teamBots}
+            isGroup={isGroup}
+            groupName={groupName}
+            projectName={projectName}
+            groupMembers={groupMembers}
+            groupRelayChain={groupRelayChain}
+            subOverride={subOverride}
+            isOutpost={isOutpost}
+            isWorkingOutpost={isWorkingOutpost}
+            topNeedsYou={topNeedsYou}
+            topInProgress={topInProgress}
+            needsYouCount={needsYouCount}
+            inboxBadgeCount={inboxBadgeCount}
+            globalActiveSessions={globalActiveSessions}
+            resolvingInboxIds={resolvingInboxIds}
+            onResolveInboxItem={onResolveInboxItem}
+            onOpenInbox={onOpenInbox}
+            onNavigateToInboxSource={onNavigateToInboxSource}
+            onSelectGlobalSession={onSelectGlobalSession}
+            onManageGroupMembers={onManageGroupMembers}
+            onChangeGroupLeader={onChangeGroupLeader}
+            onOpenProjectFiles={() => onOpenRightDrawer('files')}
+            onCycleState={cycleDemo}
+            onOpenBot={id => onOpenRightDrawer('bot', id)}
+            onAbort={onAbort}
+          />
+          {splitEnabled && secondaryPaneAlert && (
+            <button
+              type="button"
+              data-island-other-pane-pill="true"
+              onClick={() => onFocusOtherPane?.(secondaryPaneAlert.pane)}
+              title="点击切换焦点到另一栏"
+              className={`pointer-events-auto hidden md:inline-flex items-center gap-1.5 sm:absolute sm:left-full sm:ml-2.5 sm:top-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border shadow-lg backdrop-blur-md transition-colors cursor-pointer ${
+                secondaryPaneAlert.tone === 'waiting'
+                  ? 'bg-[#1F1707]/95 border-[#F59E0B]/50 text-[#FCD34D] hover:border-[#F59E0B]'
+                  : secondaryPaneAlert.tone === 'error'
+                    ? 'bg-[#200B0C]/95 border-[#EF4444]/50 text-[#FCA5A5] hover:border-[#EF4444]'
+                    : 'bg-[#091C22]/95 border-cyan-500/45 text-cyan-300 hover:border-cyan-400'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  secondaryPaneAlert.tone === 'waiting'
+                    ? 'bg-[#F59E0B] animate-pulse'
+                    : secondaryPaneAlert.tone === 'error'
+                      ? 'bg-[#EF4444]'
+                      : 'bg-cyan-400 animate-pulse'
+                }`}
+              />
+              <span>另一栏 · {secondaryPaneAlert.label}</span>
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-1 pointer-events-auto">
+          {!demo && onToggleSplit && (
+            <button
+              type="button"
+              data-split-toggle="true"
+              onClick={onToggleSplit}
+              title={splitEnabled ? '关闭 1+1 轻分屏 (Ctrl + \\)' : '开启 1+1 轻分屏 (Ctrl + \\)'}
+              aria-label="切换 1+1 分屏"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors backdrop-blur-sm cursor-pointer ${
+                splitEnabled
+                  ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981]'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80'
+              }`}
+            >
+              <Columns2 size={15} strokeWidth={1.75} />
+            </button>
+          )}
           <button type="button" title="打开/收起右侧工作区"
             onClick={() => onOpenRightDrawer('files')}
-            className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm">
+            className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm cursor-pointer">
             <PanelRight size={16} strokeWidth={1.75} />
           </button>
           {demo && <button type="button" title="更多"

@@ -14368,7 +14368,7 @@ const createLucideIcon = (iconName, iconNode) => {
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1C = [
+const __iconNode$1D = [
   [
     "path",
     {
@@ -14377,7 +14377,19 @@ const __iconNode$1C = [
     }
   ]
 ];
-const Activity = createLucideIcon("activity", __iconNode$1C);
+const Activity = createLucideIcon("activity", __iconNode$1D);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1C = [
+  ["path", { d: "M12 22V8", key: "qkxhtm" }],
+  ["path", { d: "M5 12H2a10 10 0 0 0 20 0h-3", key: "1hv3nh" }],
+  ["circle", { cx: "12", cy: "5", r: "3", key: "rqqgnr" }]
+];
+const Anchor = createLucideIcon("anchor", __iconNode$1C);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14385,11 +14397,11 @@ const Activity = createLucideIcon("activity", __iconNode$1C);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1B = [
-  ["path", { d: "M12 22V8", key: "qkxhtm" }],
-  ["path", { d: "M5 12H2a10 10 0 0 0 20 0h-3", key: "1hv3nh" }],
-  ["circle", { cx: "12", cy: "5", r: "3", key: "rqqgnr" }]
+  ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1", key: "1wp1u1" }],
+  ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8", key: "1s80jp" }],
+  ["path", { d: "M10 12h4", key: "a56b0p" }]
 ];
-const Anchor = createLucideIcon("anchor", __iconNode$1B);
+const Archive = createLucideIcon("archive", __iconNode$1B);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14397,11 +14409,10 @@ const Anchor = createLucideIcon("anchor", __iconNode$1B);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1A = [
-  ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1", key: "1wp1u1" }],
-  ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8", key: "1s80jp" }],
-  ["path", { d: "M10 12h4", key: "a56b0p" }]
+  ["path", { d: "M12 5v14", key: "s699le" }],
+  ["path", { d: "m19 12-7 7-7-7", key: "1idqje" }]
 ];
-const Archive = createLucideIcon("archive", __iconNode$1A);
+const ArrowDown = createLucideIcon("arrow-down", __iconNode$1A);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14409,10 +14420,10 @@ const Archive = createLucideIcon("archive", __iconNode$1A);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1z = [
-  ["path", { d: "M12 5v14", key: "s699le" }],
-  ["path", { d: "m19 12-7 7-7-7", key: "1idqje" }]
+  ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
+  ["path", { d: "M19 12H5", key: "x3x0zl" }]
 ];
-const ArrowDown = createLucideIcon("arrow-down", __iconNode$1z);
+const ArrowLeft = createLucideIcon("arrow-left", __iconNode$1z);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14420,10 +14431,10 @@ const ArrowDown = createLucideIcon("arrow-down", __iconNode$1z);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1y = [
-  ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
-  ["path", { d: "M19 12H5", key: "x3x0zl" }]
+  ["path", { d: "M7 7h10v10", key: "1tivn9" }],
+  ["path", { d: "M7 17 17 7", key: "1vkiza" }]
 ];
-const ArrowLeft = createLucideIcon("arrow-left", __iconNode$1y);
+const ArrowUpRight = createLucideIcon("arrow-up-right", __iconNode$1y);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14431,10 +14442,10 @@ const ArrowLeft = createLucideIcon("arrow-left", __iconNode$1y);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1x = [
-  ["path", { d: "M7 7h10v10", key: "1tivn9" }],
-  ["path", { d: "M7 17 17 7", key: "1vkiza" }]
+  ["path", { d: "m5 12 7-7 7 7", key: "hav0vg" }],
+  ["path", { d: "M12 19V5", key: "x0mq9r" }]
 ];
-const ArrowUpRight = createLucideIcon("arrow-up-right", __iconNode$1x);
+const ArrowUp = createLucideIcon("arrow-up", __iconNode$1x);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14442,17 +14453,6 @@ const ArrowUpRight = createLucideIcon("arrow-up-right", __iconNode$1x);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1w = [
-  ["path", { d: "m5 12 7-7 7 7", key: "hav0vg" }],
-  ["path", { d: "M12 19V5", key: "x0mq9r" }]
-];
-const ArrowUp = createLucideIcon("arrow-up", __iconNode$1w);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1v = [
   ["rect", { width: "7", height: "7", x: "14", y: "3", rx: "1", key: "6d4xhi" }],
   [
     "path",
@@ -14462,14 +14462,14 @@ const __iconNode$1v = [
     }
   ]
 ];
-const Blocks = createLucideIcon("blocks", __iconNode$1v);
+const Blocks = createLucideIcon("blocks", __iconNode$1w);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1u = [
+const __iconNode$1v = [
   ["path", { d: "M12 21V7", key: "gj6g52" }],
   ["path", { d: "m16 12 2 2 4-4", key: "mdajum" }],
   [
@@ -14480,14 +14480,14 @@ const __iconNode$1u = [
     }
   ]
 ];
-const BookOpenCheck = createLucideIcon("book-open-check", __iconNode$1u);
+const BookOpenCheck = createLucideIcon("book-open-check", __iconNode$1v);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1t = [
+const __iconNode$1u = [
   ["path", { d: "M12 7v14", key: "1akyts" }],
   [
     "path",
@@ -14497,14 +14497,14 @@ const __iconNode$1t = [
     }
   ]
 ];
-const BookOpen = createLucideIcon("book-open", __iconNode$1t);
+const BookOpen = createLucideIcon("book-open", __iconNode$1u);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1s = [
+const __iconNode$1t = [
   [
     "path",
     {
@@ -14527,7 +14527,20 @@ const __iconNode$1s = [
   ["path", { d: "M6 18a4 4 0 0 1-1.967-.516", key: "2e4loj" }],
   ["path", { d: "M19.967 17.484A4 4 0 0 1 18 18", key: "159ez6" }]
 ];
-const Brain = createLucideIcon("brain", __iconNode$1s);
+const Brain = createLucideIcon("brain", __iconNode$1t);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1s = [
+  ["path", { d: "M8 2v4", key: "1cmpym" }],
+  ["path", { d: "M16 2v4", key: "4m81vk" }],
+  ["rect", { width: "18", height: "18", x: "3", y: "4", rx: "2", key: "1hopcy" }],
+  ["path", { d: "M3 10h18", key: "8toen8" }]
+];
+const Calendar = createLucideIcon("calendar", __iconNode$1s);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14535,65 +14548,64 @@ const Brain = createLucideIcon("brain", __iconNode$1s);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1r = [
-  ["path", { d: "M8 2v4", key: "1cmpym" }],
-  ["path", { d: "M16 2v4", key: "4m81vk" }],
-  ["rect", { width: "18", height: "18", x: "3", y: "4", rx: "2", key: "1hopcy" }],
-  ["path", { d: "M3 10h18", key: "8toen8" }]
-];
-const Calendar = createLucideIcon("calendar", __iconNode$1r);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1q = [
   ["path", { d: "M3 3v16a2 2 0 0 0 2 2h16", key: "c24i48" }],
   ["path", { d: "M18 17V9", key: "2bz60n" }],
   ["path", { d: "M13 17V5", key: "1frdt8" }],
   ["path", { d: "M8 17v-3", key: "17ska0" }]
 ];
-const ChartColumn = createLucideIcon("chart-column", __iconNode$1q);
+const ChartColumn = createLucideIcon("chart-column", __iconNode$1r);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1p = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];
-const Check = createLucideIcon("check", __iconNode$1p);
+const __iconNode$1q = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];
+const Check = createLucideIcon("check", __iconNode$1q);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1o = [["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]];
-const ChevronDown = createLucideIcon("chevron-down", __iconNode$1o);
+const __iconNode$1p = [["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]];
+const ChevronDown = createLucideIcon("chevron-down", __iconNode$1p);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1n = [["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]];
-const ChevronLeft = createLucideIcon("chevron-left", __iconNode$1n);
+const __iconNode$1o = [["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]];
+const ChevronLeft = createLucideIcon("chevron-left", __iconNode$1o);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1m = [["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]];
-const ChevronRight = createLucideIcon("chevron-right", __iconNode$1m);
+const __iconNode$1n = [["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]];
+const ChevronRight = createLucideIcon("chevron-right", __iconNode$1n);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1l = [["path", { d: "m18 15-6-6-6 6", key: "153udz" }]];
-const ChevronUp = createLucideIcon("chevron-up", __iconNode$1l);
+const __iconNode$1m = [["path", { d: "m18 15-6-6-6 6", key: "153udz" }]];
+const ChevronUp = createLucideIcon("chevron-up", __iconNode$1m);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1l = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
+  ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16", key: "4dfq90" }]
+];
+const CircleAlert = createLucideIcon("circle-alert", __iconNode$1l);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14602,10 +14614,9 @@ const ChevronUp = createLucideIcon("chevron-up", __iconNode$1l);
  */
 const __iconNode$1k = [
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
-  ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16", key: "4dfq90" }]
+  ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
 ];
-const CircleAlert = createLucideIcon("circle-alert", __iconNode$1k);
+const CircleCheck = createLucideIcon("circle-check", __iconNode$1k);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14614,9 +14625,10 @@ const CircleAlert = createLucideIcon("circle-alert", __iconNode$1k);
  */
 const __iconNode$1j = [
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
+  ["line", { x1: "10", x2: "10", y1: "15", y2: "9", key: "c1nkhi" }],
+  ["line", { x1: "14", x2: "14", y1: "15", y2: "9", key: "h65svq" }]
 ];
-const CircleCheck = createLucideIcon("circle-check", __iconNode$1j);
+const CirclePause = createLucideIcon("circle-pause", __iconNode$1j);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14625,10 +14637,10 @@ const CircleCheck = createLucideIcon("circle-check", __iconNode$1j);
  */
 const __iconNode$1i = [
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["line", { x1: "10", x2: "10", y1: "15", y2: "9", key: "c1nkhi" }],
-  ["line", { x1: "14", x2: "14", y1: "15", y2: "9", key: "h65svq" }]
+  ["path", { d: "m15 9-6 6", key: "1uzhvr" }],
+  ["path", { d: "m9 9 6 6", key: "z0biqf" }]
 ];
-const CirclePause = createLucideIcon("circle-pause", __iconNode$1i);
+const CircleX = createLucideIcon("circle-x", __iconNode$1i);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14636,18 +14648,6 @@ const CirclePause = createLucideIcon("circle-pause", __iconNode$1i);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1h = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["path", { d: "m15 9-6 6", key: "1uzhvr" }],
-  ["path", { d: "m9 9 6 6", key: "z0biqf" }]
-];
-const CircleX = createLucideIcon("circle-x", __iconNode$1h);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1g = [
   ["rect", { width: "8", height: "4", x: "8", y: "2", rx: "1", ry: "1", key: "tgr4d6" }],
   [
     "path",
@@ -14658,7 +14658,18 @@ const __iconNode$1g = [
   ],
   ["path", { d: "m9 14 2 2 4-4", key: "df797q" }]
 ];
-const ClipboardCheck = createLucideIcon("clipboard-check", __iconNode$1g);
+const ClipboardCheck = createLucideIcon("clipboard-check", __iconNode$1h);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1g = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["polyline", { points: "12 6 12 12 16 14", key: "68esgv" }]
+];
+const Clock = createLucideIcon("clock", __iconNode$1g);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14666,10 +14677,11 @@ const ClipboardCheck = createLucideIcon("clipboard-check", __iconNode$1g);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1f = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["polyline", { points: "12 6 12 12 16 14", key: "68esgv" }]
+  ["path", { d: "m18 16 4-4-4-4", key: "1inbqp" }],
+  ["path", { d: "m6 8-4 4 4 4", key: "15zrgr" }],
+  ["path", { d: "m14.5 4-5 16", key: "e7oirm" }]
 ];
-const Clock = createLucideIcon("clock", __iconNode$1f);
+const CodeXml = createLucideIcon("code-xml", __iconNode$1f);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14677,11 +14689,12 @@ const Clock = createLucideIcon("clock", __iconNode$1f);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1e = [
-  ["path", { d: "m18 16 4-4-4-4", key: "1inbqp" }],
-  ["path", { d: "m6 8-4 4 4 4", key: "15zrgr" }],
-  ["path", { d: "m14.5 4-5 16", key: "e7oirm" }]
+  ["circle", { cx: "8", cy: "8", r: "6", key: "3yglwk" }],
+  ["path", { d: "M18.09 10.37A6 6 0 1 1 10.34 18", key: "t5s6rm" }],
+  ["path", { d: "M7 6h1v4", key: "1obek4" }],
+  ["path", { d: "m16.71 13.88.7.71-2.82 2.82", key: "1rbuyh" }]
 ];
-const CodeXml = createLucideIcon("code-xml", __iconNode$1e);
+const Coins = createLucideIcon("coins", __iconNode$1e);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14689,12 +14702,10 @@ const CodeXml = createLucideIcon("code-xml", __iconNode$1e);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1d = [
-  ["circle", { cx: "8", cy: "8", r: "6", key: "3yglwk" }],
-  ["path", { d: "M18.09 10.37A6 6 0 1 1 10.34 18", key: "t5s6rm" }],
-  ["path", { d: "M7 6h1v4", key: "1obek4" }],
-  ["path", { d: "m16.71 13.88.7.71-2.82 2.82", key: "1rbuyh" }]
+  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
+  ["path", { d: "M12 3v18", key: "108xh3" }]
 ];
-const Coins = createLucideIcon("coins", __iconNode$1d);
+const Columns2 = createLucideIcon("columns-2", __iconNode$1d);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14702,17 +14713,6 @@ const Coins = createLucideIcon("coins", __iconNode$1d);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1c = [
-  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M12 3v18", key: "108xh3" }]
-];
-const Columns2 = createLucideIcon("columns-2", __iconNode$1c);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1b = [
   [
     "path",
     {
@@ -14722,7 +14722,18 @@ const __iconNode$1b = [
   ],
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }]
 ];
-const Compass = createLucideIcon("compass", __iconNode$1b);
+const Compass = createLucideIcon("compass", __iconNode$1c);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1b = [
+  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2", key: "17jyea" }],
+  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2", key: "zix9uf" }]
+];
+const Copy = createLucideIcon("copy", __iconNode$1b);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14730,10 +14741,10 @@ const Compass = createLucideIcon("compass", __iconNode$1b);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1a = [
-  ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2", key: "17jyea" }],
-  ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2", key: "zix9uf" }]
+  ["path", { d: "M20 4v7a4 4 0 0 1-4 4H4", key: "6o5b7l" }],
+  ["path", { d: "m9 10-5 5 5 5", key: "1kshq7" }]
 ];
-const Copy = createLucideIcon("copy", __iconNode$1a);
+const CornerDownLeft = createLucideIcon("corner-down-left", __iconNode$1a);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14741,10 +14752,10 @@ const Copy = createLucideIcon("copy", __iconNode$1a);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$19 = [
-  ["path", { d: "M20 4v7a4 4 0 0 1-4 4H4", key: "6o5b7l" }],
-  ["path", { d: "m9 10-5 5 5 5", key: "1kshq7" }]
+  ["path", { d: "m15 10 5 5-5 5", key: "qqa56n" }],
+  ["path", { d: "M4 4v7a4 4 0 0 0 4 4h12", key: "z08zvw" }]
 ];
-const CornerDownLeft = createLucideIcon("corner-down-left", __iconNode$19);
+const CornerDownRight = createLucideIcon("corner-down-right", __iconNode$19);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14752,17 +14763,6 @@ const CornerDownLeft = createLucideIcon("corner-down-left", __iconNode$19);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$18 = [
-  ["path", { d: "m15 10 5 5-5 5", key: "qqa56n" }],
-  ["path", { d: "M4 4v7a4 4 0 0 0 4 4h12", key: "z08zvw" }]
-];
-const CornerDownRight = createLucideIcon("corner-down-right", __iconNode$18);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$17 = [
   ["path", { d: "M12 20v2", key: "1lh1kg" }],
   ["path", { d: "M12 2v2", key: "tus03m" }],
   ["path", { d: "M17 20v2", key: "1rnc9c" }],
@@ -14778,14 +14778,14 @@ const __iconNode$17 = [
   ["rect", { x: "4", y: "4", width: "16", height: "16", rx: "2", key: "1vbyd7" }],
   ["rect", { x: "8", y: "8", width: "8", height: "8", rx: "1", key: "z9xiuo" }]
 ];
-const Cpu = createLucideIcon("cpu", __iconNode$17);
+const Cpu = createLucideIcon("cpu", __iconNode$18);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$16 = [
+const __iconNode$17 = [
   [
     "path",
     {
@@ -14795,7 +14795,19 @@ const __iconNode$16 = [
   ],
   ["path", { d: "M5 21h14", key: "11awu3" }]
 ];
-const Crown = createLucideIcon("crown", __iconNode$16);
+const Crown = createLucideIcon("crown", __iconNode$17);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$16 = [
+  ["ellipse", { cx: "12", cy: "5", rx: "9", ry: "3", key: "msslwz" }],
+  ["path", { d: "M3 5V19A9 3 0 0 0 21 19V5", key: "1wlel7" }],
+  ["path", { d: "M3 12A9 3 0 0 0 21 12", key: "mv7ke4" }]
+];
+const Database = createLucideIcon("database", __iconNode$16);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14803,11 +14815,11 @@ const Crown = createLucideIcon("crown", __iconNode$16);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$15 = [
-  ["ellipse", { cx: "12", cy: "5", rx: "9", ry: "3", key: "msslwz" }],
-  ["path", { d: "M3 5V19A9 3 0 0 0 21 19V5", key: "1wlel7" }],
-  ["path", { d: "M3 12A9 3 0 0 0 21 12", key: "mv7ke4" }]
+  ["path", { d: "M12 15V3", key: "m9g1x1" }],
+  ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", key: "ih7n3h" }],
+  ["path", { d: "m7 10 5 5 5-5", key: "brsn70" }]
 ];
-const Database = createLucideIcon("database", __iconNode$15);
+const Download = createLucideIcon("download", __iconNode$15);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14815,11 +14827,11 @@ const Database = createLucideIcon("database", __iconNode$15);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$14 = [
-  ["path", { d: "M12 15V3", key: "m9g1x1" }],
-  ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", key: "ih7n3h" }],
-  ["path", { d: "m7 10 5 5 5-5", key: "brsn70" }]
+  ["circle", { cx: "12", cy: "12", r: "1", key: "41hilf" }],
+  ["circle", { cx: "19", cy: "12", r: "1", key: "1wjl8i" }],
+  ["circle", { cx: "5", cy: "12", r: "1", key: "1pcz8c" }]
 ];
-const Download = createLucideIcon("download", __iconNode$14);
+const Ellipsis = createLucideIcon("ellipsis", __iconNode$14);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14827,11 +14839,12 @@ const Download = createLucideIcon("download", __iconNode$14);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$13 = [
-  ["circle", { cx: "12", cy: "12", r: "1", key: "41hilf" }],
-  ["circle", { cx: "19", cy: "12", r: "1", key: "1wjl8i" }],
-  ["circle", { cx: "5", cy: "12", r: "1", key: "1pcz8c" }]
+  ["path", { d: "M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4", key: "1pf5j1" }],
+  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
+  ["path", { d: "m5 12-3 3 3 3", key: "oke12k" }],
+  ["path", { d: "m9 18 3-3-3-3", key: "112psh" }]
 ];
-const Ellipsis = createLucideIcon("ellipsis", __iconNode$13);
+const FileCode2 = createLucideIcon("file-code-2", __iconNode$13);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -20278,7 +20291,11 @@ function TopBar({
   onSelectGlobalSession,
   onResolveInboxItem,
   onOpenInbox,
-  onNavigateToInboxSource
+  onNavigateToInboxSource,
+  splitEnabled = false,
+  onToggleSplit,
+  secondaryPaneAlert = null,
+  onFocusOtherPane
 }) {
   const [demoIdx, setDemoIdx] = reactExports.useState(0);
   const isApprovalOutpost = !demo && (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "approval";
@@ -20317,49 +20334,85 @@ function TopBar({
       ` }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute top-0 inset-x-0 z-20 h-20 pt-4 px-5 bg-gradient-to-b from-[#0A0A0A] via-[#0A0A0A]/85 to-transparent pointer-events-none flex items-start justify-between", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(TraceMenu, { showTrace, showHandoff, onToggleTrace, onToggleHandoff }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        IslandPill,
-        {
-          st,
-          demo,
-          bot,
-          avatarBot: activeAvatarBot,
-          teamBots,
-          isGroup,
-          groupName,
-          projectName,
-          groupMembers,
-          groupRelayChain,
-          subOverride,
-          isOutpost,
-          isWorkingOutpost,
-          topNeedsYou,
-          topInProgress,
-          needsYouCount,
-          inboxBadgeCount,
-          globalActiveSessions,
-          resolvingInboxIds,
-          onResolveInboxItem,
-          onOpenInbox,
-          onNavigateToInboxSource,
-          onSelectGlobalSession,
-          onManageGroupMembers,
-          onChangeGroupLeader,
-          onOpenProjectFiles: () => onOpenRightDrawer("files"),
-          onCycleState: cycleDemo,
-          onOpenBot: (id) => onOpenRightDrawer("bot", id),
-          onAbort
-        },
-        demo ? "demo" : "live"
-      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex items-start justify-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          IslandPill,
+          {
+            st,
+            demo,
+            bot,
+            avatarBot: activeAvatarBot,
+            teamBots,
+            isGroup,
+            groupName,
+            projectName,
+            groupMembers,
+            groupRelayChain,
+            subOverride,
+            isOutpost,
+            isWorkingOutpost,
+            topNeedsYou,
+            topInProgress,
+            needsYouCount,
+            inboxBadgeCount,
+            globalActiveSessions,
+            resolvingInboxIds,
+            onResolveInboxItem,
+            onOpenInbox,
+            onNavigateToInboxSource,
+            onSelectGlobalSession,
+            onManageGroupMembers,
+            onChangeGroupLeader,
+            onOpenProjectFiles: () => onOpenRightDrawer("files"),
+            onCycleState: cycleDemo,
+            onOpenBot: (id) => onOpenRightDrawer("bot", id),
+            onAbort
+          },
+          demo ? "demo" : "live"
+        ),
+        splitEnabled && secondaryPaneAlert && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            "data-island-other-pane-pill": "true",
+            onClick: () => onFocusOtherPane == null ? void 0 : onFocusOtherPane(secondaryPaneAlert.pane),
+            title: "点击切换焦点到另一栏",
+            className: `pointer-events-auto hidden md:inline-flex items-center gap-1.5 sm:absolute sm:left-full sm:ml-2.5 sm:top-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border shadow-lg backdrop-blur-md transition-colors cursor-pointer ${secondaryPaneAlert.tone === "waiting" ? "bg-[#1F1707]/95 border-[#F59E0B]/50 text-[#FCD34D] hover:border-[#F59E0B]" : secondaryPaneAlert.tone === "error" ? "bg-[#200B0C]/95 border-[#EF4444]/50 text-[#FCA5A5] hover:border-[#EF4444]" : "bg-[#091C22]/95 border-cyan-500/45 text-cyan-300 hover:border-cyan-400"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "span",
+                {
+                  className: `w-1.5 h-1.5 rounded-full ${secondaryPaneAlert.tone === "waiting" ? "bg-[#F59E0B] animate-pulse" : secondaryPaneAlert.tone === "error" ? "bg-[#EF4444]" : "bg-cyan-400 animate-pulse"}`
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                "另一栏 · ",
+                secondaryPaneAlert.label
+              ] })
+            ]
+          }
+        )
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 pointer-events-auto", children: [
+        !demo && onToggleSplit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            "data-split-toggle": "true",
+            onClick: onToggleSplit,
+            title: splitEnabled ? "关闭 1+1 轻分屏 (Ctrl + \\)" : "开启 1+1 轻分屏 (Ctrl + \\)",
+            "aria-label": "切换 1+1 分屏",
+            className: `w-8 h-8 rounded-lg flex items-center justify-center transition-colors backdrop-blur-sm cursor-pointer ${splitEnabled ? "bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981]" : "text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80"}`,
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(Columns2, { size: 15, strokeWidth: 1.75 })
+          }
+        ),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
             title: "打开/收起右侧工作区",
             onClick: () => onOpenRightDrawer("files"),
-            className: "w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm",
+            className: "w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]/80 flex items-center justify-center transition-colors backdrop-blur-sm cursor-pointer",
             children: /* @__PURE__ */ jsxRuntimeExports.jsx(PanelRight, { size: 16, strokeWidth: 1.75 })
           }
         ),
@@ -27343,6 +27396,371 @@ function GoalSpecPanel({
     }
   );
 }
+const EMPTY_MESSAGES$1 = [];
+function flattenFileNodes(nodes) {
+  const out = [];
+  function walk(list) {
+    for (const n of list) {
+      if (n.is_dir && n.children) {
+        walk(n.children);
+      } else if (!n.is_dir) {
+        out.push({ path: n.path, name: n.name });
+      }
+    }
+  }
+  walk(nodes);
+  return out;
+}
+function SplitRightPaneView({
+  pane,
+  focused,
+  leftSessionId,
+  leftProjectId,
+  onFocus,
+  onChangePane,
+  onCloseSplit,
+  onOpenBotDrawer,
+  onOpenFilesDrawer
+}) {
+  var _a;
+  const bots = useBotStore((s) => s.bots);
+  const sessions = useChatStreamStore((s) => s.sessions);
+  const projects = useChatStreamStore((s) => s.projects);
+  const allMessages = useChatStreamStore((s) => s.messages);
+  const allPhases = useChatStreamStore((s) => s.phase);
+  const allControllers = useChatStreamStore((s) => s.controllers);
+  const activeSessionByRun = useChatStreamStore((s) => s.activeSessionByRun);
+  const loadSessionMessages = useChatStreamStore((s) => s.loadSessionMessages);
+  const sendMessage = useChatStreamStore((s) => s.sendMessage);
+  const stopStream = useChatStreamStore((s) => s.stopStream);
+  const resolveApproval = useChatStreamStore((s) => s.resolveApproval);
+  const [draft, setDraft] = reactExports.useState("");
+  const [treeFiles, setTreeFiles] = reactExports.useState([]);
+  const [fileLoading, setFileLoading] = reactExports.useState(false);
+  const [fileContent, setFileContent] = reactExports.useState("");
+  const [fileError, setFileError] = reactExports.useState(null);
+  const [fileTruncated, setFileTruncated] = reactExports.useState(false);
+  const paneKind = (pane == null ? void 0 : pane.kind) ?? "chat";
+  const candidateSessions = reactExports.useMemo(
+    () => sessions.filter((s) => !s.archived && s.session_id !== leftSessionId),
+    [leftSessionId, sessions]
+  );
+  const fallbackSession = candidateSessions[0] ?? sessions.find((s) => !s.archived);
+  const targetBotId = (pane == null ? void 0 : pane.botId) ?? (fallbackSession == null ? void 0 : fallbackSession.bot_id) ?? ((_a = bots[0]) == null ? void 0 : _a.id) ?? DEFAULT_BOT_ID;
+  const targetSessionId = (pane == null ? void 0 : pane.sessionId) ?? (fallbackSession == null ? void 0 : fallbackSession.session_id) ?? `split-${targetBotId}`;
+  const targetProjectId = (pane == null ? void 0 : pane.projectId) !== void 0 ? pane.projectId : leftProjectId ?? (fallbackSession == null ? void 0 : fallbackSession.project_id) ?? null;
+  const botRec = bots.find((b) => b.id === targetBotId) ?? bots[0];
+  const rightPhase = allPhases[targetBotId] ?? "idle";
+  const rightRunning = !!allControllers[targetBotId] && (activeSessionByRun[targetBotId] ?? targetSessionId) === targetSessionId;
+  const botObj = botRec ? toTeamBot(botRec, rightRunning) : {
+    id: targetBotId,
+    name: targetBotId,
+    role: "助手",
+    baseRole: "助手",
+    color: "#22D3EE",
+    isLeader: false,
+    status: rightRunning ? "running" : "online"
+  };
+  const rightMessages = allMessages[targetSessionId] ?? EMPTY_MESSAGES$1;
+  const previewProjectId = (pane == null ? void 0 : pane.projectId) ?? leftProjectId;
+  const previewProject = previewProjectId ? projects.find((p) => p.id === previewProjectId) : void 0;
+  reactExports.useEffect(() => {
+    if (paneKind !== "chat" || !targetSessionId) return;
+    void loadSessionMessages(targetSessionId, targetBotId);
+  }, [loadSessionMessages, paneKind, targetBotId, targetSessionId]);
+  reactExports.useEffect(() => {
+    if (paneKind !== "file" || !previewProjectId || !(previewProject == null ? void 0 : previewProject.workspace_path)) {
+      setTreeFiles([]);
+      return;
+    }
+    let active = true;
+    void fetchProjectFiles(previewProjectId, 5).then((res) => {
+      if (!active) return;
+      const flat = flattenFileNodes(res.nodes ?? []);
+      setTreeFiles(flat);
+      if (!(pane == null ? void 0 : pane.filePath) && flat.length > 0) {
+        onChangePane({
+          kind: "file",
+          projectId: previewProjectId,
+          filePath: flat[0].path
+        });
+      }
+    }).catch(() => {
+      if (active) setTreeFiles([]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [onChangePane, pane == null ? void 0 : pane.filePath, paneKind, previewProject == null ? void 0 : previewProject.workspace_path, previewProjectId]);
+  reactExports.useEffect(() => {
+    if (paneKind !== "file" || !previewProjectId || !(pane == null ? void 0 : pane.filePath)) {
+      setFileContent("");
+      setFileError(null);
+      setFileTruncated(false);
+      return;
+    }
+    let active = true;
+    setFileLoading(true);
+    setFileError(null);
+    void readProjectFileApi(previewProjectId, pane.filePath).then((res) => {
+      if (!active) return;
+      setFileContent(res.content);
+      setFileTruncated(res.truncated);
+    }).catch((err) => {
+      if (!active) return;
+      setFileError(err.message || "读取文件失败");
+      setFileContent("");
+    }).finally(() => {
+      if (active) setFileLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pane == null ? void 0 : pane.filePath, paneKind, previewProjectId]);
+  function handleSelectSession(sid) {
+    if (sid === "__new_split__") {
+      const freshId = `split-${targetBotId}-${Date.now().toString(36)}`;
+      onChangePane({
+        kind: "chat",
+        sessionId: freshId,
+        botId: targetBotId,
+        projectId: leftProjectId
+      });
+      return;
+    }
+    const picked = sessions.find((s) => s.session_id === sid);
+    if (!picked) return;
+    onChangePane({
+      kind: "chat",
+      sessionId: picked.session_id,
+      botId: picked.bot_id ?? targetBotId,
+      projectId: picked.project_id ?? null
+    });
+  }
+  function handleSendRight(e) {
+    e == null ? void 0 : e.preventDefault();
+    const clean = draft.trim();
+    if (!clean || rightRunning) return;
+    setDraft("");
+    void sendMessage(clean, {
+      targetBotId,
+      targetSessionId,
+      targetProjectId
+    });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      onMouseDown: onFocus,
+      className: "relative flex flex-col h-full w-full bg-[#0A0A0A] overflow-hidden",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            "data-split-focus-bar": "right",
+            className: `h-[2px] w-full shrink-0 transition-all duration-200 ${focused ? "bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.75)]" : "bg-transparent"}`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            "data-split-pane-header": "right",
+            className: "mt-[54px] h-8 shrink-0 px-3 border-y border-[#262626]/90 bg-[#0E0E0E] flex items-center justify-between gap-2",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-2 min-w-0 flex-1", children: paneKind === "file" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(FileCode2, { size: 13, className: "text-[#10B981] shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" }),
+                treeFiles.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "select",
+                  {
+                    value: (pane == null ? void 0 : pane.filePath) ?? "",
+                    onChange: (e) => onChangePane({ kind: "file", projectId: previewProjectId, filePath: e.target.value }),
+                    "aria-label": "选择右栏预览文件",
+                    className: "min-w-0 max-w-[220px] bg-transparent text-[11.5px] font-mono text-zinc-200 outline-none cursor-pointer truncate",
+                    children: treeFiles.map((f) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: f.path, className: "bg-[#161616] text-zinc-200", children: f.path }, f.path))
+                  }
+                ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400 truncate", children: previewProject ? `${previewProject.name} · 文档预览` : "项目文档对照" })
+              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: botObj.color, size: 15 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "span",
+                  {
+                    className: `w-1.5 h-1.5 rounded-full shrink-0 ${rightRunning ? "bg-cyan-400 animate-pulse" : rightPhase === "error" ? "bg-[#EF4444]" : "bg-[#10B981]"}`
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "select",
+                  {
+                    value: targetSessionId,
+                    onChange: (e) => handleSelectSession(e.target.value),
+                    "aria-label": "切换右栏会话",
+                    className: "min-w-0 max-w-[210px] bg-transparent text-[11.5px] text-zinc-200 outline-none cursor-pointer truncate",
+                    children: [
+                      !sessions.some((s) => s.session_id === targetSessionId) && /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: targetSessionId, className: "bg-[#161616] text-zinc-200", children: [
+                        botObj.name,
+                        " · 对照新会话"
+                      ] }),
+                      sessions.filter((s) => !s.archived).map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: s.session_id, className: "bg-[#161616] text-zinc-200", children: s.title || s.session_id }, s.session_id)),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: "__new_split__", className: "bg-[#161616] text-[#10B981]", children: [
+                        "+ 为 ",
+                        botObj.name,
+                        " 新建对照会话"
+                      ] })
+                    ]
+                  }
+                )
+              ] }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center p-0.5 rounded-md bg-[#161616] border border-[#262626] text-[10.5px]", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => onChangePane({
+                        kind: "chat",
+                        sessionId: targetSessionId,
+                        botId: targetBotId,
+                        projectId: targetProjectId
+                      }),
+                      className: `px-1.5 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${paneKind === "chat" ? "bg-[#262626] text-zinc-100" : "text-zinc-500 hover:text-zinc-300"}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(MessageSquare, { size: 10 }),
+                        "会话"
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => onChangePane({
+                        kind: "file",
+                        projectId: previewProjectId,
+                        filePath: pane == null ? void 0 : pane.filePath
+                      }),
+                      className: `px-1.5 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${paneKind === "file" ? "bg-[#262626] text-zinc-100" : "text-zinc-500 hover:text-zinc-300"}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 10 }),
+                        "文档"
+                      ]
+                    }
+                  )
+                ] }),
+                paneKind === "chat" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    title: "新建右栏对照会话",
+                    onClick: () => handleSelectSession("__new_split__"),
+                    className: "p-1 rounded text-zinc-400 hover:text-[#10B981] hover:bg-[#161616] cursor-pointer",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12 })
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    "data-split-close": "true",
+                    title: "关闭分屏，恢复单栏",
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      onCloseSplit();
+                    },
+                    className: "p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#161616] cursor-pointer",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 })
+                  }
+                )
+              ] })
+            ]
+          }
+        ),
+        paneKind === "file" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-auto p-4 font-mono text-[12px] bg-[#0A0A0A]", children: !previewProjectId || !(previewProject == null ? void 0 : previewProject.workspace_path) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "h-full flex flex-col items-center justify-center text-center gap-2 text-zinc-500 px-6", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 24, className: "text-zinc-600" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13px] text-zinc-300", children: "当前未进入绑定本地工作区的项目" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500", children: "请先在左侧选择绑定了文件夹的项目，或切回「会话」模式双开对照组。" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: () => onChangePane({ kind: "chat", sessionId: targetSessionId, botId: targetBotId, projectId: targetProjectId }),
+              className: "mt-1 px-3 py-1.5 rounded-lg text-[12px] bg-[#161616] border border-[#262626] text-[#10B981] hover:border-[#10B981]/40 cursor-pointer",
+              children: "切回会话对照"
+            }
+          )
+        ] }) : fileLoading ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-zinc-500 py-8 text-center", children: "正在读取工作区文件…" }) : fileError ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300", children: fileError }) : !(pane == null ? void 0 : pane.filePath) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-zinc-500 py-8 text-center", children: "请在上方下拉菜单选择要对照查看的文件" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#111111] border border-[#262626] overflow-hidden", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 border-b border-[#262626] flex items-center justify-between text-[11px] text-zinc-400", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: pane.filePath }),
+            fileTruncated && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F59E0B]", children: "已截断前 32,000 字符" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "p-3.5 text-[12px] leading-relaxed text-zinc-200 overflow-x-auto whitespace-pre-wrap break-words", children: fileContent })
+        ] }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            MessageStream,
+            {
+              showTrace: true,
+              showHandoff: true,
+              onOpenBot: (bid) => onOpenBotDrawer(bid),
+              onOpenFiles: onOpenFilesDrawer,
+              liveMessages: rightMessages,
+              chatMode: "single",
+              bot: botObj,
+              hasTopBanner: true,
+              running: rightRunning,
+              onResolveApproval: (approvalId, decision, scope) => {
+                void resolveApproval(approvalId, decision, scope);
+              },
+              welcomeNode: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-12 text-center text-[12.5px] text-zinc-500", children: [
+                "右栏会话 · ",
+                botObj.name,
+                "，可在下方独立发送指令并行对照。"
+              ] })
+            },
+            `split-right-${targetSessionId}`
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "form",
+            {
+              onSubmit: handleSendRight,
+              className: "px-3 pb-3 pt-2 border-t border-[#262626] bg-[#0A0A0A] flex items-center gap-2 shrink-0",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "input",
+                  {
+                    type: "text",
+                    value: draft,
+                    onFocus,
+                    onChange: (e) => setDraft(e.target.value),
+                    placeholder: `向 ${botObj.name} 发送右栏对照消息…`,
+                    className: "flex-1 px-3 py-2 rounded-xl bg-[#161616] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#10B981]"
+                  }
+                ),
+                rightRunning ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => stopStream(targetBotId),
+                    className: "p-2 rounded-xl bg-[#EF4444]/15 border border-[#EF4444]/35 text-[#FCA5A5] cursor-pointer",
+                    title: "停止右栏生成",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Square, { size: 14 })
+                  }
+                ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "submit",
+                    disabled: !draft.trim(),
+                    className: "p-2 rounded-xl bg-[#10B981] text-[#0A0A0A] hover:bg-[#34D399] disabled:opacity-40 cursor-pointer",
+                    title: "发送",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 14 })
+                  }
+                )
+              ]
+            }
+          )
+        ] })
+      ]
+    }
+  );
+}
 const EMPTY_MESSAGES = [];
 const FALLBACK_BOT = {
   id: DEFAULT_BOT_ID,
@@ -27354,7 +27772,7 @@ const FALLBACK_BOT = {
   status: "online"
 };
 function ChatWorkspace({ onOpenRightDrawer }) {
-  var _a, _b;
+  var _a, _b, _c, _d, _e, _f, _g;
   const [showTrace, setShowTrace] = reactExports.useState(true);
   const [showHandoff, setShowHandoff] = reactExports.useState(true);
   const [editMembersOpen, setEditMembersOpen] = reactExports.useState(false);
@@ -27453,6 +27871,13 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const openInboxItem = useStore((s) => s.openInboxItem);
   const pendingComposerDraft = useStore((s) => s.pendingComposerDraft);
   const clearComposerDraft = useStore((s) => s.clearComposerDraft);
+  const splitLayout = useStore((s) => s.splitLayout);
+  const setSplitLayout = useStore((s) => s.setSplitLayout);
+  const toggleSplitScreen = useStore((s) => s.toggleSplitScreen);
+  const focusSplitPane = useStore((s) => s.focusSplitPane);
+  const setSplitRightPane = useStore((s) => s.setSplitRightPane);
+  const [splitDragging, setSplitDragging] = reactExports.useState(false);
+  const splitContainerRef = reactExports.useRef(null);
   reactExports.useEffect(() => {
     setComposerDraft(null);
   }, [selectedBotId, activeSessionId, chatMode]);
@@ -27857,6 +28282,98 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     }).catch(() => {
     });
   }
+  reactExports.useEffect(() => {
+    function onSplitShortcut(e) {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "\\" || e.code === "Backslash") && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        handleToggleSplit();
+      }
+    }
+    window.addEventListener("keydown", onSplitShortcut);
+    return () => window.removeEventListener("keydown", onSplitShortcut);
+  });
+  function handleToggleSplit() {
+    const cur = useStore.getState().splitLayout;
+    if (!cur.enabled && !cur.rightPane) {
+      const altSession = sessions.find((s) => !s.archived && s.session_id !== activeSessionId);
+      if (altSession) {
+        toggleSplitScreen({
+          kind: "chat",
+          sessionId: altSession.session_id,
+          botId: altSession.bot_id ?? selectedBotId,
+          projectId: altSession.project_id ?? activeProjectId ?? null
+        });
+      } else if (activeProjectId && (activeProject == null ? void 0 : activeProject.workspace_path)) {
+        toggleSplitScreen({
+          kind: "file",
+          projectId: activeProjectId
+        });
+      } else {
+        toggleSplitScreen({
+          kind: "chat",
+          sessionId: `split-${selectedBotId}-${Date.now().toString(36)}`,
+          botId: selectedBotId,
+          projectId: activeProjectId ?? null
+        });
+      }
+      return;
+    }
+    toggleSplitScreen();
+  }
+  function onSplitResizerMouseDown(e) {
+    e.preventDefault();
+    const container = splitContainerRef.current;
+    if (!container) return;
+    setSplitDragging(true);
+    function onMove(ev) {
+      const rect = container == null ? void 0 : container.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const nextRatio = (ev.clientX - rect.left) / rect.width;
+      setSplitLayout({ ratio: Math.min(0.72, Math.max(0.28, nextRatio)) });
+    }
+    function onUp() {
+      setSplitDragging(false);
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    }
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }
+  const singleMessagesMap = useChatStreamStore((s) => s.messages);
+  const rightAltSess = sessions.find((s) => !s.archived && s.session_id !== activeSessionId);
+  const rightBotId = ((_b = splitLayout.rightPane) == null ? void 0 : _b.botId) ?? (rightAltSess == null ? void 0 : rightAltSess.bot_id) ?? selectedBotId;
+  const rightSessionId = ((_c = splitLayout.rightPane) == null ? void 0 : _c.sessionId) ?? (rightAltSess == null ? void 0 : rightAltSess.session_id) ?? `split-${rightBotId}`;
+  const rightBotRec = bots.find((b) => b.id === rightBotId) ?? singleBotRecord;
+  const rightBot = rightBotRec ? toTeamBot(rightBotRec, false) : FALLBACK_BOT;
+  const rightRunning = !!allControllers[rightBotId] && (activeSessionByRun[rightBotId] ?? rightSessionId) === rightSessionId;
+  const rightPhase = ((_d = splitLayout.rightPane) == null ? void 0 : _d.kind) === "file" ? "idle" : rightRunning || allPhases[rightBotId] && activeSessionByRun[rightBotId] === rightSessionId ? allPhases[rightBotId] ?? "idle" : "idle";
+  const rightToolDetail = ((_e = splitLayout.rightPane) == null ? void 0 : _e.kind) === "file" ? void 0 : activeSessionByRun[rightBotId] === rightSessionId ? useChatStreamStore.getState().toolDetail[rightBotId] ?? "" : "";
+  const rightMsgs = singleMessagesMap[rightSessionId] ?? EMPTY_MESSAGES;
+  const rightLastMsg = rightMsgs[rightMsgs.length - 1];
+  const rightWaiting = inboxItems.some((it) => it.status === "needs_you" && it.session_id === rightSessionId);
+  const leftWaiting = inboxItems.some((it) => it.status === "needs_you" && (isGroup ? it.group_id === activeGroupId : it.session_id === activeSessionId));
+  const focusIsRight = splitLayout.enabled && splitLayout.focusedPane === "right";
+  const islandBot = focusIsRight ? rightBot : bot;
+  const islandPhase = focusIsRight ? rightPhase : phase;
+  const islandToolDetail = focusIsRight ? rightToolDetail : toolDetail;
+  const islandErrorDetail = focusIsRight ? (_f = rightLastMsg == null ? void 0 : rightLastMsg.error) == null ? void 0 : _f.message : (_g = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _g.message;
+  const islandRunning = focusIsRight ? rightRunning : running;
+  const islandAbort = islandRunning ? () => focusIsRight ? stopStream(rightBotId) : isGroup ? stopGroupStream() : stopStream(selectedBotId) : void 0;
+  const secondaryPaneAlert = (() => {
+    if (!splitLayout.enabled) return null;
+    const otherPane = splitLayout.focusedPane === "left" ? "right" : "left";
+    const otherWaiting = otherPane === "right" ? rightWaiting : leftWaiting;
+    const otherPhase = otherPane === "right" ? rightPhase : phase;
+    const otherRunning = otherPane === "right" ? rightRunning : running;
+    const otherDetail = otherPane === "right" ? rightToolDetail : toolDetail;
+    if (otherWaiting) return { pane: otherPane, label: "待审批", tone: "waiting" };
+    if (otherPhase === "error") return { pane: otherPane, label: "出错", tone: "error" };
+    if (otherRunning || otherPhase === "thinking" || otherPhase === "responding" || otherPhase === "tool_running" || otherPhase === "handoff") {
+      const tag = otherPhase === "tool_running" ? otherDetail ? `TOOLS · ${otherDetail}` : "TOOLS" : "CODING";
+      return { pane: otherPane, label: tag, tone: "running" };
+    }
+    return null;
+  })();
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -27868,25 +28385,25 @@ function ChatWorkspace({ onOpenRightDrawer }) {
             TopBar,
             {
               demo: false,
-              bot,
-              avatarBot,
+              bot: islandBot,
+              avatarBot: focusIsRight ? rightBot : avatarBot,
               teamBots: registeredTeamBots,
-              isGroup,
-              groupName: activeGroup == null ? void 0 : activeGroup.name,
-              projectName: groupProject == null ? void 0 : groupProject.name,
-              groupMembers,
-              groupRelayChain,
-              phase,
-              toolDetail,
-              errorDetail: (_b = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _b.message,
-              onAbort: running ? () => isGroup ? stopGroupStream() : stopStream(selectedBotId) : void 0,
+              isGroup: focusIsRight ? false : isGroup,
+              groupName: focusIsRight ? void 0 : activeGroup == null ? void 0 : activeGroup.name,
+              projectName: focusIsRight ? void 0 : groupProject == null ? void 0 : groupProject.name,
+              groupMembers: focusIsRight ? void 0 : groupMembers,
+              groupRelayChain: focusIsRight ? void 0 : groupRelayChain,
+              phase: islandPhase,
+              toolDetail: islandToolDetail,
+              errorDetail: islandErrorDetail,
+              onAbort: islandAbort,
               showTrace,
               showHandoff,
               onToggleTrace: () => setShowTrace((v) => !v),
               onToggleHandoff: () => setShowHandoff((v) => !v),
               onOpenRightDrawer,
-              onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
-              onChangeGroupLeader: isGroup && activeGroup ? (leaderId) => {
+              onManageGroupMembers: !focusIsRight && isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
+              onChangeGroupLeader: !focusIsRight && isGroup && activeGroup ? (leaderId) => {
                 void updateGroup(activeGroup.id, { leader_id: leaderId });
               } : void 0,
               topNeedsYou,
@@ -27900,261 +28417,355 @@ function ChatWorkspace({ onOpenRightDrawer }) {
               },
               onOpenInbox: () => setActiveView("inbox"),
               onNavigateToInboxSource: handleNavigateFromOutpost,
-              onSelectGlobalSession: handleSelectGlobalSession
+              onSelectGlobalSession: handleSelectGlobalSession,
+              splitEnabled: splitLayout.enabled,
+              onToggleSplit: handleToggleSplit,
+              secondaryPaneAlert,
+              onFocusOtherPane: (paneSide) => focusSplitPane(paneSide)
             }
           ),
-          (bannerProject || isTaskSubSession || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch) || !isGroup && !activeGoal && singleMessages.length >= 2 || !isGroup && !!activeGoal && goalPanelCollapsed) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 pt-[64px] pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0", children: [
-            bannerProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? "bg-[#10B981]" : "bg-[#F59E0B]"}` }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "shrink-0", children: isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}` }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600 shrink-0", children: "·" }),
-              bannerProject.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-400 font-mono truncate", title: bannerProject.workspace_path, children: bannerProject.workspace_path }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F59E0B] truncate", children: "未绑定本地文件夹（仅聊天模式）" })
-            ] }),
-            !isGroup && (activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                "data-fork-origin-banner": "true",
-                onClick: () => {
-                  openSingleChat(
-                    (parentSessionMeta == null ? void 0 : parentSessionMeta.bot_id) ?? selectedBotId,
-                    activeSessionMeta.parent_session_id,
-                    (parentSessionMeta == null ? void 0 : parentSessionMeta.project_id) ?? activeProjectId ?? null
-                  );
-                },
-                className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer max-w-[90%]",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 11, className: "text-[#10B981] shrink-0" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "truncate", children: [
-                    "源自：",
-                    (parentSessionMeta == null ? void 0 : parentSessionMeta.title) || activeSessionMeta.parent_session_id
-                  ] })
-                ]
-              }
-            ),
-            !isGroup && (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "div",
-              {
-                "data-session-worktree-badge": "true",
-                title: activeSessionMeta.worktree_path ?? void 0,
-                className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] text-[#34D399] max-w-[90%]",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 11, className: "shrink-0" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono truncate", children: [
-                    "Worktree · ",
-                    activeSessionMeta.worktree_branch
-                  ] })
-                ]
-              }
-            ),
-            isTaskSubSession && activeSessionMeta && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] text-[#6EE7B7] max-w-[90%]", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium shrink-0", children: "助手事项" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-300 truncate", children: [
-                activeSessionMeta.title,
-                " · 可随时插话、换模型或调推理强度"
-              ] }),
-              activeSessionMeta.inbox_item_id && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => openInboxItem(activeSessionMeta.inbox_item_id),
-                  className: "underline text-[#10B981] hover:text-[#34D399] shrink-0 cursor-pointer",
-                  children: "查看对应事项"
-                }
-              )
-            ] }),
-            !isGroup && !activeGoal && singleMessages.length >= 2 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                "data-convert-to-goal": "true",
-                disabled: goalBusy,
-                onClick: () => {
-                  void handleConvertChatToGoal();
-                },
-                className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-[#10B981] hover:text-[#34D399] transition-colors cursor-pointer",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Target, { size: 11 }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "转为 Goal" })
-                ]
-              }
-            ),
-            !isGroup && activeGoal && goalPanelCollapsed && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                onClick: () => setGoalPanelCollapsed(false),
-                className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/35 text-[11px] text-[#10B981] hover:bg-[#10B981]/20 transition-colors cursor-pointer",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(PanelRightOpen, { size: 11 }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    "展开 Goal 活规格：",
-                    activeGoal.title
-                  ] })
-                ]
-              }
-            )
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            MessageStream,
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "div",
             {
-              showTrace,
-              showHandoff,
-              onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
-              onOpenFiles: () => onOpenRightDrawer("files"),
-              liveMessages: messages,
-              chatMode,
-              bot,
-              groupName: activeGroup == null ? void 0 : activeGroup.name,
-              groupMembers,
-              onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
-              onResolveApproval: (approvalId, decision, scope) => {
-                void resolveApproval(approvalId, decision, scope);
-              },
-              onRetry: !isGroup && phase === "error" && lastMessage ? () => {
-                void retryLastError(lastMessage.id);
-              } : void 0,
-              hasTopBanner: !!bannerProject || isTaskSubSession || !isGroup && (!!(activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch)) || !isGroup && !activeGoal && singleMessages.length >= 2 || !isGroup && !!activeGoal && goalPanelCollapsed,
-              running,
-              onForkFromMessage: isGroup ? void 0 : (idx, msg) => {
-                setForkErr(null);
-                setForkTarget({ index: idx, msg });
-              },
-              onRerunFromMessage: isGroup ? void 0 : (idx) => {
-                void rerunFromMessage(activeSessionId, idx);
-              },
-              onRollbackFromMessage: isGroup ? void 0 : (idx, msg) => {
-                setRollbackErr(null);
-                setRollbackTarget({ index: idx, msg });
-              },
-              resolvingProposalIds,
-              onResolveProposal: (pid, action, selectedIds) => {
-                void resolveBotProposal(pid, action, selectedIds);
-              },
-              onCustomProposalReply: handleFillComposer,
-              onJumpToBot: (bid, sid) => {
-                openSingleChat(bid, sid ?? void 0, activeProjectId ?? null);
-                setActiveView("chat");
-              },
-              dispatchedTasks: dispatchedTasksForSession,
-              onOpenInboxItem: (id) => openInboxItem(id),
-              onOpenTaskSession: (item) => {
-                openSingleChat(item.bot_id ?? selectedBotId, item.session_id ?? void 0, item.project_id ?? null);
-                setActiveView("chat");
-              },
-              welcomeNode: isGroup ? void 0 : /* @__PURE__ */ jsxRuntimeExports.jsx(
-                WelcomeEmptyState,
-                {
-                  bot,
-                  botRecord: singleBotRecord,
-                  activeProject,
-                  teamCount: enabledBotRecords.length,
-                  liveModels: models,
-                  globalApiModels,
-                  localAgents,
-                  defaultCliAgent,
-                  selectedModel,
-                  sessionOverride,
-                  sessions,
-                  inboxBadgeCount: inboxCounts.badge,
-                  running: singleRunning,
-                  onOpenModelSettings: () => openSettings("ai"),
-                  onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
-                  onAdoptRecommendation: handleAdoptRecommendation,
-                  onFillInput: handleFillComposer,
-                  onDirectSend: (text) => {
-                    void sendMessage(text);
-                  },
-                  onOpenInbox: () => setActiveView("inbox"),
-                  onOpenKnowledge: () => activeProject ? onOpenRightDrawer("files") : setActiveView("files"),
-                  onOpenAutomations: () => setActiveView("note"),
-                  onOpenTools: () => setActiveView("idea"),
-                  onSelectSession: (s) => {
-                    openSingleChat(s.bot_id ?? selectedBotId, s.session_id, s.project_id ?? null);
-                    setActiveView("chat");
+              ref: splitContainerRef,
+              "data-split-workspace": splitLayout.enabled ? "true" : "false",
+              className: `flex flex-1 min-h-0 overflow-hidden ${splitLayout.enabled ? "flex-row" : "flex-col"} ${splitDragging ? "select-none" : ""}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "div",
+                  {
+                    "data-split-pane": "left",
+                    onMouseDown: splitLayout.enabled ? () => focusSplitPane("left") : void 0,
+                    style: splitLayout.enabled ? { width: `${splitLayout.ratio * 100}%` } : void 0,
+                    className: `flex flex-col min-w-0 h-full overflow-hidden ${splitLayout.enabled ? "shrink-0" : "flex-1"}`,
+                    children: [
+                      splitLayout.enabled && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(
+                          "div",
+                          {
+                            "data-split-focus-bar": "left",
+                            className: `h-[2px] w-full shrink-0 transition-all duration-200 ${splitLayout.focusedPane === "left" ? "bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.75)]" : "bg-transparent"}`
+                          }
+                        ),
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "div",
+                          {
+                            "data-split-pane-header": "left",
+                            className: "mt-[54px] h-8 shrink-0 px-3 border-y border-[#262626]/90 bg-[#0E0E0E] flex items-center justify-between gap-2",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                                /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: bot.color, size: 15 }),
+                                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                  "span",
+                                  {
+                                    className: `w-1.5 h-1.5 rounded-full shrink-0 ${running ? "bg-cyan-400 animate-pulse" : phase === "error" ? "bg-[#EF4444]" : "bg-[#10B981]"}`
+                                  }
+                                ),
+                                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-medium text-zinc-200 truncate", children: bot.name }),
+                                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 truncate", children: isGroup ? (activeGroup == null ? void 0 : activeGroup.name) || "团队群聊" : (activeSessionMeta == null ? void 0 : activeSessionMeta.title) || "主对话" })
+                              ] }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                "button",
+                                {
+                                  type: "button",
+                                  onClick: (e) => {
+                                    e.stopPropagation();
+                                    handleToggleSplit();
+                                  },
+                                  title: "关闭分屏，恢复单栏",
+                                  className: "p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-[#161616] cursor-pointer",
+                                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 12 })
+                                }
+                              )
+                            ]
+                          }
+                        )
+                      ] }),
+                      (bannerProject || isTaskSubSession || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch) || !isGroup && !activeGoal && singleMessages.length >= 2 || !isGroup && !!activeGoal && goalPanelCollapsed) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `px-4 ${splitLayout.enabled ? "pt-2" : "pt-[64px]"} pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0`, children: [
+                        bannerProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? "bg-[#10B981]" : "bg-[#F59E0B]"}` }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "shrink-0", children: isGroup ? `项目群聊 · ${bannerProject.name}` : `项目：${bannerProject.name}` }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600 shrink-0", children: "·" }),
+                          bannerProject.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-400 font-mono truncate", title: bannerProject.workspace_path, children: bannerProject.workspace_path }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#F59E0B] truncate", children: "未绑定本地文件夹（仅聊天模式）" })
+                        ] }),
+                        !isGroup && (activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            "data-fork-origin-banner": "true",
+                            onClick: () => {
+                              openSingleChat(
+                                (parentSessionMeta == null ? void 0 : parentSessionMeta.bot_id) ?? selectedBotId,
+                                activeSessionMeta.parent_session_id,
+                                (parentSessionMeta == null ? void 0 : parentSessionMeta.project_id) ?? activeProjectId ?? null
+                              );
+                            },
+                            className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer max-w-[90%]",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 11, className: "text-[#10B981] shrink-0" }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "truncate", children: [
+                                "源自：",
+                                (parentSessionMeta == null ? void 0 : parentSessionMeta.title) || activeSessionMeta.parent_session_id
+                              ] })
+                            ]
+                          }
+                        ),
+                        !isGroup && (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch) && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "div",
+                          {
+                            "data-session-worktree-badge": "true",
+                            title: activeSessionMeta.worktree_path ?? void 0,
+                            className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] text-[#34D399] max-w-[90%]",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 11, className: "shrink-0" }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono truncate", children: [
+                                "Worktree · ",
+                                activeSessionMeta.worktree_branch
+                              ] })
+                            ]
+                          }
+                        ),
+                        isTaskSubSession && activeSessionMeta && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] text-[#6EE7B7] max-w-[90%]", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium shrink-0", children: "助手事项" }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-300 truncate", children: [
+                            activeSessionMeta.title,
+                            " · 可随时插话、换模型或调推理强度"
+                          ] }),
+                          activeSessionMeta.inbox_item_id && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            "button",
+                            {
+                              type: "button",
+                              onClick: () => openInboxItem(activeSessionMeta.inbox_item_id),
+                              className: "underline text-[#10B981] hover:text-[#34D399] shrink-0 cursor-pointer",
+                              children: "查看对应事项"
+                            }
+                          )
+                        ] }),
+                        !isGroup && !activeGoal && singleMessages.length >= 2 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            "data-convert-to-goal": "true",
+                            disabled: goalBusy,
+                            onClick: () => {
+                              void handleConvertChatToGoal();
+                            },
+                            className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-[#10B981] hover:text-[#34D399] transition-colors cursor-pointer",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(Target, { size: 11 }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "转为 Goal" })
+                            ]
+                          }
+                        ),
+                        !isGroup && activeGoal && goalPanelCollapsed && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          "button",
+                          {
+                            type: "button",
+                            onClick: () => setGoalPanelCollapsed(false),
+                            className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/35 text-[11px] text-[#10B981] hover:bg-[#10B981]/20 transition-colors cursor-pointer",
+                            children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(PanelRightOpen, { size: 11 }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                                "展开 Goal 活规格：",
+                                activeGoal.title
+                              ] })
+                            ]
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        MessageStream,
+                        {
+                          showTrace,
+                          showHandoff,
+                          onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
+                          onOpenFiles: () => onOpenRightDrawer("files"),
+                          liveMessages: messages,
+                          chatMode,
+                          bot,
+                          groupName: activeGroup == null ? void 0 : activeGroup.name,
+                          groupMembers,
+                          onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
+                          onResolveApproval: (approvalId, decision, scope) => {
+                            void resolveApproval(approvalId, decision, scope);
+                          },
+                          onRetry: !isGroup && phase === "error" && lastMessage ? () => {
+                            void retryLastError(lastMessage.id);
+                          } : void 0,
+                          hasTopBanner: splitLayout.enabled || !!bannerProject || isTaskSubSession || !isGroup && (!!(activeSessionMeta == null ? void 0 : activeSessionMeta.parent_session_id) || !!(activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch)) || !isGroup && !activeGoal && singleMessages.length >= 2 || !isGroup && !!activeGoal && goalPanelCollapsed,
+                          running,
+                          onForkFromMessage: isGroup ? void 0 : (idx, msg) => {
+                            setForkErr(null);
+                            setForkTarget({ index: idx, msg });
+                          },
+                          onRerunFromMessage: isGroup ? void 0 : (idx) => {
+                            void rerunFromMessage(activeSessionId, idx);
+                          },
+                          onRollbackFromMessage: isGroup ? void 0 : (idx, msg) => {
+                            setRollbackErr(null);
+                            setRollbackTarget({ index: idx, msg });
+                          },
+                          resolvingProposalIds,
+                          onResolveProposal: (pid, action, selectedIds) => {
+                            void resolveBotProposal(pid, action, selectedIds);
+                          },
+                          onCustomProposalReply: handleFillComposer,
+                          onJumpToBot: (bid, sid) => {
+                            openSingleChat(bid, sid ?? void 0, activeProjectId ?? null);
+                            setActiveView("chat");
+                          },
+                          dispatchedTasks: dispatchedTasksForSession,
+                          onOpenInboxItem: (id) => openInboxItem(id),
+                          onOpenTaskSession: (item) => {
+                            openSingleChat(item.bot_id ?? selectedBotId, item.session_id ?? void 0, item.project_id ?? null);
+                            setActiveView("chat");
+                          },
+                          welcomeNode: isGroup ? void 0 : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            WelcomeEmptyState,
+                            {
+                              bot,
+                              botRecord: singleBotRecord,
+                              activeProject,
+                              teamCount: enabledBotRecords.length,
+                              liveModels: models,
+                              globalApiModels,
+                              localAgents,
+                              defaultCliAgent,
+                              selectedModel,
+                              sessionOverride,
+                              sessions,
+                              inboxBadgeCount: inboxCounts.badge,
+                              running: singleRunning,
+                              onOpenModelSettings: () => openSettings("ai"),
+                              onOpenBot: (botId) => onOpenRightDrawer("bot", botId),
+                              onAdoptRecommendation: handleAdoptRecommendation,
+                              onFillInput: handleFillComposer,
+                              onDirectSend: (text) => {
+                                void sendMessage(text);
+                              },
+                              onOpenInbox: () => setActiveView("inbox"),
+                              onOpenKnowledge: () => activeProject ? onOpenRightDrawer("files") : setActiveView("files"),
+                              onOpenAutomations: () => setActiveView("note"),
+                              onOpenTools: () => setActiveView("idea"),
+                              onSelectSession: (s) => {
+                                openSingleChat(s.bot_id ?? selectedBotId, s.session_id, s.project_id ?? null);
+                                setActiveView("chat");
+                              }
+                            }
+                          )
+                        },
+                        isGroup ? `group-${activeGroupId}` : `messages-${activeSessionId}`
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        ChatComposer,
+                        {
+                          running,
+                          disabled: false,
+                          ctxUsed,
+                          contextMetrics: activeContextMetrics,
+                          compacting: compactingCurrent,
+                          onCompress: handleCompress,
+                          onClear: handleClear,
+                          isSingleChat: !isGroup,
+                          liveModels: models,
+                          globalApiModels,
+                          localAgents,
+                          defaultCliAgent,
+                          botCliAgent: isGroup ? null : (singleBotRecord == null ? void 0 : singleBotRecord.cli_agent) ?? null,
+                          botProvider: isGroup ? "any" : botProvider,
+                          providerUnconfigured: isGroup ? false : providerUnconfigured,
+                          selectedModel: isGroup ? null : selectedModel,
+                          sessionOverride: isGroup ? void 0 : sessionOverride,
+                          onModelChange: isGroup ? () => {
+                          } : setSelectedModel,
+                          onSessionOverrideChange: isGroup ? void 0 : (patch) => setSessionOverride(activeSessionId, patch),
+                          onResetSessionOverride: isGroup ? void 0 : () => resetSessionOverride(activeSessionId),
+                          onOpenModelSettings: () => openSettings("ai"),
+                          modelsLoading,
+                          modelsError,
+                          onRetryModels: () => {
+                            void loadModels(selectedBotId);
+                            void loadGlobalModels();
+                          },
+                          permissionMode,
+                          onPermissionModeChange: setPermissionMode,
+                          mentionBots: isGroup ? groupMembers : void 0,
+                          draftRequest: isGroup ? null : composerDraft,
+                          queueState: isGroup ? void 0 : sessionQueueState,
+                          sentHistory: isGroup ? void 0 : sentHistory,
+                          onEnqueue: isGroup ? void 0 : (content, mode) => {
+                            void enqueueMessage(content, mode);
+                          },
+                          onSteerQueueItem: isGroup ? void 0 : (itemId) => {
+                            void steerQueueItem(activeSessionId, itemId);
+                          },
+                          onJumpQueueItem: isGroup ? void 0 : (itemId) => {
+                            void jumpQueueItem(activeSessionId, itemId);
+                          },
+                          onRecallQueueItem: isGroup ? void 0 : (itemId) => recallQueueItem(activeSessionId, itemId),
+                          onMoveQueueItem: isGroup ? void 0 : (itemId, targetIndex) => {
+                            void moveQueueItem(activeSessionId, itemId, targetIndex);
+                          },
+                          onResumeQueue: isGroup ? void 0 : () => {
+                            void resumeQueue(activeSessionId);
+                          },
+                          onDiscardQueue: isGroup ? void 0 : () => discardQueue(activeSessionId),
+                          projectIsGitRepo: !isGroup && !!activeProjectId && !!(projectWorktreeInfo == null ? void 0 : projectWorktreeInfo.is_git_repo),
+                          boundWorktreeBranch: isGroup ? null : (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch) ?? null,
+                          boundWorktreePath: isGroup ? null : (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_path) ?? null,
+                          worktrees: isGroup ? void 0 : projectWorktreeInfo == null ? void 0 : projectWorktreeInfo.worktrees,
+                          worktreeChoice: isGroup ? void 0 : worktreeChoiceBySession[activeSessionId],
+                          onWorktreeChoiceChange: isGroup ? void 0 : (choice) => setSessionWorktreeChoice(activeSessionId, choice),
+                          availableSkills: isGroup ? void 0 : availableSkills,
+                          placeholder: isGroup ? "群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot" : "随心输入，@ 提及 Bot 或文件，/ 呼出指令",
+                          onSend: (text) => {
+                            if (isGroup) {
+                              void sendGroupMessage(text);
+                            } else if (/^\/goal(?:\s|$)/i.test(text.trim())) {
+                              void handleStartGoalFromCommand(text);
+                            } else {
+                              void sendMessage(text);
+                            }
+                          },
+                          onStop: () => isGroup ? stopGroupStream() : stopStream(selectedBotId)
+                        },
+                        isGroup ? `group-composer-${activeGroupId}` : `composer-${selectedBotId}`
+                      )
+                    ]
                   }
-                }
-              )
-            },
-            isGroup ? `group-${activeGroupId}` : `messages-${activeSessionId}`
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ChatComposer,
-            {
-              running,
-              disabled: false,
-              ctxUsed,
-              contextMetrics: activeContextMetrics,
-              compacting: compactingCurrent,
-              onCompress: handleCompress,
-              onClear: handleClear,
-              isSingleChat: !isGroup,
-              liveModels: models,
-              globalApiModels,
-              localAgents,
-              defaultCliAgent,
-              botCliAgent: isGroup ? null : (singleBotRecord == null ? void 0 : singleBotRecord.cli_agent) ?? null,
-              botProvider: isGroup ? "any" : botProvider,
-              providerUnconfigured: isGroup ? false : providerUnconfigured,
-              selectedModel: isGroup ? null : selectedModel,
-              sessionOverride: isGroup ? void 0 : sessionOverride,
-              onModelChange: isGroup ? () => {
-              } : setSelectedModel,
-              onSessionOverrideChange: isGroup ? void 0 : (patch) => setSessionOverride(activeSessionId, patch),
-              onResetSessionOverride: isGroup ? void 0 : () => resetSessionOverride(activeSessionId),
-              onOpenModelSettings: () => openSettings("ai"),
-              modelsLoading,
-              modelsError,
-              onRetryModels: () => {
-                void loadModels(selectedBotId);
-                void loadGlobalModels();
-              },
-              permissionMode,
-              onPermissionModeChange: setPermissionMode,
-              mentionBots: isGroup ? groupMembers : void 0,
-              draftRequest: isGroup ? null : composerDraft,
-              queueState: isGroup ? void 0 : sessionQueueState,
-              sentHistory: isGroup ? void 0 : sentHistory,
-              onEnqueue: isGroup ? void 0 : (content, mode) => {
-                void enqueueMessage(content, mode);
-              },
-              onSteerQueueItem: isGroup ? void 0 : (itemId) => {
-                void steerQueueItem(activeSessionId, itemId);
-              },
-              onJumpQueueItem: isGroup ? void 0 : (itemId) => {
-                void jumpQueueItem(activeSessionId, itemId);
-              },
-              onRecallQueueItem: isGroup ? void 0 : (itemId) => recallQueueItem(activeSessionId, itemId),
-              onMoveQueueItem: isGroup ? void 0 : (itemId, targetIndex) => {
-                void moveQueueItem(activeSessionId, itemId, targetIndex);
-              },
-              onResumeQueue: isGroup ? void 0 : () => {
-                void resumeQueue(activeSessionId);
-              },
-              onDiscardQueue: isGroup ? void 0 : () => discardQueue(activeSessionId),
-              projectIsGitRepo: !isGroup && !!activeProjectId && !!(projectWorktreeInfo == null ? void 0 : projectWorktreeInfo.is_git_repo),
-              boundWorktreeBranch: isGroup ? null : (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_branch) ?? null,
-              boundWorktreePath: isGroup ? null : (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_path) ?? null,
-              worktrees: isGroup ? void 0 : projectWorktreeInfo == null ? void 0 : projectWorktreeInfo.worktrees,
-              worktreeChoice: isGroup ? void 0 : worktreeChoiceBySession[activeSessionId],
-              onWorktreeChoiceChange: isGroup ? void 0 : (choice) => setSessionWorktreeChoice(activeSessionId, choice),
-              availableSkills: isGroup ? void 0 : availableSkills,
-              placeholder: isGroup ? "群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot" : "随心输入，@ 提及 Bot 或文件，/ 呼出指令",
-              onSend: (text) => {
-                if (isGroup) {
-                  void sendGroupMessage(text);
-                } else if (/^\/goal(?:\s|$)/i.test(text.trim())) {
-                  void handleStartGoalFromCommand(text);
-                } else {
-                  void sendMessage(text);
-                }
-              },
-              onStop: () => isGroup ? stopGroupStream() : stopStream(selectedBotId)
-            },
-            isGroup ? `group-composer-${activeGroupId}` : `composer-${selectedBotId}`
+                ),
+                splitLayout.enabled && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "div",
+                    {
+                      "data-split-resizer": "true",
+                      title: "左右拖拽调整分栏宽度；双击恢复 50/50",
+                      onMouseDown: onSplitResizerMouseDown,
+                      onDoubleClick: () => setSplitLayout({ ratio: 0.5 }),
+                      className: `w-[5px] shrink-0 h-full cursor-col-resize relative flex items-center justify-center group z-10 ${splitDragging ? "bg-[#10B981]/30" : "hover:bg-[#10B981]/20"}`,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `w-px h-full transition-colors ${splitDragging ? "bg-[#10B981]" : "bg-[#262626] group-hover:bg-[#10B981]"}` })
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-split-pane": "right", className: "flex-1 min-w-0 h-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    SplitRightPaneView,
+                    {
+                      pane: splitLayout.rightPane,
+                      focused: splitLayout.focusedPane === "right",
+                      leftSessionId: activeSessionId,
+                      leftProjectId: activeProjectId ?? null,
+                      onFocus: () => focusSplitPane("right"),
+                      onChangePane: (next) => setSplitRightPane(next),
+                      onCloseSplit: () => setSplitLayout({ enabled: false, focusedPane: "left" }),
+                      onOpenBotDrawer: (bid) => onOpenRightDrawer("bot", bid),
+                      onOpenFilesDrawer: () => onOpenRightDrawer("files")
+                    }
+                  ) })
+                ] })
+              ]
+            }
           )
         ] }),
-        !isGroup && activeGoal && !goalPanelCollapsed && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-[390px] shrink-0 h-full overflow-hidden border-l border-[#262626] bg-[#0A0A0A]", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        !splitLayout.enabled && !isGroup && activeGoal && !goalPanelCollapsed && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-[390px] shrink-0 h-full overflow-hidden border-l border-[#262626] bg-[#0A0A0A]", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           GoalSpecPanel,
           {
             goal: activeGoal,

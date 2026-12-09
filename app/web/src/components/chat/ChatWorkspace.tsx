@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { GitBranch, PanelRightOpen, Target } from 'lucide-react'
-import { TopBar, sortGlobalIslandItems, type GlobalIslandBucket, type GlobalIslandSessionItem } from './StatusIsland'
+import { GitBranch, PanelRightOpen, Target, X } from 'lucide-react'
+import { DotAvatar, TopBar, sortGlobalIslandItems, type GlobalIslandBucket, type GlobalIslandSessionItem } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
 import { WelcomeEmptyState } from './WelcomeEmptyState'
 import { ForkSessionModal, RollbackSessionModal } from './SessionOpsModals'
 import { GoalSpecPanel } from './GoalSpecPanel'
+import { SplitRightPaneView } from './SplitRightPaneView'
 import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
-import { useChatStreamStore, DEFAULT_BOT_ID, estimateLocalContextMetrics } from '../../stores/chatStreamStore'
+import { useChatStreamStore, DEFAULT_BOT_ID, estimateLocalContextMetrics, type StreamPhase } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
@@ -158,6 +159,13 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const openInboxItem = useStore(s => s.openInboxItem)
   const pendingComposerDraft = useStore(s => s.pendingComposerDraft)
   const clearComposerDraft = useStore(s => s.clearComposerDraft)
+  const splitLayout = useStore(s => s.splitLayout)
+  const setSplitLayout = useStore(s => s.setSplitLayout)
+  const toggleSplitScreen = useStore(s => s.toggleSplitScreen)
+  const focusSplitPane = useStore(s => s.focusSplitPane)
+  const setSplitRightPane = useStore(s => s.setSplitRightPane)
+  const [splitDragging, setSplitDragging] = useState(false)
+  const splitContainerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setComposerDraft(null)
@@ -642,34 +650,142 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     }).catch(() => {})
   }
 
+  useEffect(() => {
+    function onSplitShortcut(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && (e.key === '\\' || e.code === 'Backslash') && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        handleToggleSplit()
+      }
+    }
+    window.addEventListener('keydown', onSplitShortcut)
+    return () => window.removeEventListener('keydown', onSplitShortcut)
+  })
+
+  function handleToggleSplit() {
+    const cur = useStore.getState().splitLayout
+    if (!cur.enabled && !cur.rightPane) {
+      const altSession = sessions.find(s => !s.archived && s.session_id !== activeSessionId)
+      if (altSession) {
+        toggleSplitScreen({
+          kind: 'chat',
+          sessionId: altSession.session_id,
+          botId: altSession.bot_id ?? selectedBotId,
+          projectId: altSession.project_id ?? activeProjectId ?? null,
+        })
+      } else if (activeProjectId && activeProject?.workspace_path) {
+        toggleSplitScreen({
+          kind: 'file',
+          projectId: activeProjectId,
+        })
+      } else {
+        toggleSplitScreen({
+          kind: 'chat',
+          sessionId: `split-${selectedBotId}-${Date.now().toString(36)}`,
+          botId: selectedBotId,
+          projectId: activeProjectId ?? null,
+        })
+      }
+      return
+    }
+    toggleSplitScreen()
+  }
+
+  function onSplitResizerMouseDown(e: React.MouseEvent) {
+    e.preventDefault()
+    const container = splitContainerRef.current
+    if (!container) return
+    setSplitDragging(true)
+    function onMove(ev: MouseEvent) {
+      const rect = container?.getBoundingClientRect()
+      if (!rect || rect.width <= 0) return
+      const nextRatio = (ev.clientX - rect.left) / rect.width
+      setSplitLayout({ ratio: Math.min(0.72, Math.max(0.28, nextRatio)) })
+    }
+    function onUp() {
+      setSplitDragging(false)
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }
+
+  const singleMessagesMap = useChatStreamStore(s => s.messages)
+  const rightAltSess = sessions.find(s => !s.archived && s.session_id !== activeSessionId)
+  const rightBotId = splitLayout.rightPane?.botId ?? rightAltSess?.bot_id ?? selectedBotId
+  const rightSessionId = splitLayout.rightPane?.sessionId ?? rightAltSess?.session_id ?? `split-${rightBotId}`
+  const rightBotRec = bots.find(b => b.id === rightBotId) ?? singleBotRecord
+  const rightBot: TeamBot = rightBotRec ? toTeamBot(rightBotRec, false) : FALLBACK_BOT
+  const rightRunning = !!allControllers[rightBotId] && (activeSessionByRun[rightBotId] ?? rightSessionId) === rightSessionId
+  const rightPhase: StreamPhase = splitLayout.rightPane?.kind === 'file'
+    ? 'idle'
+    : (rightRunning || (allPhases[rightBotId] && activeSessionByRun[rightBotId] === rightSessionId)
+        ? (allPhases[rightBotId] ?? 'idle')
+        : 'idle')
+  const rightToolDetail = splitLayout.rightPane?.kind === 'file'
+    ? undefined
+    : (activeSessionByRun[rightBotId] === rightSessionId ? (useChatStreamStore.getState().toolDetail[rightBotId] ?? '') : '')
+  const rightMsgs = singleMessagesMap[rightSessionId] ?? EMPTY_MESSAGES
+  const rightLastMsg = rightMsgs[rightMsgs.length - 1]
+  const rightWaiting = inboxItems.some(it => it.status === 'needs_you' && it.session_id === rightSessionId)
+  const leftWaiting = inboxItems.some(it => it.status === 'needs_you' && (isGroup ? it.group_id === activeGroupId : it.session_id === activeSessionId))
+
+  const focusIsRight = splitLayout.enabled && splitLayout.focusedPane === 'right'
+  const islandBot = focusIsRight ? rightBot : bot
+  const islandPhase = focusIsRight ? rightPhase : phase
+  const islandToolDetail = focusIsRight ? rightToolDetail : toolDetail
+  const islandErrorDetail = focusIsRight ? rightLastMsg?.error?.message : lastMessage?.error?.message
+  const islandRunning = focusIsRight ? rightRunning : running
+  const islandAbort = islandRunning
+    ? () => (focusIsRight ? stopStream(rightBotId) : (isGroup ? stopGroupStream() : stopStream(selectedBotId)))
+    : undefined
+
+  const secondaryPaneAlert: { pane: 'left' | 'right'; label: string; tone: 'running' | 'waiting' | 'error' } | null = (() => {
+    if (!splitLayout.enabled) return null
+    const otherPane: 'left' | 'right' = splitLayout.focusedPane === 'left' ? 'right' : 'left'
+    const otherWaiting = otherPane === 'right' ? rightWaiting : leftWaiting
+    const otherPhase = otherPane === 'right' ? rightPhase : phase
+    const otherRunning = otherPane === 'right' ? rightRunning : running
+    const otherDetail = otherPane === 'right' ? rightToolDetail : toolDetail
+    if (otherWaiting) return { pane: otherPane, label: '待审批', tone: 'waiting' }
+    if (otherPhase === 'error') return { pane: otherPane, label: '出错', tone: 'error' }
+    if (otherRunning || otherPhase === 'thinking' || otherPhase === 'responding' || otherPhase === 'tool_running' || otherPhase === 'handoff') {
+      const tag = otherPhase === 'tool_running'
+        ? (otherDetail ? `TOOLS · ${otherDetail}` : 'TOOLS')
+        : 'CODING'
+      return { pane: otherPane, label: tag, tone: 'running' }
+    }
+    return null
+  })()
+
   return (
     <section
       aria-label={isGroup ? (activeGroup?.name || '团队主群聊') : `${bot.name} 1v1`}
       className="flex flex-row h-full overflow-hidden bg-[#0A0A0A] relative"
     >
       <div className="relative flex flex-1 flex-col min-w-0 h-full overflow-hidden">
-      {/* 悬浮渐隐顶栏：单聊、群聊与收件箱前哨状态联动 */}
+      {/* 永远只保留一颗全局居中黑曜石灵动岛，跨中缝悬浮 */}
       <TopBar
         demo={false}
-        bot={bot}
-        avatarBot={avatarBot}
+        bot={islandBot}
+        avatarBot={focusIsRight ? rightBot : avatarBot}
         teamBots={registeredTeamBots}
-        isGroup={isGroup}
-        groupName={activeGroup?.name}
-        projectName={groupProject?.name}
-        groupMembers={groupMembers}
-        groupRelayChain={groupRelayChain}
-        phase={phase}
-        toolDetail={toolDetail}
-        errorDetail={lastMessage?.error?.message}
-        onAbort={running ? () => (isGroup ? stopGroupStream() : stopStream(selectedBotId)) : undefined}
+        isGroup={focusIsRight ? false : isGroup}
+        groupName={focusIsRight ? undefined : activeGroup?.name}
+        projectName={focusIsRight ? undefined : groupProject?.name}
+        groupMembers={focusIsRight ? undefined : groupMembers}
+        groupRelayChain={focusIsRight ? undefined : groupRelayChain}
+        phase={islandPhase}
+        toolDetail={islandToolDetail}
+        errorDetail={islandErrorDetail}
+        onAbort={islandAbort}
         showTrace={showTrace}
         showHandoff={showHandoff}
         onToggleTrace={() => setShowTrace(v => !v)}
         onToggleHandoff={() => setShowHandoff(v => !v)}
         onOpenRightDrawer={onOpenRightDrawer}
-        onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
-        onChangeGroupLeader={isGroup && activeGroup ? (leaderId => { void updateGroup(activeGroup.id, { leader_id: leaderId }) }) : undefined}
+        onManageGroupMembers={!focusIsRight && isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
+        onChangeGroupLeader={!focusIsRight && isGroup && activeGroup ? (leaderId => { void updateGroup(activeGroup.id, { leader_id: leaderId }) }) : undefined}
         topNeedsYou={topNeedsYou}
         topInProgress={topInProgress}
         needsYouCount={inboxCounts.needs_you}
@@ -680,7 +796,60 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onOpenInbox={() => setActiveView('inbox')}
         onNavigateToInboxSource={handleNavigateFromOutpost}
         onSelectGlobalSession={handleSelectGlobalSession}
+        splitEnabled={splitLayout.enabled}
+        onToggleSplit={handleToggleSplit}
+        secondaryPaneAlert={secondaryPaneAlert}
+        onFocusOtherPane={paneSide => focusSplitPane(paneSide)}
       />
+
+      <div
+        ref={splitContainerRef}
+        data-split-workspace={splitLayout.enabled ? 'true' : 'false'}
+        className={`flex flex-1 min-h-0 overflow-hidden ${splitLayout.enabled ? 'flex-row' : 'flex-col'} ${splitDragging ? 'select-none' : ''}`}
+      >
+      <div
+        data-split-pane="left"
+        onMouseDown={splitLayout.enabled ? (() => focusSplitPane('left')) : undefined}
+        style={splitLayout.enabled ? { width: `${splitLayout.ratio * 100}%` } : undefined}
+        className={`flex flex-col min-w-0 h-full overflow-hidden ${splitLayout.enabled ? 'shrink-0' : 'flex-1'}`}
+      >
+      {splitLayout.enabled && (
+        <>
+          <div
+            data-split-focus-bar="left"
+            className={`h-[2px] w-full shrink-0 transition-all duration-200 ${
+              splitLayout.focusedPane === 'left'
+                ? 'bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.75)]'
+                : 'bg-transparent'
+            }`}
+          />
+          <div
+            data-split-pane-header="left"
+            className="mt-[54px] h-8 shrink-0 px-3 border-y border-[#262626]/90 bg-[#0E0E0E] flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <DotAvatar color={bot.color} size={15} />
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  running ? 'bg-cyan-400 animate-pulse' : phase === 'error' ? 'bg-[#EF4444]' : 'bg-[#10B981]'
+                }`}
+              />
+              <span className="text-[11.5px] font-medium text-zinc-200 truncate">{bot.name}</span>
+              <span className="text-[11px] text-zinc-500 truncate">
+                {isGroup ? (activeGroup?.name || '团队群聊') : (activeSessionMeta?.title || '主对话')}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={e => { e.stopPropagation(); handleToggleSplit() }}
+              title="关闭分屏，恢复单栏"
+              className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-[#161616] cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </>
+      )}
       {/* 项目上下文提示条、助手事项子会话提示条、分叉来源、Worktree 状态条与 Goal 快捷入口 */}
       {(bannerProject
         || isTaskSubSession
@@ -688,7 +857,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         || !!activeSessionMeta?.worktree_branch
         || (!isGroup && !activeGoal && singleMessages.length >= 2)
         || (!isGroup && !!activeGoal && goalPanelCollapsed)) && (
-        <div className="px-4 pt-[64px] pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0">
+        <div className={`px-4 ${splitLayout.enabled ? 'pt-2' : 'pt-[64px]'} pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0`}>
           {bannerProject && (
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${bannerProject.workspace_path ? 'bg-[#10B981]' : 'bg-[#F59E0B]'}`} />
@@ -788,7 +957,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onResolveApproval={(approvalId, decision, scope) => { void resolveApproval(approvalId, decision, scope) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
         hasTopBanner={
-          !!bannerProject
+          splitLayout.enabled
+          || !!bannerProject
           || isTaskSubSession
           || (!isGroup && (!!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch))
           || (!isGroup && !activeGoal && singleMessages.length >= 2)
@@ -908,7 +1078,37 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onStop={() => (isGroup ? stopGroupStream() : stopStream(selectedBotId))}
       />
       </div>
-      {!isGroup && activeGoal && !goalPanelCollapsed && (
+      {splitLayout.enabled && (
+        <>
+          <div
+            data-split-resizer="true"
+            title="左右拖拽调整分栏宽度；双击恢复 50/50"
+            onMouseDown={onSplitResizerMouseDown}
+            onDoubleClick={() => setSplitLayout({ ratio: 0.5 })}
+            className={`w-[5px] shrink-0 h-full cursor-col-resize relative flex items-center justify-center group z-10 ${
+              splitDragging ? 'bg-[#10B981]/30' : 'hover:bg-[#10B981]/20'
+            }`}
+          >
+            <div className={`w-px h-full transition-colors ${splitDragging ? 'bg-[#10B981]' : 'bg-[#262626] group-hover:bg-[#10B981]'}`} />
+          </div>
+          <div data-split-pane="right" className="flex-1 min-w-0 h-full overflow-hidden">
+            <SplitRightPaneView
+              pane={splitLayout.rightPane}
+              focused={splitLayout.focusedPane === 'right'}
+              leftSessionId={activeSessionId}
+              leftProjectId={activeProjectId ?? null}
+              onFocus={() => focusSplitPane('right')}
+              onChangePane={next => setSplitRightPane(next)}
+              onCloseSplit={() => setSplitLayout({ enabled: false, focusedPane: 'left' })}
+              onOpenBotDrawer={bid => onOpenRightDrawer('bot', bid)}
+              onOpenFilesDrawer={() => onOpenRightDrawer('files')}
+            />
+          </div>
+        </>
+      )}
+      </div>
+      </div>
+      {!splitLayout.enabled && !isGroup && activeGoal && !goalPanelCollapsed && (
         <div className="w-[390px] shrink-0 h-full overflow-hidden border-l border-[#262626] bg-[#0A0A0A]">
           <GoalSpecPanel
             goal={activeGoal}
