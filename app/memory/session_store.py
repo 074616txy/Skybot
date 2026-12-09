@@ -101,6 +101,12 @@ class SessionStore:
                 entry: dict = {"role": role, "content": content}
                 if role == "user" and item.get("is_steer") is True:
                     entry["is_steer"] = True
+                if isinstance(item.get("msg_id"), str) and item["msg_id"].strip():
+                    entry["msg_id"] = item["msg_id"].strip()
+                if role == "user" and isinstance(item.get("git_commit"), str) and item["git_commit"].strip():
+                    entry["git_commit"] = item["git_commit"].strip()
+                if role == "user" and isinstance(item.get("turn_config"), dict) and item["turn_config"]:
+                    entry["turn_config"] = dict(item["turn_config"])
                 cleaned.append(entry)
             else:
                 logger.warning(f"[记忆持久化] 会话 {session_id} 中有非法消息，已丢弃：{item!r}")
@@ -183,6 +189,24 @@ class SessionStore:
             if isinstance(raw_parent_id, str) and raw_parent_id.strip()
             else None
         )
+        raw_forked_msg = data.get("forked_from_message_id") if isinstance(data, dict) else None
+        forked_from_message_id = (
+            str(raw_forked_msg).strip()
+            if isinstance(raw_forked_msg, str) and raw_forked_msg.strip()
+            else None
+        )
+        raw_wt_path = data.get("worktree_path") if isinstance(data, dict) else None
+        worktree_path = (
+            str(raw_wt_path).strip()
+            if isinstance(raw_wt_path, str) and raw_wt_path.strip()
+            else None
+        )
+        raw_wt_branch = data.get("worktree_branch") if isinstance(data, dict) else None
+        worktree_branch = (
+            str(raw_wt_branch).strip()
+            if isinstance(raw_wt_branch, str) and raw_wt_branch.strip()
+            else None
+        )
         archived = bool(data.get("archived", False)) if isinstance(data, dict) else False
         title = (
             str(data.get("title")).strip()
@@ -204,6 +228,9 @@ class SessionStore:
             "session_kind": session_kind,
             "inbox_item_id": inbox_item_id,
             "parent_session_id": parent_session_id,
+            "forked_from_message_id": forked_from_message_id,
+            "worktree_path": worktree_path,
+            "worktree_branch": worktree_branch,
             "archived": archived,
             "last_message_preview": self._derive_last_preview(messages),
             "messages": messages,
@@ -253,6 +280,9 @@ class SessionStore:
                     "session_kind": detail.get("session_kind", "chat"),
                     "inbox_item_id": detail.get("inbox_item_id"),
                     "parent_session_id": detail.get("parent_session_id"),
+                    "forked_from_message_id": detail.get("forked_from_message_id"),
+                    "worktree_path": detail.get("worktree_path"),
+                    "worktree_branch": detail.get("worktree_branch"),
                     "archived": bool(detail.get("archived", False)),
                     "last_message_preview": detail.get("last_message_preview"),
                 }
@@ -344,6 +374,9 @@ class SessionStore:
         session_kind: str | None = None,
         inbox_item_id: str | None = None,
         parent_session_id: str | None = None,
+        forked_from_message_id: str | None = None,
+        worktree_path: str | None = None,
+        worktree_branch: str | None = None,
         archived: bool | None = None,
     ) -> bool:
         """保存会话历史与元信息；成功返回 True，失败返回 False（只记 warning，不抛）。"""
@@ -403,6 +436,36 @@ class SessionStore:
                     else None
                 )
             )
+            resolved_forked_msg = (
+                forked_from_message_id.strip()
+                if isinstance(forked_from_message_id, str) and forked_from_message_id.strip()
+                else (
+                    existing_meta.get("forked_from_message_id").strip()
+                    if isinstance(existing_meta.get("forked_from_message_id"), str)
+                    and existing_meta.get("forked_from_message_id").strip()
+                    else None
+                )
+            )
+            resolved_wt_path = (
+                worktree_path.strip()
+                if isinstance(worktree_path, str) and worktree_path.strip()
+                else (
+                    existing_meta.get("worktree_path").strip()
+                    if isinstance(existing_meta.get("worktree_path"), str)
+                    and existing_meta.get("worktree_path").strip()
+                    else None
+                )
+            )
+            resolved_wt_branch = (
+                worktree_branch.strip()
+                if isinstance(worktree_branch, str) and worktree_branch.strip()
+                else (
+                    existing_meta.get("worktree_branch").strip()
+                    if isinstance(existing_meta.get("worktree_branch"), str)
+                    and existing_meta.get("worktree_branch").strip()
+                    else None
+                )
+            )
             resolved_archived = (
                 bool(archived)
                 if archived is not None
@@ -417,10 +480,57 @@ class SessionStore:
                 "session_kind": resolved_kind,
                 "inbox_item_id": resolved_inbox_id,
                 "parent_session_id": resolved_parent_id,
+                "forked_from_message_id": resolved_forked_msg,
+                "worktree_path": resolved_wt_path,
+                "worktree_branch": resolved_wt_branch,
                 "archived": resolved_archived,
                 "created_at": existing_meta.get("created_at") or now,
                 "updated_at": now,
                 "messages": messages,
+            }
+            return self._atomic_write_payload(path, session_id, payload)
+
+    def update_worktree(
+        self,
+        session_id: str,
+        worktree_path: str | None,
+        worktree_branch: str | None,
+        *,
+        bot_id: str | None = None,
+        project_id: str | None = None,
+    ) -> bool:
+        """持久化或更新会话绑定的 Git worktree 路径与分支信息。"""
+        try:
+            path = self._path_for(session_id)
+        except ValueError as e:
+            logger.warning(f"[记忆持久化] {e}，无法更新 worktree")
+            return False
+
+        with self._lock_for(session_id):
+            existing: dict = {}
+            if path.exists():
+                try:
+                    raw = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        existing = raw
+                except (OSError, json.JSONDecodeError):
+                    existing = {}
+            now = self._utc_now()
+            payload = {
+                "session_id": session_id,
+                "bot_id": bot_id or existing.get("bot_id") or self._infer_bot_id(session_id, None),
+                "project_id": project_id or existing.get("project_id"),
+                "title": existing.get("title") or "新对话",
+                "session_kind": existing.get("session_kind") or "chat",
+                "inbox_item_id": existing.get("inbox_item_id"),
+                "parent_session_id": existing.get("parent_session_id"),
+                "forked_from_message_id": existing.get("forked_from_message_id"),
+                "worktree_path": worktree_path,
+                "worktree_branch": worktree_branch,
+                "archived": bool(existing.get("archived", False)),
+                "created_at": existing.get("created_at") or now,
+                "updated_at": now,
+                "messages": existing.get("messages") if isinstance(existing.get("messages"), list) else [],
             }
             return self._atomic_write_payload(path, session_id, payload)
 

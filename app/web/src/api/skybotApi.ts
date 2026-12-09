@@ -24,6 +24,7 @@ import type {
   ModelsResponse,
   ProjectCreatePayload,
   ProjectRecord,
+  ProjectWorktreesResponse,
   QueueActionType,
   QueueItem,
   QueueMode,
@@ -47,8 +48,11 @@ import type {
   SSEStatusEvent,
   SSETaskDispatchedEvent,
   SSETraceEvent,
+  SessionForkResponse,
   SessionMessagesResponse,
   SessionQueueState,
+  SessionRollbackResponse,
+  SessionRollbackScope,
   SessionSummary,
   VaultCreatePayload,
   VaultListResponse,
@@ -190,9 +194,74 @@ export async function fetchSessionMessages(sessionId: string): Promise<SessionMe
   return parseJsonOrThrow<SessionMessagesResponse>(res)
 }
 
-export async function deleteSessionApi(sessionId: string): Promise<{ deleted: boolean; session_id: string }> {
-  const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
-  return parseJsonOrThrow<{ deleted: boolean; session_id: string }>(res)
+export async function deleteSessionApi(
+  sessionId: string,
+  deleteWorktree = false,
+): Promise<{ deleted: boolean; session_id: string; worktree_deleted?: boolean }> {
+  const qs = deleteWorktree ? '?delete_worktree=true' : ''
+  const res = await fetch(`/sessions/${encodeURIComponent(sessionId)}${qs}`, { method: 'DELETE' })
+  return parseJsonOrThrow<{ deleted: boolean; session_id: string; worktree_deleted?: boolean }>(res)
+}
+
+// ── B2-2：对话分叉、回退与项目 Git Worktree APIs ─────────────────────────────
+
+export async function forkSessionApi(
+  sessionId: string,
+  payload: {
+    message_index: number
+    message_id?: string | null
+    initial_prompt?: string | null
+    title?: string | null
+  },
+): Promise<SessionForkResponse> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/fork`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<SessionForkResponse>(res)
+}
+
+export async function rollbackSessionApi(
+  sessionId: string,
+  payload: { message_index: number; scope: SessionRollbackScope },
+): Promise<SessionRollbackResponse> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/rollback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<SessionRollbackResponse>(res)
+}
+
+export async function fetchProjectWorktrees(projectId: string): Promise<ProjectWorktreesResponse> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/worktrees`)
+  return parseJsonOrThrow<ProjectWorktreesResponse>(res)
+}
+
+export async function createProjectWorktreeApi(
+  projectId: string,
+  payload?: { branch_name?: string | null; base_ref?: string | null; session_id?: string | null },
+): Promise<{ path: string; branch?: string | null; head?: string | null; is_main: boolean; dirty: boolean }> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/worktrees`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  })
+  return parseJsonOrThrow(res)
+}
+
+export async function deleteProjectWorktreeApi(
+  projectId: string,
+  path: string,
+  force = false,
+): Promise<{ deleted: boolean; path: string }> {
+  const qs = new URLSearchParams({ path })
+  if (force) qs.set('force', 'true')
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/worktrees?${qs.toString()}`, {
+    method: 'DELETE',
+  })
+  return parseJsonOrThrow<{ deleted: boolean; path: string }>(res)
 }
 
 // ── Project Space APIs（由项目管理 Bot） ─────────────────────────────────

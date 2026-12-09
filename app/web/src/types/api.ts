@@ -85,6 +85,9 @@ export interface SessionSummary {
   session_kind?: 'chat' | 'task'
   inbox_item_id?: string | null
   parent_session_id?: string | null
+  forked_from_message_id?: string | null
+  worktree_path?: string | null
+  worktree_branch?: string | null
   archived?: boolean
   last_message_preview?: string | null
 }
@@ -93,6 +96,9 @@ export interface SessionMessageItem {
   role: 'user' | 'assistant'
   content: string
   is_steer?: boolean
+  msg_id?: string | null
+  git_commit?: string | null
+  turn_config?: Record<string, unknown> | null
 }
 
 export interface SessionMessagesResponse {
@@ -104,6 +110,9 @@ export interface SessionMessagesResponse {
   session_kind?: 'chat' | 'task'
   inbox_item_id?: string | null
   parent_session_id?: string | null
+  forked_from_message_id?: string | null
+  worktree_path?: string | null
+  worktree_branch?: string | null
   archived?: boolean
   messages: SessionMessageItem[]
 }
@@ -123,6 +132,9 @@ export interface ChatStreamRequest {
   cli_agent_override?: string | null
   reasoning_effort?: ReasoningEffort | null
   is_steer?: boolean
+  worktree_mode?: 'main' | 'existing' | 'new' | null
+  worktree_path?: string | null
+  worktree_branch?: string | null
 }
 
 export interface SSEStatusEvent {
@@ -378,6 +390,10 @@ export interface LiveMessage {
   dispatchedTask?: DispatchedTaskSummary
   // B2-1：中途引导消息标记
   isSteer?: boolean
+  // B2-2：分叉与回退元信息
+  msgId?: string | null
+  gitCommit?: string | null
+  turnConfig?: Record<string, unknown> | null
 }
 
 // ── 收件箱与灵动岛前哨联动契约 ──────────────────────────────────────────────
@@ -793,4 +809,52 @@ export interface SSESteerAppliedEvent {
   content: string
   run_id: string
   bot_id?: string | null
+}
+
+// ── B2-2：对话分叉、回退与 Git Worktree 并行隔离契约 ───────────────────────────
+
+export type WorktreeMode = 'main' | 'existing' | 'new'
+export type SessionRollbackScope = 'conversation' | 'code' | 'both'
+
+export interface SessionWorktreeChoice {
+  mode: WorktreeMode
+  path?: string | null
+  branch?: string | null
+}
+
+export interface WorktreeItem {
+  path: string
+  branch?: string | null
+  head?: string | null
+  is_main: boolean
+  dirty: boolean
+}
+
+export interface ProjectWorktreesResponse {
+  project_id: string
+  is_git_repo: boolean
+  workspace_path?: string | null
+  current_branch?: string | null
+  worktrees: WorktreeItem[]
+}
+
+export interface SessionForkResponse {
+  session: SessionSummary
+  parent_session_id: string
+  parent_title: string
+  forked_from_message_id: string
+  inherited_count: number
+  messages: SessionMessageItem[]
+}
+
+export interface SessionRollbackResponse {
+  session_id: string
+  scope: SessionRollbackScope
+  kept_count: number
+  discarded_count: number
+  restored_text: string
+  restored_turn_config?: Record<string, unknown> | null
+  code_rolled_back: boolean
+  rolled_back_to_commit?: string | null
+  messages: SessionMessageItem[]
 }

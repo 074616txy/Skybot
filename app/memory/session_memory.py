@@ -25,16 +25,33 @@ class SessionMemory:
         # 这里按同一套规则先裁一次，保证内存里的份量始终受控。
         self._trim()
 
-    def add_user(self, content: str, *, is_steer: bool = False):
+    def add_user(
+        self,
+        content: str,
+        *,
+        is_steer: bool = False,
+        msg_id: str | None = None,
+        git_commit: str | None = None,
+        turn_config: dict | None = None,
+    ):
         entry: dict = {"role": "user", "content": content}
         if is_steer:
             entry["is_steer"] = True
+        if msg_id:
+            entry["msg_id"] = msg_id
+        if git_commit:
+            entry["git_commit"] = git_commit
+        if isinstance(turn_config, dict) and turn_config:
+            entry["turn_config"] = dict(turn_config)
         self.messages.append(entry)
         self._trim()
         self._persist()
 
-    def add_assistant(self, content: str):
-        self.messages.append({"role": "assistant", "content": content})
+    def add_assistant(self, content: str, *, msg_id: str | None = None):
+        entry: dict = {"role": "assistant", "content": content}
+        if msg_id:
+            entry["msg_id"] = msg_id
+        self.messages.append(entry)
         self._trim()
         self._persist()
 
@@ -54,6 +71,11 @@ class SessionMemory:
 
     def clear(self):
         self.messages.clear()
+        self._persist()
+
+    def replace_messages(self, messages: list[dict]):
+        self.messages = list(messages)
+        self._trim()
         self._persist()
 
     # 只保留最近 max_rounds 轮（每轮占 user + assistant 两条）

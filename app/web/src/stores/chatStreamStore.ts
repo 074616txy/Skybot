@@ -10,12 +10,16 @@ import type {
   PermissionMode,
   ProjectCreatePayload,
   ProjectRecord,
+  ProjectWorktreesResponse,
   QueueMode,
   QuotaChannel,
   ReasoningEffort,
   SessionChannelOverride,
+  SessionForkResponse,
   SessionQueueState,
+  SessionRollbackScope,
   SessionSummary,
+  SessionWorktreeChoice,
   TraceItem,
 } from '../types/api'
 import {
@@ -32,14 +36,17 @@ import {
   fetchGroupDetail,
   fetchGroups,
   fetchModels,
+  fetchProjectWorktrees,
   fetchProjects,
   fetchSessionMessages,
   fetchSessionQueue,
   fetchSessions,
+  forkSessionApi,
   pauseSessionQueue,
   resolveApprovalApi,
   resolveBotProposalApi,
   resumeSessionQueue,
+  rollbackSessionApi,
   streamChat,
   streamGroupChat,
   updateGroupApi,
@@ -183,7 +190,25 @@ interface ChatStreamState {
   loadSessions: () => Promise<void>
   loadSessionMessages: (sessionId: string, botId?: string, force?: boolean) => Promise<void>
   createNewSession: (botId?: string, projectId?: string | null) => string
-  deleteSession: (sessionId: string) => Promise<void>
+  deleteSession: (sessionId: string, options?: { deleteWorktree?: boolean }) => Promise<void>
+
+  // B2-2：对话分叉、重跑/回退与 Git Worktree 隔离
+  worktreesByProject: Record<string, ProjectWorktreesResponse>
+  worktreeChoiceBySession: Record<string, SessionWorktreeChoice>
+  loadProjectWorktrees: (projectId: string) => Promise<ProjectWorktreesResponse | null>
+  setSessionWorktreeChoice: (sessionId: string, choice: SessionWorktreeChoice) => void
+  forkSession: (
+    sessionId: string,
+    messageIndex: number,
+    messageId?: string | null,
+    initialPrompt?: string,
+  ) => Promise<SessionForkResponse>
+  rollbackSession: (
+    sessionId: string,
+    messageIndex: number,
+    scope: SessionRollbackScope,
+  ) => Promise<string>
+  rerunFromMessage: (sessionId: string, messageIndex: number) => Promise<void>
 
   // 项目空间（由项目管理 Bot）
   projects: ProjectRecord[]
@@ -767,11 +792,14 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       ])
       const fallbackBot = detail.bot_id ?? botId ?? state.selectedBotId
       const restored: LiveMessage[] = detail.messages.map((m, idx) => ({
-        id: `${sessionId}-${idx}`,
+        id: m.msg_id ?? `${sessionId}-${idx}`,
         kind: m.role === 'user' ? 'user' : 'bot',
         botId: m.role === 'assistant' ? fallbackBot : undefined,
         text: m.content,
         isSteer: !!m.is_steer,
+        msgId: m.msg_id ?? `${sessionId}-${idx}`,
+        gitCommit: m.git_commit ?? null,
+        turnConfig: m.turn_config ?? null,
         time: formatIsoTime(detail.updated_at),
       }))
       for (const prop of proposals.slice().reverse()) {
@@ -826,8 +854,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     return newId
   },
 
-  deleteSession: async (sessionId) => {
-    await deleteSessionApi(sessionId)
+  deleteSession: async (sessionId, options) => {
+    await deleteSessionApi(sessionId, !!options?.deleteWorktree)
     const state = get()
     const nextMessages = { ...state.messages }
     delete nextMessages[sessionId]
@@ -835,6 +863,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     delete nextLoaded[sessionId]
     const nextQueues = { ...state.queuesBySession }
     delete nextQueues[sessionId]
+    const nextWtChoices = { ...state.worktreeChoiceBySession }
+    delete nextWtChoices[sessionId]
     const remaining = state.sessions.filter(item => item.session_id !== sessionId)
 
     let nextActiveSession = state.activeSessionId
@@ -851,11 +881,160 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       messages: nextMessages,
       loadedSessions: nextLoaded,
       queuesBySession: nextQueues,
+      worktreeChoiceBySession: nextWtChoices,
       activeSessionId: nextActiveSession,
       activeSessionByBot: nextSessionsByBot,
     })
     if (remaining.some(item => item.session_id === nextActiveSession)) {
       void get().loadSessionMessages(nextActiveSession, state.selectedBotId)
+    }
+    const deletedMeta = state.sessions.find(it => it.session_id === sessionId)
+    if (options?.deleteWorktree && deletedMeta?.project_id) {
+      void get().loadProjectWorktrees(deletedMeta.project_id)
+    }
+  },
+
+  worktreesByProject: {},
+  worktreeChoiceBySession: {},
+
+  loadProjectWorktrees: async (projectId) => {
+    if (!projectId) return null
+    try {
+      const data = await fetchProjectWorktrees(projectId)
+      set(s => ({ worktreesByProject: { ...s.worktreesByProject, [projectId]: data } }))
+      return data
+    } catch {
+      return get().worktreesByProject[projectId] ?? null
+    }
+  },
+
+  setSessionWorktreeChoice: (sessionId, choice) => set(s => ({
+    worktreeChoiceBySession: { ...s.worktreeChoiceBySession, [sessionId]: choice },
+  })),
+
+  forkSession: async (sessionId, messageIndex, messageId, initialPrompt = '') => {
+    const res = await forkSessionApi(sessionId, {
+      message_index: messageIndex,
+      message_id: messageId ?? null,
+      initial_prompt: initialPrompt || null,
+    })
+    const forkedMeta = res.session
+    const botId = forkedMeta.bot_id ?? get().selectedBotId ?? DEFAULT_BOT_ID
+    const projectId = forkedMeta.project_id ?? null
+    const restored: LiveMessage[] = res.messages.map((m, idx) => ({
+      id: m.msg_id ?? `${forkedMeta.session_id}-${idx}`,
+      kind: m.role === 'user' ? 'user' : 'bot',
+      botId: m.role === 'assistant' ? botId : undefined,
+      text: m.content,
+      isSteer: !!m.is_steer,
+      msgId: m.msg_id ?? `${forkedMeta.session_id}-${idx}`,
+      gitCommit: m.git_commit ?? null,
+      turnConfig: m.turn_config ?? null,
+      time: formatIsoTime(forkedMeta.updated_at),
+    }))
+    set(s => ({
+      loadedSessions: { ...s.loadedSessions, [forkedMeta.session_id]: true },
+      messages: { ...s.messages, [forkedMeta.session_id]: restored },
+      sessions: [forkedMeta, ...s.sessions.filter(it => it.session_id !== forkedMeta.session_id)],
+    }))
+    get().openSingleChat(botId, forkedMeta.session_id, projectId)
+    void get().loadSessions()
+    if (initialPrompt.trim()) {
+      void get().sendMessage(initialPrompt.trim(), {
+        targetSessionId: forkedMeta.session_id,
+        targetBotId: botId,
+        targetProjectId: projectId,
+      })
+    }
+    return res
+  },
+
+  rollbackSession: async (sessionId, messageIndex, scope) => {
+    const state = get()
+    const meta = state.sessions.find(it => it.session_id === sessionId)
+    const botId = meta?.bot_id ?? state.selectedBotId ?? DEFAULT_BOT_ID
+    const projectId = meta?.project_id !== undefined ? meta.project_id : state.activeProjectId
+    const res = await rollbackSessionApi(sessionId, { message_index: messageIndex, scope })
+    if (scope === 'conversation' || scope === 'both') {
+      const restored: LiveMessage[] = res.messages.map((m, idx) => ({
+        id: m.msg_id ?? `${sessionId}-${idx}`,
+        kind: m.role === 'user' ? 'user' : 'bot',
+        botId: m.role === 'assistant' ? botId : undefined,
+        text: m.content,
+        isSteer: !!m.is_steer,
+        msgId: m.msg_id ?? `${sessionId}-${idx}`,
+        gitCommit: m.git_commit ?? null,
+        turnConfig: m.turn_config ?? null,
+        time: nowTime(),
+      }))
+      set(s => {
+        const nextQ = { ...s.queuesBySession }
+        delete nextQ[sessionId]
+        return {
+          loadedSessions: { ...s.loadedSessions, [sessionId]: true },
+          messages: { ...s.messages, [sessionId]: restored },
+          queuesBySession: nextQ,
+        }
+      })
+      void get().loadSessions()
+    }
+    if ((scope === 'code' || scope === 'both') && projectId) {
+      void get().loadProjectWorktrees(projectId)
+    }
+    return res.restored_text
+  },
+
+  rerunFromMessage: async (sessionId, messageIndex) => {
+    const state = get()
+    const meta = state.sessions.find(it => it.session_id === sessionId)
+    const botId = meta?.bot_id ?? (state.activeSessionId === sessionId ? state.selectedBotId : DEFAULT_BOT_ID)
+    const projectId = meta?.project_id !== undefined
+      ? meta.project_id
+      : (state.activeSessionId === sessionId ? state.activeProjectId : null)
+    if (get().controllers[botId]) return
+
+    const res = await rollbackSessionApi(sessionId, {
+      message_index: messageIndex,
+      scope: 'conversation',
+    })
+    const restored: LiveMessage[] = res.messages.map((m, idx) => ({
+      id: m.msg_id ?? `${sessionId}-${idx}`,
+      kind: m.role === 'user' ? 'user' : 'bot',
+      botId: m.role === 'assistant' ? botId : undefined,
+      text: m.content,
+      isSteer: !!m.is_steer,
+      msgId: m.msg_id ?? `${sessionId}-${idx}`,
+      gitCommit: m.git_commit ?? null,
+      turnConfig: m.turn_config ?? null,
+      time: nowTime(),
+    }))
+    set(s => {
+      const nextQ = { ...s.queuesBySession }
+      delete nextQ[sessionId]
+      return {
+        loadedSessions: { ...s.loadedSessions, [sessionId]: true },
+        messages: { ...s.messages, [sessionId]: restored },
+        queuesBySession: nextQ,
+      }
+    })
+    void get().loadSessions()
+
+    const cfg = res.restored_turn_config as Record<string, unknown> | null | undefined
+    const lockedConfig: LockedQueueConfig | undefined = cfg
+      ? {
+          model: typeof cfg.model === 'string' ? cfg.model : null,
+          channel: (cfg.channel === 'local_cli' || cfg.channel === 'api' ? cfg.channel : null) as QuotaChannel | null,
+          cli_agent: typeof cfg.cli_agent === 'string' ? cfg.cli_agent : null,
+          reasoning_effort: (typeof cfg.reasoning_effort === 'string' ? cfg.reasoning_effort : null) as ReasoningEffort | null,
+        }
+      : undefined
+    if (res.restored_text.trim()) {
+      void get().sendMessage(res.restored_text, {
+        lockedConfig,
+        targetSessionId: sessionId,
+        targetBotId: botId,
+        targetProjectId: projectId,
+      })
     }
   },
 
@@ -1192,6 +1371,11 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       }))
     }
 
+    const activeSessMeta = get().sessions.find(it => it.session_id === sessionId)
+    const wtChoice = !activeSessMeta?.worktree_path && activeProjectId
+      ? get().worktreeChoiceBySession[sessionId]
+      : undefined
+
     await streamChat(
       {
         question,
@@ -1205,6 +1389,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         cli_agent_override: cliAgentOverride,
         reasoning_effort: reasoningEffort,
         is_steer: !!options?.isSteer,
+        worktree_mode: wtChoice?.mode ?? null,
+        worktree_path: wtChoice?.mode === 'existing' ? (wtChoice.path ?? null) : null,
+        worktree_branch: wtChoice?.mode === 'new' ? (wtChoice.branch ?? null) : null,
         // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
         system_prompt: null,
       },
@@ -1338,6 +1525,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           hadDone = true
           finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
           void get().loadSessions()
+          if (activeProjectId && wtChoice?.mode === 'new') {
+            void get().loadProjectWorktrees(activeProjectId)
+          }
           void useInboxStore.getState().loadInbox()
         },
         onError: e => {

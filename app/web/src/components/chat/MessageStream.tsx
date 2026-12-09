@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, RefreshCw } from 'lucide-react'
+import { Check, ChevronDown, GitBranch, MoreHorizontal, RefreshCw, RotateCcw, RotateCw } from 'lucide-react'
 import { STATUS_COLOR, type TeamBot } from './chatData'
 import type { InboxItemRecord, LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
@@ -78,16 +78,46 @@ function SafeMarkdown({ text }: { text: string }) {
 }
 
 // ── Live Bot Bubble ───────────────────────────────────────────────────────
-function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }: {
+function LiveBotBubble({
+  msg,
+  bot,
+  showTrace,
+  isGroup,
+  isLatestTurn,
+  running,
+  onOpenBot,
+  onRetry,
+  onFork,
+  onRerun,
+}: {
   msg: LiveMessage
   bot: TeamBot
   showTrace: boolean
+  isGroup?: boolean
+  isLatestTurn?: boolean
+  running?: boolean
   onOpenBot: (id: string) => void
   onRetry?: () => void
+  onFork?: () => void
+  onRerun?: () => void
 }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const dotColor = STATUS_COLOR[bot.status]
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function onDown(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [menuOpen])
+
+  const canOperate = !isGroup && !msg.isStreaming && (!!onFork || !!onRerun)
+
   return (
-    <div className="flex flex-col max-w-[640px] self-start w-full">
+    <div className="group/bot flex flex-col max-w-[640px] self-start w-full">
       <div
         className="flex items-center gap-2 mb-2 cursor-pointer group"
         onClick={() => onOpenBot(bot.id)}
@@ -112,6 +142,49 @@ function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }: {
         )}
       </div>
 
+      {canOperate && (
+        <div ref={menuRef} className="relative mt-1.5 pl-0.5 flex items-center gap-1">
+          <button
+            type="button"
+            data-msg-more="true"
+            aria-label="更多消息操作"
+            title="分叉或重跑"
+            onClick={() => setMenuOpen(v => !v)}
+            className="h-6 px-1.5 rounded-md text-zinc-600 hover:text-zinc-200 hover:bg-[#161616] opacity-70 group-hover/bot:opacity-100 transition-all inline-flex items-center gap-1 cursor-pointer"
+          >
+            <MoreHorizontal size={13} />
+          </button>
+
+          {menuOpen && (
+            <div className="absolute left-0 top-7 z-40 w-48 rounded-xl bg-[#141619] border border-[#26292E] shadow-2xl p-1 flex flex-col gap-0.5">
+              {onFork && (
+                <button
+                  type="button"
+                  data-action-fork="true"
+                  onClick={() => { setMenuOpen(false); onFork() }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-200 hover:bg-[#22262C] flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <GitBranch size={13} className="text-[#10B981] shrink-0" />
+                  <span>从这里开新会话</span>
+                </button>
+              )}
+              {onRerun && (
+                <button
+                  type="button"
+                  data-action-rerun="true"
+                  disabled={!!running}
+                  onClick={() => { setMenuOpen(false); onRerun() }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-200 hover:bg-[#22262C] disabled:opacity-40 flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <RotateCw size={13} className="text-[#F59E0B] shrink-0" />
+                  <span>{isLatestTurn ? '重新运行' : '重新运行（丢弃后续）'}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {msg.error && (
         <div className="mt-2 flex items-center gap-2 text-[12px] text-[#EF4444]">
           <span>{msg.error.message}</span>
@@ -128,9 +201,17 @@ function LiveBotBubble({ msg, bot, showTrace, onOpenBot, onRetry }: {
 }
 
 // ── Live User Bubble ──────────────────────────────────────────────────────
-function LiveUserBubble({ msg }: { msg: LiveMessage }) {
+function LiveUserBubble({
+  msg,
+  canRollback,
+  onRollback,
+}: {
+  msg: LiveMessage
+  canRollback?: boolean
+  onRollback?: () => void
+}) {
   return (
-    <div className="flex flex-col items-end gap-1 w-full">
+    <div className="group/user flex flex-col items-end gap-1 w-full">
       {msg.isSteer && (
         <span
           data-steer-badge="true"
@@ -139,12 +220,26 @@ function LiveUserBubble({ msg }: { msg: LiveMessage }) {
           引导
         </span>
       )}
-      <div
-        className={`bg-[#161616] border text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words ${
-          msg.isSteer ? 'border-[#10B981]/35' : 'border-[#262626]'
-        }`}
-      >
-        {msg.text}
+      <div className="flex items-end justify-end gap-1.5 w-full">
+        {canRollback && onRollback && (
+          <button
+            type="button"
+            data-action-rollback="true"
+            onClick={onRollback}
+            title="回退到此处"
+            className="h-6 px-2 rounded-lg bg-[#161616] border border-[#262626] text-[11px] text-zinc-400 hover:text-[#F59E0B] hover:border-[#F59E0B]/40 opacity-0 group-hover/user:opacity-100 focus:opacity-100 transition-all inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <RotateCcw size={10} />
+            <span>回退</span>
+          </button>
+        )}
+        <div
+          className={`bg-[#161616] border text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words ${
+            msg.isSteer ? 'border-[#10B981]/35' : 'border-[#262626]'
+          }`}
+        >
+          {msg.text}
+        </div>
       </div>
     </div>
   )
@@ -282,6 +377,10 @@ export function MessageStream({
   dispatchedTasks,
   onOpenInboxItem,
   onOpenTaskSession,
+  running = false,
+  onForkFromMessage,
+  onRerunFromMessage,
+  onRollbackFromMessage,
 }: {
   showTrace: boolean
   showHandoff: boolean
@@ -304,10 +403,18 @@ export function MessageStream({
   dispatchedTasks?: InboxItemRecord[]
   onOpenInboxItem?: (itemId: string) => void
   onOpenTaskSession?: (item: InboxItemRecord) => void
+  running?: boolean
+  onForkFromMessage?: (persistedIndex: number, msg: LiveMessage) => void
+  onRerunFromMessage?: (persistedIndex: number, msg: LiveMessage) => void
+  onRollbackFromMessage?: (persistedIndex: number, msg: LiveMessage) => void
 }) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const isGroup = chatMode === 'group'
   const lastMessage = liveMessages[liveMessages.length - 1]
+  const persistedList = liveMessages.filter(m => m.kind === 'user' || m.kind === 'bot')
+  const persistedIdxById: Record<string, number> = {}
+  persistedList.forEach((m, idx) => { persistedIdxById[m.id] = idx })
+  const lastPersistedBotId = [...persistedList].reverse().find(m => m.kind === 'bot')?.id
   const allBotRecords = useBotStore(s => s.bots)
   const allBots = allBotRecords.map(b => toTeamBot(b))
   const botColorMap: Record<string, string> = {}
@@ -351,7 +458,17 @@ export function MessageStream({
         {liveMessages.length > 0 ? (
           <>
             {liveMessages.map(msg => {
-              if (msg.kind === 'user') return <LiveUserBubble key={msg.id} msg={msg} />
+              const pIdx = persistedIdxById[msg.id] ?? -1
+              if (msg.kind === 'user') {
+                return (
+                  <LiveUserBubble
+                    key={msg.id}
+                    msg={msg}
+                    canRollback={!isGroup && !running && pIdx >= 0 && !!onRollbackFromMessage}
+                    onRollback={pIdx >= 0 && onRollbackFromMessage ? () => onRollbackFromMessage(pIdx, msg) : undefined}
+                  />
+                )
+              }
               if (msg.kind === 'approval') {
                 return <LiveApprovalCard key={msg.id} msg={msg} onResolve={onResolveApproval} />
               }
@@ -383,8 +500,13 @@ export function MessageStream({
                   msg={msg}
                   bot={msgBot}
                   showTrace={showTrace}
+                  isGroup={isGroup}
+                  isLatestTurn={msg.id === lastPersistedBotId}
+                  running={running}
                   onOpenBot={onOpenBot}
                   onRetry={!isGroup && msg === lastMessage ? onRetry : undefined}
+                  onFork={pIdx >= 0 && onForkFromMessage ? () => onForkFromMessage(pIdx, msg) : undefined}
+                  onRerun={pIdx >= 0 && onRerunFromMessage ? () => onRerunFromMessage(pIdx, msg) : undefined}
                 />
               )
             })}

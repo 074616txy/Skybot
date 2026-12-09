@@ -66,6 +66,15 @@ from app.projects.native import (
     default_projects_parent_dir,
     pick_local_folder,
 )
+from app.projects.worktrees import (
+    WorktreeDirtyError,
+    create_worktree,
+    get_head_commit,
+    is_git_repo,
+    list_worktrees,
+    remove_worktree,
+    rollback_git_workspace,
+)
 from app.tools.owner_ask import (
     ASK_OWNER_TOOL_DEFINITION,
     ASK_OWNER_TOOL_NAME,
@@ -142,6 +151,15 @@ from app.schemas.queue import (
     QueueResumeRequest,
     QueueResumeResponse,
     SessionQueueStateResponse,
+)
+from app.schemas.sessions_ops import (
+    ProjectWorktreesResponse,
+    SessionForkRequest,
+    SessionForkResponse,
+    SessionRollbackRequest,
+    SessionRollbackResponse,
+    WorktreeCreateRequest,
+    WorktreeItem,
 )
 from app.schemas.quota import (
     ChannelQuotaSummary,
@@ -1134,8 +1152,14 @@ def _resolve_system_prompt(request: ChatRequest) -> str | None:
     return None
 
 
-def _merge_project_context(project_id: str | None, user_context: dict | None) -> dict | None:
-    """当对话归属于某个项目空间时，把项目名与工作目录路径合并进本轮 user_context（只当轮有效）。"""
+def _merge_project_context(
+    project_id: str | None,
+    user_context: dict | None,
+    *,
+    worktree_path: str | None = None,
+    worktree_branch: str | None = None,
+) -> dict | None:
+    """当对话归属于某个项目空间时，把项目名与工作目录/Worktree 路径合并进本轮 user_context（只当轮有效）。"""
     if not project_id:
         return user_context
     try:
@@ -1147,16 +1171,83 @@ def _merge_project_context(project_id: str | None, user_context: dict | None) ->
     merged = dict(user_context) if isinstance(user_context, dict) else {}
     merged.setdefault("project_id", project["id"])
     merged.setdefault("project_name", project["name"])
-    if project.get("workspace_path"):
-        merged.setdefault("workspace_path", project["workspace_path"])
+    effective_ws = worktree_path or project.get("workspace_path")
+    if effective_ws:
+        merged["workspace_path"] = effective_ws
+    if worktree_branch:
+        merged["worktree_branch"] = worktree_branch
     merged.setdefault("chat_scope", "项目专属对话（与 Bot 个人主聊天隔离）")
     return merged
 
 
-def _resolve_workspace_root(request: ChatRequest) -> str | None:
-    """解析本轮可用的项目工作目录：显式 write_scope > 所属项目 workspace_path > None。"""
+def _prepare_session_worktree(request: ChatRequest) -> tuple[str | None, str | None]:
+    """解析或首次绑定会话的 Git Worktree（仅在首条消息按需创建或校验，互不覆盖主分支）。"""
+    wt_path, wt_branch = sessions.get_session_worktree(request.session_id)
+    if wt_path:
+        return wt_path, wt_branch
+
+    wt_mode = getattr(request, "worktree_mode", None)
+    if not request.project_id or wt_mode not in ("new", "existing"):
+        return None, None
+
+    try:
+        proj = project_store.get_project(request.project_id)
+    except Exception:
+        proj = None
+    repo_ws = str(proj.get("workspace_path") or "").strip() if proj else ""
+    if not repo_ws:
+        raise HTTPException(status_code=400, detail="当前项目未绑定本地 Git 目录，无法使用 Worktree")
+
+    if wt_mode == "new":
+        try:
+            created = create_worktree(
+                repo_ws,
+                branch_name=getattr(request, "worktree_branch", None),
+                session_id=request.session_id,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=500, detail=str(e))
+        sessions.bind_worktree(
+            request.session_id,
+            created["path"],
+            created.get("branch"),
+            bot_id=request.bot_id,
+            project_id=request.project_id,
+        )
+        return created["path"], created.get("branch")
+
+    req_wt_path = (getattr(request, "worktree_path", None) or "").strip()
+    if not req_wt_path:
+        return None, None
+    info = list_worktrees(repo_ws)
+    want = os.path.normcase(os.path.abspath(req_wt_path))
+    matched = next(
+        (wt for wt in info["worktrees"] if os.path.normcase(os.path.abspath(wt["path"])) == want),
+        None,
+    )
+    if matched is None:
+        raise HTTPException(status_code=400, detail=f"未找到指定的 Worktree：{req_wt_path}")
+    if matched.get("is_main"):
+        return None, None
+    sessions.bind_worktree(
+        request.session_id,
+        matched["path"],
+        matched.get("branch"),
+        bot_id=request.bot_id,
+        project_id=request.project_id,
+    )
+    return matched["path"], matched.get("branch")
+
+
+def _resolve_workspace_root(request: ChatRequest, *, wt_path: str | None = None) -> str | None:
+    """解析本轮可用的项目工作目录：显式 write_scope > 会话绑定 worktree > 所属项目 workspace_path > None。"""
     if request.write_scope and request.write_scope.strip():
         return request.write_scope.strip()
+    resolved_wt = wt_path or sessions.get_session_worktree(request.session_id)[0]
+    if resolved_wt and resolved_wt.strip():
+        return resolved_wt.strip()
     if request.project_id:
         try:
             proj = project_store.get_project(request.project_id)
@@ -1165,6 +1256,19 @@ def _resolve_workspace_root(request: ChatRequest) -> str | None:
         if proj and proj.get("workspace_path"):
             return str(proj["workspace_path"]).strip()
     return None
+
+
+def _build_turn_config(request: ChatRequest) -> dict | None:
+    cfg: dict[str, Any] = {}
+    if request.model_id:
+        cfg["model"] = request.model_id
+    if getattr(request, "channel_override", None):
+        cfg["channel"] = request.channel_override
+    if getattr(request, "cli_agent_override", None):
+        cfg["cli_agent"] = request.cli_agent_override
+    if getattr(request, "reasoning_effort", None):
+        cfg["reasoning_effort"] = request.reasoning_effort
+    return cfg or None
 
 
 def _resolve_permission_mode(request: ChatRequest) -> str:
@@ -1189,12 +1293,20 @@ def chat(request: ChatRequest):
         bot_id=request.bot_id,
         project_id=request.project_id,
     )
+    wt_path, wt_branch = _prepare_session_worktree(request)
     # 模型在这一步确定：非法 ID / 厂商不匹配直接 400，不会调用模型
     profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
     effective_prompt = _resolve_system_prompt(request)
-    effective_context = _merge_project_context(request.project_id, request.user_context)
-    workspace_root = _resolve_workspace_root(request)
+    effective_context = _merge_project_context(
+        request.project_id,
+        request.user_context,
+        worktree_path=wt_path,
+        worktree_branch=wt_branch,
+    )
+    workspace_root = _resolve_workspace_root(request, wt_path=wt_path)
     permission_mode = _resolve_permission_mode(request)
+    pre_turn_commit = get_head_commit(workspace_root) if workspace_root else None
+    turn_config = _build_turn_config(request)
     # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
     # 把客户端注入的 user_context 透传下去，供 agent 参考当前用户/场景背景
     try:
@@ -1206,6 +1318,10 @@ def chat(request: ChatRequest):
             bot_id=request.bot_id,
             workspace_root=workspace_root,
             permission_mode=permission_mode,
+            session_id=request.session_id,
+            project_id=request.project_id,
+            user_git_commit=pre_turn_commit,
+            turn_config=turn_config,
         )
     except LLMError as e:
         # 统一错误体系 -> HTTP 状态码；只回 user_message，不泄漏上游堆栈和密钥
@@ -1336,14 +1452,148 @@ def get_session_messages(session_id: str):
 
 
 @app.delete("/sessions/{session_id}", response_model=SessionDeleteResponse)
-def delete_session(session_id: str):
+def delete_session(session_id: str, delete_worktree: bool = False):
     try:
         sessions.store.validate_session_id(session_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+    detail = sessions.get_session_detail(session_id)
+    wt_deleted = False
+    if delete_worktree and detail.get("worktree_path") and detail.get("project_id"):
+        try:
+            proj = project_store.get_project(str(detail["project_id"]))
+        except Exception:
+            proj = None
+        repo_ws = str(proj.get("workspace_path") or "").strip() if proj else ""
+        if repo_ws:
+            try:
+                remove_worktree(repo_ws, str(detail["worktree_path"]), force=False)
+                wt_deleted = True
+            except WorktreeDirtyError as e:
+                raise HTTPException(status_code=409, detail=str(e))
+            except ValueError:
+                wt_deleted = False
+            except RuntimeError as e:
+                raise HTTPException(status_code=500, detail=str(e))
+
     session_queue.clear_session(session_id)
     deleted = sessions.delete_session(session_id)
-    return {"deleted": deleted, "session_id": session_id}
+    return {"deleted": deleted, "session_id": session_id, "worktree_deleted": wt_deleted}
+
+
+# ---------- B2-2：对话分叉与回退接口 ----------
+
+
+@app.post("/api/sessions/{session_id}/fork", response_model=SessionForkResponse, status_code=201)
+def fork_session(session_id: str, request: SessionForkRequest):
+    _validate_queue_session_id(session_id)
+    detail = sessions.get_session_detail(session_id)
+    raw_msgs = detail.get("messages") or []
+    if not raw_msgs or request.message_index < 0 or request.message_index >= len(raw_msgs):
+        raise HTTPException(status_code=400, detail="分叉位置超出当前会话消息范围")
+
+    prefix = [dict(m) for m in raw_msgs[: request.message_index + 1]]
+    anchor = prefix[-1]
+    forked_msg_id = (
+        (request.message_id or "").strip()
+        or (anchor.get("msg_id") if isinstance(anchor, dict) else None)
+        or f"{session_id}-{request.message_index}"
+    )
+    parent_title = str(detail.get("title") or session_id)
+    prompt_preview = " ".join((request.initial_prompt or "").split()).strip()
+    new_title = (
+        (request.title or "").strip()
+        or (prompt_preview[:30] + ("…" if len(prompt_preview) > 30 else "") if prompt_preview else "")
+        or f"{parent_title} · 分支"
+    )
+    new_sid = f"fork-{session_id[:20]}-{uuid.uuid4().hex[:8]}"
+    created = sessions.create_forked_session(
+        new_sid,
+        messages=prefix,
+        bot_id=detail.get("bot_id"),
+        project_id=detail.get("project_id"),
+        title=new_title,
+        parent_session_id=session_id,
+        forked_from_message_id=str(forked_msg_id),
+        worktree_path=detail.get("worktree_path"),
+        worktree_branch=detail.get("worktree_branch"),
+    )
+    summary = {k: v for k, v in created.items() if k != "messages"}
+    return {
+        "session": summary,
+        "parent_session_id": session_id,
+        "parent_title": parent_title,
+        "forked_from_message_id": str(forked_msg_id),
+        "inherited_count": len(prefix),
+        "messages": created.get("messages") or [],
+    }
+
+
+@app.post("/api/sessions/{session_id}/rollback", response_model=SessionRollbackResponse)
+def rollback_session(session_id: str, request: SessionRollbackRequest):
+    _validate_queue_session_id(session_id)
+    detail = sessions.get_session_detail(session_id)
+    raw_msgs = detail.get("messages") or []
+    if not raw_msgs or request.message_index < 0 or request.message_index >= len(raw_msgs):
+        raise HTTPException(status_code=400, detail="回退节点超出当前会话消息范围")
+
+    target_idx = request.message_index
+    if raw_msgs[target_idx].get("role") != "user":
+        prev_user = next(
+            (i for i in range(target_idx - 1, -1, -1) if raw_msgs[i].get("role") == "user"),
+            None,
+        )
+        if prev_user is not None:
+            target_idx = prev_user
+
+    target_msg = raw_msgs[target_idx]
+    kept = [dict(m) for m in raw_msgs[:target_idx]]
+    restored_text = str(target_msg.get("content") or "") if target_msg.get("role") == "user" else ""
+    target_commit = target_msg.get("git_commit") if isinstance(target_msg, dict) else None
+    restored_cfg = target_msg.get("turn_config") if isinstance(target_msg, dict) else None
+
+    code_rolled_back = False
+    rolled_back_commit: str | None = None
+    if request.scope in ("code", "both"):
+        ws_root = detail.get("worktree_path")
+        if not ws_root and detail.get("project_id"):
+            try:
+                proj = project_store.get_project(str(detail["project_id"]))
+            except Exception:
+                proj = None
+            ws_root = proj.get("workspace_path") if proj else None
+        if not ws_root or not is_git_repo(str(ws_root)):
+            raise HTTPException(status_code=400, detail="当前会话未绑定 Git 仓库工作目录，仅支持回退对话。")
+        try:
+            rb = rollback_git_workspace(str(ws_root), target_commit=target_commit)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except RuntimeError as e:
+            raise HTTPException(status_code=500, detail=str(e))
+        code_rolled_back = True
+        rolled_back_commit = rb.get("rolled_back_to")
+
+    if request.scope in ("conversation", "both"):
+        updated = sessions.replace_session_messages(session_id, kept)
+        session_queue.clear_session(session_id)
+        kept_msgs = updated.get("messages") or []
+        discarded_count = len(raw_msgs) - len(kept_msgs)
+    else:
+        kept_msgs = [dict(m) for m in raw_msgs]
+        discarded_count = 0
+
+    return {
+        "session_id": session_id,
+        "scope": request.scope,
+        "kept_count": len(kept_msgs),
+        "discarded_count": discarded_count,
+        "restored_text": restored_text,
+        "restored_turn_config": restored_cfg,
+        "code_rolled_back": code_rolled_back,
+        "rolled_back_to_commit": rolled_back_commit,
+        "messages": kept_msgs,
+    }
 
 
 # ---------- B2-1：会话指令队列与引导/插队/撤回接口 ----------
@@ -1584,6 +1834,60 @@ def read_project_file(project_id: str, path: str):
     if truncated:
         text = text[:32000] + "\n\n...（文件过长，仅预览前 32000 字符）"
     return {"project_id": project_id, "path": path, "content": text, "truncated": truncated}
+
+
+# ---------- B2-2：项目 Git Worktree 管理接口 ----------
+
+
+def _get_project_workspace_or_404(project_id: str) -> str | None:
+    try:
+        rec = project_store.get_project(project_id)
+    except Exception as e:
+        _handle_project_error(e)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"项目 {project_id!r} 不存在")
+    ws = rec.get("workspace_path")
+    return str(ws).strip() if isinstance(ws, str) and ws.strip() else None
+
+
+@app.get("/api/projects/{project_id}/worktrees", response_model=ProjectWorktreesResponse)
+def get_project_worktrees(project_id: str):
+    ws = _get_project_workspace_or_404(project_id)
+    info = list_worktrees(ws)
+    return {"project_id": project_id, **info}
+
+
+@app.post("/api/projects/{project_id}/worktrees", response_model=WorktreeItem, status_code=201)
+def create_project_worktree_api(project_id: str, request: WorktreeCreateRequest = Body(default_factory=WorktreeCreateRequest)):
+    ws = _get_project_workspace_or_404(project_id)
+    if not ws:
+        raise HTTPException(status_code=400, detail="当前项目尚未绑定本地工作目录，无法创建 Worktree")
+    try:
+        return create_worktree(
+            ws,
+            branch_name=request.branch_name,
+            base_ref=request.base_ref,
+            session_id=request.session_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/projects/{project_id}/worktrees")
+def delete_project_worktree_api(project_id: str, path: str, force: bool = False):
+    ws = _get_project_workspace_or_404(project_id)
+    if not ws:
+        raise HTTPException(status_code=400, detail="当前项目尚未绑定本地工作目录")
+    try:
+        return remove_worktree(ws, path, force=force)
+    except WorktreeDirtyError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ---------- P2：多 Bot 群聊管理与流式编排接口 ----------
@@ -2520,11 +2824,19 @@ def chat_stream(request: ChatRequest):
         bot_id=request.bot_id,
         project_id=request.project_id,
     )
+    wt_path, wt_branch = _prepare_session_worktree(request)
     effective_prompt = _resolve_system_prompt(request)
     explicit_override = request.system_prompt is not None and bool(request.system_prompt.strip())
-    effective_context = _merge_project_context(request.project_id, request.user_context)
-    workspace_root = _resolve_workspace_root(request)
+    effective_context = _merge_project_context(
+        request.project_id,
+        request.user_context,
+        worktree_path=wt_path,
+        worktree_branch=wt_branch,
+    )
+    workspace_root = _resolve_workspace_root(request, wt_path=wt_path)
     permission_mode = _resolve_permission_mode(request)
+    pre_turn_commit = get_head_commit(workspace_root) if workspace_root else None
+    turn_config = _build_turn_config(request)
 
     # 若该 Bot 绑定了本地 CLI 代理（如 codex / claude / gemini / opencode），
     # 直接走本地官方 CLI 订阅登录态；当携带 L3 会话级 channel_override 时严格执行互不自动回落铁律。
@@ -2587,7 +2899,12 @@ def chat_stream(request: ChatRequest):
                 meta=cli_turn_meta,
             )
             cli_turn_meta["cleaned_answer"] = cleaned_ans
-            skybot.memory.add_user(request.question, is_steer=getattr(request, "is_steer", False))
+            skybot.memory.add_user(
+                request.question,
+                is_steer=getattr(request, "is_steer", False),
+                git_commit=pre_turn_commit,
+                turn_config=turn_config,
+            )
             skybot.memory.add_assistant(cleaned_ans)
 
         effective_cli_model = request.model_id or bot_default_model
@@ -2763,6 +3080,8 @@ def chat_stream(request: ChatRequest):
             reasoning_effort=reasoning_effort,
             is_steer=getattr(request, "is_steer", False),
             steer_consumer=(lambda sid=request.session_id: session_queue.consume_pending_steers(sid)),
+            user_git_commit=pre_turn_commit,
+            turn_config=turn_config,
         )
         emitted_inbox_idx = 0
         emitted_prop_idx = 0

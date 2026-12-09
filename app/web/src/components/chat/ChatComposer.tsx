@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Plus, Paperclip, FileCode, BookOpen, Wrench,
   Anchor, Compass, Sailboat, ChevronDown, Search, Check, RotateCcw,
-  CornerDownRight, Zap, Square,
+  CornerDownRight, Zap, Square, GitBranch,
 } from 'lucide-react'
 import type {
   LocalAgentItem,
@@ -13,6 +13,8 @@ import type {
   ReasoningEffort,
   SessionChannelOverride,
   SessionQueueState,
+  SessionWorktreeChoice,
+  WorktreeItem,
 } from '../../types/api'
 import { postModelFeedback } from '../../api/skybotApi'
 import type { TeamBot } from './chatData'
@@ -657,6 +659,7 @@ export function ChatComposer({
   mentionBots, placeholder, draftRequest,
   queueState, sentHistory,
   onEnqueue, onSteerQueueItem, onJumpQueueItem, onRecallQueueItem, onMoveQueueItem, onResumeQueue, onDiscardQueue,
+  projectIsGitRepo, boundWorktreeBranch, boundWorktreePath, worktrees, worktreeChoice, onWorktreeChoiceChange,
   onSend, onStop,
 }: {
   running: boolean
@@ -695,6 +698,12 @@ export function ChatComposer({
   onMoveQueueItem?: (itemId: string, targetIndex: number) => void
   onResumeQueue?: () => void
   onDiscardQueue?: () => Promise<string[]>
+  projectIsGitRepo?: boolean
+  boundWorktreeBranch?: string | null
+  boundWorktreePath?: string | null
+  worktrees?: WorktreeItem[]
+  worktreeChoice?: SessionWorktreeChoice
+  onWorktreeChoiceChange?: (choice: SessionWorktreeChoice) => void
   onSend: (text: string) => void
   onStop: () => void
 }) {
@@ -947,6 +956,98 @@ export function ChatComposer({
             )}
           </div>
         </div>
+
+        {/* B2-2：Git Worktree 并行隔离开关与检出选择器（仅绑定 Git 项目单聊显示） */}
+        {isSingleChat && projectIsGitRepo && (
+          <div
+            data-worktree-bar="true"
+            className="mt-2 pt-2 border-t border-[#222226] flex items-center justify-between gap-2 flex-wrap text-[11px]"
+          >
+            {boundWorktreePath ? (
+              <div className="inline-flex items-center gap-1.5 text-[#10B981] min-w-0">
+                <GitBranch size={12} className="shrink-0" />
+                <span className="font-medium shrink-0">Worktree 已锁定</span>
+                <span className="font-mono text-zinc-300 truncate" title={boundWorktreePath}>
+                  {boundWorktreeBranch || boundWorktreePath}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    data-worktree-toggle="true"
+                    onClick={() => {
+                      const isWt = worktreeChoice?.mode && worktreeChoice.mode !== 'main'
+                      onWorktreeChoiceChange?.(isWt ? { mode: 'main' } : { mode: 'new', branch: worktreeChoice?.branch ?? '' })
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                      worktreeChoice?.mode && worktreeChoice.mode !== 'main'
+                        ? 'bg-[#10B981]/15 border-[#10B981]/45 text-[#34D399]'
+                        : 'bg-[#111114] border-[#262626] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <GitBranch size={11} />
+                    <span>worktree</span>
+                  </button>
+
+                  <select
+                    data-worktree-select="true"
+                    value={
+                      worktreeChoice?.mode === 'new'
+                        ? 'new'
+                        : worktreeChoice?.mode === 'existing' && worktreeChoice.path
+                          ? `existing:${worktreeChoice.path}`
+                          : 'main'
+                    }
+                    onChange={e => {
+                      const val = e.target.value
+                      if (val === 'main') {
+                        onWorktreeChoiceChange?.({ mode: 'main' })
+                      } else if (val === 'new') {
+                        onWorktreeChoiceChange?.({ mode: 'new', branch: worktreeChoice?.branch ?? '' })
+                      } else if (val.startsWith('existing:')) {
+                        const wtPath = val.slice('existing:'.length)
+                        const matched = worktrees?.find(w => w.path === wtPath)
+                        onWorktreeChoiceChange?.({
+                          mode: 'existing',
+                          path: wtPath,
+                          branch: matched?.branch ?? null,
+                        })
+                      }
+                    }}
+                    className="h-6 px-2 rounded-md bg-[#0E0E11] border border-[#262626] text-[11px] text-zinc-300 outline-none focus:border-[#10B981]/50"
+                  >
+                    <option value="main">主仓库 (main)</option>
+                    {(worktrees ?? []).filter(w => !w.is_main).map(w => (
+                      <option key={w.path} value={`existing:${w.path}`}>
+                        已有 worktree：{w.branch || w.path}
+                      </option>
+                    ))}
+                    <option value="new">新建隔离 worktree（首条消息自动检出）</option>
+                  </select>
+
+                  {worktreeChoice?.mode === 'new' && (
+                    <input
+                      value={worktreeChoice.branch ?? ''}
+                      onChange={e => onWorktreeChoiceChange?.({ mode: 'new', branch: e.target.value })}
+                      placeholder="分支名（留空自动生成）"
+                      className="h-6 w-40 px-2 rounded-md bg-[#0E0E11] border border-[#262626] text-[11px] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/50"
+                    />
+                  )}
+                </div>
+
+                <span className="text-[10.5px] text-zinc-500">
+                  {worktreeChoice?.mode === 'new'
+                    ? '发首条消息时独立拉出分支目录，不干扰主分支'
+                    : worktreeChoice?.mode === 'existing'
+                      ? '复用已有 worktree 目录运行工具'
+                      : '在主仓库目录运行'}
+                </span>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -16,6 +16,7 @@ import {
   Crown,
   Folder,
   FolderOpen,
+  GitBranch,
   Globe,
   Hash,
   Home,
@@ -36,6 +37,7 @@ import { useStore } from '../store'
 import { fetchLocalAgents, fetchProjectDefaults, pickLocalFolderApi } from '../api/skybotApi'
 import { GroupModal } from './GroupModal'
 import { CloneProjectModal, CreateProjectModal } from './ProjectModals'
+import { DeleteSessionWorktreeModal } from './chat/SessionOpsModals'
 import type {
   BotProvider,
   BotRecord,
@@ -278,6 +280,9 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const [platformLabel, setPlatformLabel] = useState('本地 Windows')
   const [pickingFolder, setPickingFolder] = useState(false)
   const [projErr, setProjErr] = useState<string | null>(null)
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<SessionSummary | null>(null)
+  const [deletingSession, setDeletingSession] = useState(false)
+  const [deleteSessionErr, setDeleteSessionErr] = useState<string | null>(null)
 
   // 创建助手表单状态
   const [newName, setNewName] = useState('')
@@ -673,7 +678,39 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       return a.key.localeCompare(b.key)
     })
 
-    return filtered
+    // B2-2：将分叉子会话紧贴挂在其父会话下方展示
+    const bySessionId = new Map<string, StreamEntry>()
+    for (const e of filtered) {
+      if (e.kind === 'project-chat') bySessionId.set(e.session.session_id, e)
+    }
+    const childrenByParent = new Map<string, StreamEntry[]>()
+    for (const e of filtered) {
+      if (
+        e.kind === 'project-chat'
+        && e.session.parent_session_id
+        && bySessionId.has(e.session.parent_session_id)
+      ) {
+        const list = childrenByParent.get(e.session.parent_session_id) ?? []
+        list.push(e)
+        childrenByParent.set(e.session.parent_session_id, list)
+      }
+    }
+    const ordered: StreamEntry[] = []
+    for (const e of filtered) {
+      if (
+        e.kind === 'project-chat'
+        && e.session.parent_session_id
+        && bySessionId.has(e.session.parent_session_id)
+      ) {
+        continue
+      }
+      ordered.push(e)
+      if (e.kind === 'project-chat') {
+        const kids = childrenByParent.get(e.session.session_id)
+        if (kids?.length) ordered.push(...kids)
+      }
+    }
+    return ordered
   }, [
     activeProjectId,
     activeSessionId,
@@ -843,6 +880,29 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     void loadSessions()
   }
 
+  function requestDeleteSession(item: SessionSummary) {
+    if (item.worktree_path) {
+      setDeleteSessionErr(null)
+      setPendingDeleteSession(item)
+      return
+    }
+    void deleteSession(item.session_id)
+  }
+
+  async function handleConfirmDeleteSession(deleteWorktree: boolean) {
+    if (!pendingDeleteSession || deletingSession) return
+    setDeletingSession(true)
+    setDeleteSessionErr(null)
+    try {
+      await deleteSession(pendingDeleteSession.session_id, { deleteWorktree })
+      setPendingDeleteSession(null)
+    } catch (err) {
+      setDeleteSessionErr((err as Error).message)
+    } finally {
+      setDeletingSession(false)
+    }
+  }
+
   function renderProjectBadge(projectId: string | null | undefined, projectName?: string) {
     const showBadge = activeTab !== 'projects' || !selectedProject
     if (!showBadge || !projectId || !projectName) return null
@@ -960,20 +1020,26 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
 
               {recentBranches.map(item => {
                 const branchSel = isPersonalBotChat && activeSessionId === item.session_id
+                const isForkChild = !!item.parent_session_id
                 return (
                   <div
                     key={item.session_id}
+                    data-fork-child={isForkChild ? item.session_id : undefined}
                     onClick={() => {
                       openSingleChat(botRec.id, item.session_id, null)
                       setActiveView('chat')
                     }}
                     className={`group/br flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                      isForkChild ? 'ml-3 border-l border-[#262626] pl-2' : ''
+                    } ${
                       branchSel
                         ? 'bg-[#161616] text-zinc-100'
                         : 'text-zinc-400 hover:bg-[#141416] hover:text-zinc-200'
                     }`}
                   >
-                    <MessageCircle size={11} className="shrink-0 text-zinc-600" />
+                    {isForkChild
+                      ? <GitBranch size={11} className="shrink-0 text-[#10B981]/80" />
+                      : <MessageCircle size={11} className="shrink-0 text-zinc-600" />}
                     <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
                     {item.session_kind === 'task' && (
                       <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] text-[#10B981] shrink-0">
@@ -983,7 +1049,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                     <button
                       type="button"
                       title="删除会话"
-                      onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                      onClick={e => { e.stopPropagation(); requestDeleteSession(item) }}
                       className="p-0.5 rounded opacity-0 group-hover/br:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
                     >
                       <X size={11} />
@@ -1003,25 +1069,31 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                   </button>
                   {showOlder && olderBranches.map(item => {
                     const branchSel = isPersonalBotChat && activeSessionId === item.session_id
+                    const isForkChild = !!item.parent_session_id
                     return (
                       <div
                         key={item.session_id}
+                        data-fork-child={isForkChild ? item.session_id : undefined}
                         onClick={() => {
                           openSingleChat(botRec.id, item.session_id, null)
                           setActiveView('chat')
                         }}
                         className={`group/br flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                          isForkChild ? 'ml-3 border-l border-[#262626] pl-2' : ''
+                        } ${
                           branchSel
                             ? 'bg-[#161616] text-zinc-100'
                             : 'text-zinc-500 hover:bg-[#141416] hover:text-zinc-200'
                         }`}
                       >
-                        <MessageCircle size={11} className="shrink-0 text-zinc-600" />
+                        {isForkChild
+                          ? <GitBranch size={11} className="shrink-0 text-[#10B981]/80" />
+                          : <MessageCircle size={11} className="shrink-0 text-zinc-600" />}
                         <span className="text-[11.5px] flex-1 truncate">{item.title}</span>
                         <button
                           type="button"
                           title="删除会话"
-                          onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                          onClick={e => { e.stopPropagation(); requestDeleteSession(item) }}
                           className="p-0.5 rounded opacity-0 group-hover/br:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
                         >
                           <X size={11} />
@@ -1086,7 +1158,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
               <button
                 type="button"
                 title="删除会话"
-                onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                onClick={e => { e.stopPropagation(); requestDeleteSession(item) }}
                 className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
               >
                 <X size={12} />
@@ -1101,25 +1173,42 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       const item = entry.session
       const targetBot = (item.bot_id && botMap[item.bot_id]) ? item.bot_id : (bots[0]?.id ?? 'bot')
       const isSelected = activeView === 'chat' && chatMode === 'single' && activeSessionId === item.session_id
+      const isForkChild = !!item.parent_session_id
       return (
         <div
           key={entry.key}
+          data-fork-child={isForkChild ? item.session_id : undefined}
           onClick={() => {
             openSingleChat(targetBot, item.session_id, item.project_id ?? null)
             setActiveView('chat')
           }}
           className={`group rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border ${
+            isForkChild ? 'ml-4 border-l-2 border-l-[#10B981]/35' : ''
+          } ${
             isSelected
               ? 'bg-[#161616] border-[#262626] text-zinc-100'
               : 'border-transparent hover:bg-[#141416] text-zinc-300'
           }`}
         >
-          <BotAvatar color={entry.botRecord?.theme_color ?? '#10B981'} size={34} />
+          {isForkChild ? (
+            <div className="w-[30px] h-[30px] rounded-xl bg-[#111514] border border-[#10B981]/30 flex items-center justify-center shrink-0">
+              <GitBranch size={14} className="text-[#10B981]" />
+            </div>
+          ) : (
+            <BotAvatar color={entry.botRecord?.theme_color ?? '#10B981'} size={34} />
+          )}
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] font-medium text-zinc-100 truncate">
-                {item.title}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[13px] font-medium text-zinc-100 truncate">
+                  {item.title}
+                </span>
+                {item.worktree_branch && (
+                  <span className="px-1.5 py-0.2 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[9.5px] font-mono text-[#34D399] shrink-0 max-w-[90px] truncate">
+                    {item.worktree_branch}
+                  </span>
+                )}
+              </div>
               <span className="text-[10.5px] text-zinc-500 shrink-0">
                 {formatCompactTime(entry.timeIso)}
               </span>
@@ -1132,7 +1221,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
               <button
                 type="button"
                 title="删除项目单聊"
-                onClick={e => { e.stopPropagation(); void deleteSession(item.session_id) }}
+                onClick={e => { e.stopPropagation(); requestDeleteSession(item) }}
                 className="p-0.5 rounded opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-zinc-300 transition-all shrink-0 cursor-pointer"
               >
                 <X size={12} />
@@ -1887,6 +1976,17 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
           void loadProjects()
           handleEnterProject(proj.id)
         }}
+      />
+
+      <DeleteSessionWorktreeModal
+        open={!!pendingDeleteSession}
+        sessionTitle={pendingDeleteSession?.title ?? ''}
+        worktreeBranch={pendingDeleteSession?.worktree_branch ?? null}
+        worktreePath={pendingDeleteSession?.worktree_path ?? ''}
+        submitting={deletingSession}
+        error={deleteSessionErr}
+        onClose={() => { if (!deletingSession) setPendingDeleteSession(null) }}
+        onConfirm={delWt => { void handleConfirmDeleteSession(delWt) }}
       />
     </aside>
   )

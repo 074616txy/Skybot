@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { GitBranch } from 'lucide-react'
 import { TopBar } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
 import { WelcomeEmptyState } from './WelcomeEmptyState'
+import { ForkSessionModal, RollbackSessionModal } from './SessionOpsModals'
 import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID } from '../../stores/chatStreamStore'
@@ -10,7 +12,7 @@ import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
 import { fetchLocalAgents, postModelFeedback } from '../../api/skybotApi'
-import type { InboxItemRecord, LiveMessage, LocalAgentItem, RecommendedModelItem } from '../../types/api'
+import type { InboxItemRecord, LiveMessage, LocalAgentItem, RecommendedModelItem, SessionRollbackScope } from '../../types/api'
 
 const EMPTY_MESSAGES: LiveMessage[] = []
 
@@ -92,6 +94,20 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const moveQueueItem = useChatStreamStore(s => s.moveQueueItem)
   const resumeQueue = useChatStreamStore(s => s.resumeQueue)
   const discardQueue = useChatStreamStore(s => s.discardQueue)
+  const worktreesByProject = useChatStreamStore(s => s.worktreesByProject)
+  const worktreeChoiceBySession = useChatStreamStore(s => s.worktreeChoiceBySession)
+  const loadProjectWorktrees = useChatStreamStore(s => s.loadProjectWorktrees)
+  const setSessionWorktreeChoice = useChatStreamStore(s => s.setSessionWorktreeChoice)
+  const forkSession = useChatStreamStore(s => s.forkSession)
+  const rollbackSession = useChatStreamStore(s => s.rollbackSession)
+  const rerunFromMessage = useChatStreamStore(s => s.rerunFromMessage)
+
+  const [forkTarget, setForkTarget] = useState<{ index: number; msg: LiveMessage } | null>(null)
+  const [forkBusy, setForkBusy] = useState(false)
+  const [forkErr, setForkErr] = useState<string | null>(null)
+  const [rollbackTarget, setRollbackTarget] = useState<{ index: number; msg: LiveMessage } | null>(null)
+  const [rollbackBusy, setRollbackBusy] = useState(false)
+  const [rollbackErr, setRollbackErr] = useState<string | null>(null)
   const permissionMode = useChatStreamStore(s => s.permissionMode)
   const setPermissionMode = useChatStreamStore(s => s.setPermissionMode)
   const resolveApproval = useChatStreamStore(s => s.resolveApproval)
@@ -110,6 +126,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     setComposerDraft(null)
   }, [selectedBotId, activeSessionId, chatMode])
 
+  useEffect(() => {
+    if (!isGroup && activeProjectId) {
+      void loadProjectWorktrees(activeProjectId)
+    }
+  }, [isGroup, activeProjectId, loadProjectWorktrees])
+
   const setActiveView = useStore(s => s.setActiveView)
   const openSettings = useStore(s => s.openSettings)
   const openInboxItem = useStore(s => s.openInboxItem)
@@ -123,6 +145,10 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const activeGroup = groups.find(g => g.id === activeGroupId)
   const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) : undefined
   const activeSessionMeta = sessions.find(s => s.session_id === activeSessionId)
+  const parentSessionMeta = activeSessionMeta?.parent_session_id
+    ? sessions.find(s => s.session_id === activeSessionMeta.parent_session_id)
+    : undefined
+  const projectWorktreeInfo = !isGroup && activeProjectId ? worktreesByProject[activeProjectId] : undefined
   const isTaskSubSession = !isGroup && activeSessionMeta?.session_kind === 'task'
   const dispatchedTasksForSession = isGroup
     ? []
@@ -259,6 +285,42 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     setComposerDraft({ id: draftSeqRef.current, text })
   }
 
+  async function handleConfirmFork(initialPrompt: string) {
+    if (!forkTarget || forkBusy) return
+    setForkBusy(true)
+    setForkErr(null)
+    try {
+      await forkSession(
+        activeSessionId,
+        forkTarget.index,
+        forkTarget.msg.msgId ?? forkTarget.msg.id,
+        initialPrompt,
+      )
+      setForkTarget(null)
+    } catch (err) {
+      setForkErr((err as Error).message)
+    } finally {
+      setForkBusy(false)
+    }
+  }
+
+  async function handleConfirmRollback(scope: SessionRollbackScope) {
+    if (!rollbackTarget || rollbackBusy) return
+    setRollbackBusy(true)
+    setRollbackErr(null)
+    try {
+      const restoredText = await rollbackSession(activeSessionId, rollbackTarget.index, scope)
+      setRollbackTarget(null)
+      if ((scope === 'conversation' || scope === 'both') && restoredText) {
+        handleFillComposer(restoredText)
+      }
+    } catch (err) {
+      setRollbackErr((err as Error).message)
+    } finally {
+      setRollbackBusy(false)
+    }
+  }
+
   function handleAdoptRecommendation(rec: RecommendedModelItem, role: string, shownModels: string[]) {
     if (isGroup) return
     const prevModelId = sessionOverride?.modelId ?? selectedModel ?? 'auto'
@@ -322,8 +384,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onOpenInbox={() => setActiveView('inbox')}
         onNavigateToInboxSource={handleNavigateFromOutpost}
       />
-      {/* 项目上下文提示条 & 助手事项子会话提示条 */}
-      {(bannerProject || isTaskSubSession) && (
+      {/* 项目上下文提示条、助手事项子会话提示条、分叉来源与 Worktree 状态条 */}
+      {(bannerProject || isTaskSubSession || !!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch) && (
         <div className="px-4 pt-[64px] pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0">
           {bannerProject && (
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
@@ -339,6 +401,35 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
               ) : (
                 <span className="text-[#F59E0B] truncate">未绑定本地文件夹（仅聊天模式）</span>
               )}
+            </div>
+          )}
+          {!isGroup && activeSessionMeta?.parent_session_id && (
+            <button
+              type="button"
+              data-fork-origin-banner="true"
+              onClick={() => {
+                openSingleChat(
+                  parentSessionMeta?.bot_id ?? selectedBotId,
+                  activeSessionMeta.parent_session_id!,
+                  parentSessionMeta?.project_id ?? activeProjectId ?? null,
+                )
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer max-w-[90%]"
+            >
+              <GitBranch size={11} className="text-[#10B981] shrink-0" />
+              <span className="truncate">
+                源自：{parentSessionMeta?.title || activeSessionMeta.parent_session_id}
+              </span>
+            </button>
+          )}
+          {!isGroup && activeSessionMeta?.worktree_branch && (
+            <div
+              data-session-worktree-badge="true"
+              title={activeSessionMeta.worktree_path ?? undefined}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] text-[#34D399] max-w-[90%]"
+            >
+              <GitBranch size={11} className="shrink-0" />
+              <span className="font-mono truncate">Worktree · {activeSessionMeta.worktree_branch}</span>
             </div>
           )}
           {isTaskSubSession && activeSessionMeta && (
@@ -372,7 +463,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
         onResolveApproval={(approvalId, decision) => { void resolveApproval(approvalId, decision) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
-        hasTopBanner={!!bannerProject || isTaskSubSession}
+        hasTopBanner={!!bannerProject || isTaskSubSession || (!isGroup && (!!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch))}
+        running={running}
+        onForkFromMessage={isGroup ? undefined : ((idx, msg) => { setForkErr(null); setForkTarget({ index: idx, msg }) })}
+        onRerunFromMessage={isGroup ? undefined : (idx => { void rerunFromMessage(activeSessionId, idx) })}
+        onRollbackFromMessage={isGroup ? undefined : ((idx, msg) => { setRollbackErr(null); setRollbackTarget({ index: idx, msg }) })}
         resolvingProposalIds={resolvingProposalIds}
         onResolveProposal={(pid, action, selectedIds) => { void resolveBotProposal(pid, action, selectedIds) }}
         onCustomProposalReply={handleFillComposer}
@@ -456,6 +551,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onMoveQueueItem={isGroup ? undefined : ((itemId, targetIndex) => { void moveQueueItem(activeSessionId, itemId, targetIndex) })}
         onResumeQueue={isGroup ? undefined : (() => { void resumeQueue(activeSessionId) })}
         onDiscardQueue={isGroup ? undefined : (() => discardQueue(activeSessionId))}
+        projectIsGitRepo={!isGroup && !!activeProjectId && !!projectWorktreeInfo?.is_git_repo}
+        boundWorktreeBranch={isGroup ? null : (activeSessionMeta?.worktree_branch ?? null)}
+        boundWorktreePath={isGroup ? null : (activeSessionMeta?.worktree_path ?? null)}
+        worktrees={isGroup ? undefined : projectWorktreeInfo?.worktrees}
+        worktreeChoice={isGroup ? undefined : worktreeChoiceBySession[activeSessionId]}
+        onWorktreeChoiceChange={isGroup ? undefined : (choice => setSessionWorktreeChoice(activeSessionId, choice))}
         placeholder={
           isGroup
             ? '群聊：直接发送由群主最先回应、全员依次跟进；输入 @ 可精准点名指定 Bot'
@@ -478,6 +579,23 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
           if (!activeGroup) return
           await updateGroup(activeGroup.id, { name, member_ids: memberIds, leader_id: leaderId })
         }}
+      />
+      <ForkSessionModal
+        open={!!forkTarget}
+        previewText={forkTarget?.msg.text ?? ''}
+        submitting={forkBusy}
+        error={forkErr}
+        onClose={() => { if (!forkBusy) setForkTarget(null) }}
+        onSubmit={txt => { void handleConfirmFork(txt) }}
+      />
+      <RollbackSessionModal
+        open={!!rollbackTarget}
+        messagePreview={rollbackTarget?.msg.text ?? ''}
+        isGitRepo={!!activeSessionMeta?.worktree_path || !!projectWorktreeInfo?.is_git_repo}
+        submitting={rollbackBusy}
+        error={rollbackErr}
+        onClose={() => { if (!rollbackBusy) setRollbackTarget(null) }}
+        onConfirm={scope => { void handleConfirmRollback(scope) }}
       />
     </section>
   )

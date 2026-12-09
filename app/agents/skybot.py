@@ -243,6 +243,8 @@ class Skybot:
         reasoning_effort: str | None = None,
         is_steer: bool = False,
         steer_consumer=None,
+        user_git_commit: str | None = None,
+        turn_config: dict | None = None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -391,7 +393,12 @@ class Skybot:
                     yield {"type": "delta", "text": answer, **meta}
 
             # 成功才写记忆：一整轮问答各一条，避免失败残片污染历史
-            self.memory.add_user(question, is_steer=is_steer)
+            self.memory.add_user(
+                question,
+                is_steer=is_steer,
+                git_commit=user_git_commit,
+                turn_config=turn_config,
+            )
             for st in applied_steers:
                 self.memory.add_user(st["content"], is_steer=True)
             self.memory.add_assistant(answer)
@@ -637,6 +644,8 @@ class Skybot:
         session_id: str | None = None,
         project_id: str | None = None,
         reasoning_effort: str | None = None,
+        user_git_commit: str | None = None,
+        turn_config: dict | None = None,
     ) -> tuple[str, list[dict]]:
         # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
         #    P0：system_prompt 是本轮人设兜底；bot_id 目前只作为协议槽位（P1 起定位 SOUL.md）
@@ -781,7 +790,7 @@ class Skybot:
 
         # 5. 把本轮对话记下来，供下一轮使用。
         #    只记 user / assistant（长期记忆不掺工具结果，工具结果由 trace 承载）
-        self.memory.add_user(question)
+        self.memory.add_user(question, git_commit=user_git_commit, turn_config=turn_config)
         self.memory.add_assistant(answer)
 
         return answer, trace

@@ -46,6 +46,9 @@ class SessionManager:
         self._session_kinds: dict[str, str | None] = {}
         self._session_inbox_items: dict[str, str | None] = {}
         self._session_parents: dict[str, str | None] = {}
+        self._session_forked_from: dict[str, str | None] = {}
+        self._session_worktree_paths: dict[str, str | None] = {}
+        self._session_worktree_branches: dict[str, str | None] = {}
 
     def get_session(
         self,
@@ -78,6 +81,9 @@ class SessionManager:
             self._session_kinds.pop(evicted_id, None)
             self._session_inbox_items.pop(evicted_id, None)
             self._session_parents.pop(evicted_id, None)
+            self._session_forked_from.pop(evicted_id, None)
+            self._session_worktree_paths.pop(evicted_id, None)
+            self._session_worktree_branches.pop(evicted_id, None)
             # 只淘汰内存实例，磁盘文件保留：下次再来还能恢复（见文件头说明）
             logger.info(f"[会话] LRU 淘汰内存会话 {evicted_id}（磁盘历史保留）")
 
@@ -138,6 +144,9 @@ class SessionManager:
                 session_kind=self._session_kinds.get(sid),
                 inbox_item_id=self._session_inbox_items.get(sid),
                 parent_session_id=self._session_parents.get(sid),
+                forked_from_message_id=self._session_forked_from.get(sid),
+                worktree_path=self._session_worktree_paths.get(sid),
+                worktree_branch=self._session_worktree_branches.get(sid),
             )
 
         return SessionMemory(
@@ -164,6 +173,105 @@ class SessionManager:
     def set_session_archived(self, session_id: str, archived: bool) -> bool:
         return self.store.set_archived(session_id, archived)
 
+    def bind_worktree(
+        self,
+        session_id: str,
+        worktree_path: str | None,
+        worktree_branch: str | None,
+        *,
+        bot_id: str | None = None,
+        project_id: str | None = None,
+    ) -> None:
+        self._session_worktree_paths[session_id] = worktree_path
+        self._session_worktree_branches[session_id] = worktree_branch
+        self.store.update_worktree(
+            session_id,
+            worktree_path,
+            worktree_branch,
+            bot_id=bot_id or self._session_bots.get(session_id),
+            project_id=project_id or self._session_projects.get(session_id),
+        )
+
+    def get_session_worktree(self, session_id: str) -> tuple[str | None, str | None]:
+        wt_path = self._session_worktree_paths.get(session_id)
+        wt_branch = self._session_worktree_branches.get(session_id)
+        if wt_path:
+            return wt_path, wt_branch
+        try:
+            detail = self.store.load_detail(session_id)
+        except ValueError:
+            detail = None
+        if detail and detail.get("worktree_path"):
+            wt_path = detail.get("worktree_path")
+            wt_branch = detail.get("worktree_branch")
+            self._session_worktree_paths[session_id] = wt_path
+            self._session_worktree_branches[session_id] = wt_branch
+            return wt_path, wt_branch
+        return None, None
+
+    def create_forked_session(
+        self,
+        new_session_id: str,
+        *,
+        messages: list[dict],
+        bot_id: str | None,
+        project_id: str | None,
+        title: str,
+        parent_session_id: str,
+        forked_from_message_id: str,
+        worktree_path: str | None = None,
+        worktree_branch: str | None = None,
+    ) -> dict:
+        """从父会话指定节点分叉出独立新会话并落盘。"""
+        self.store.validate_session_id(new_session_id)
+        self._session_bots[new_session_id] = bot_id
+        self._session_projects[new_session_id] = project_id
+        self._session_titles[new_session_id] = title
+        self._session_kinds[new_session_id] = "chat"
+        self._session_parents[new_session_id] = parent_session_id
+        self._session_forked_from[new_session_id] = forked_from_message_id
+        self._session_worktree_paths[new_session_id] = worktree_path
+        self._session_worktree_branches[new_session_id] = worktree_branch
+
+        self.store.save(
+            new_session_id,
+            list(messages),
+            bot_id=bot_id,
+            project_id=project_id,
+            title=title,
+            session_kind="chat",
+            parent_session_id=parent_session_id,
+            forked_from_message_id=forked_from_message_id,
+            worktree_path=worktree_path,
+            worktree_branch=worktree_branch,
+            archived=False,
+        )
+        self._sessions.pop(new_session_id, None)
+        self.get_session(new_session_id, bot_id=bot_id, project_id=project_id)
+        return self.get_session_detail(new_session_id)
+
+    def replace_session_messages(self, session_id: str, messages: list[dict]) -> dict:
+        """原子替换内存和磁盘上的会话消息（供 B2-2 回退与重跑截断使用）。"""
+        self.store.validate_session_id(session_id)
+        cleaned = [dict(m) for m in messages]
+        if session_id in self._sessions:
+            self._sessions[session_id].memory.replace_messages(cleaned)
+        else:
+            self.store.save(
+                session_id,
+                cleaned,
+                bot_id=self._session_bots.get(session_id),
+                project_id=self._session_projects.get(session_id),
+                title=self._session_titles.get(session_id),
+                session_kind=self._session_kinds.get(session_id),
+                inbox_item_id=self._session_inbox_items.get(session_id),
+                parent_session_id=self._session_parents.get(session_id),
+                forked_from_message_id=self._session_forked_from.get(session_id),
+                worktree_path=self._session_worktree_paths.get(session_id),
+                worktree_branch=self._session_worktree_branches.get(session_id),
+            )
+        return self.get_session_detail(session_id)
+
     def get_session_detail(self, session_id: str) -> dict:
         """获取单个会话的历史消息（供前端刷新回放）；不存在时返回空消息结构。"""
         self.store.validate_session_id(session_id)
@@ -180,6 +288,9 @@ class SessionManager:
             "session_kind": self._session_kinds.get(session_id) or "chat",
             "inbox_item_id": self._session_inbox_items.get(session_id),
             "parent_session_id": self._session_parents.get(session_id),
+            "forked_from_message_id": self._session_forked_from.get(session_id),
+            "worktree_path": self._session_worktree_paths.get(session_id),
+            "worktree_branch": self._session_worktree_branches.get(session_id),
             "archived": False,
             "messages": [],
         }
@@ -193,6 +304,9 @@ class SessionManager:
         self._session_kinds.pop(session_id, None)
         self._session_inbox_items.pop(session_id, None)
         self._session_parents.pop(session_id, None)
+        self._session_forked_from.pop(session_id, None)
+        self._session_worktree_paths.pop(session_id, None)
+        self._session_worktree_branches.pop(session_id, None)
 
     # 可选：彻底删除某个会话——内存实例和磁盘文件一起清掉
     def delete_session(self, session_id: str) -> bool:

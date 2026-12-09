@@ -45,6 +45,10 @@ class ChatRequest(BaseModel):
     reasoning_effort: Optional[Literal["off", "low", "medium", "high", "max"]] = None
     # is_steer：B2-1 标记本轮是否由用户中途「引导 (Steer)」触发。
     is_steer: bool = False
+    # ------- B2-2：Git Worktree 并行隔离参数 -------
+    worktree_mode: Optional[Literal["main", "existing", "new"]] = None
+    worktree_path: Optional[str] = None
+    worktree_branch: Optional[str] = None
 
 
 # 单条工具调用轨迹。客户端靠它看到 agent 本轮"调用哪个工具、传什么参数、拿回什么结果"。

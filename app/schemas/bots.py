@@ -82,6 +82,9 @@ class SessionSummary(BaseModel):
     session_kind: Literal["chat", "task"] = "chat"
     inbox_item_id: Optional[str] = None
     parent_session_id: Optional[str] = None
+    forked_from_message_id: Optional[str] = None
+    worktree_path: Optional[str] = None
+    worktree_branch: Optional[str] = None
     archived: bool = False
     last_message_preview: Optional[str] = None
 
@@ -94,6 +97,9 @@ class SessionMessageItem(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     is_steer: Optional[bool] = None
+    msg_id: Optional[str] = None
+    git_commit: Optional[str] = None
+    turn_config: Optional[dict] = None
 
 
 class SessionMessagesResponse(BaseModel):
@@ -105,6 +111,9 @@ class SessionMessagesResponse(BaseModel):
     session_kind: Literal["chat", "task"] = "chat"
     inbox_item_id: Optional[str] = None
     parent_session_id: Optional[str] = None
+    forked_from_message_id: Optional[str] = None
+    worktree_path: Optional[str] = None
+    worktree_branch: Optional[str] = None
     archived: bool = False
     messages: list[SessionMessageItem] = []
 
@@ -112,3 +121,4 @@ class SessionMessagesResponse(BaseModel):
 class SessionDeleteResponse(BaseModel):
     deleted: bool
     session_id: str
+    worktree_deleted: bool = False
