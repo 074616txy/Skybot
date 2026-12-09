@@ -35,6 +35,7 @@ import type {
   McpServerCreatePayload,
   McpServerPatchPayload,
   McpServerRecord,
+  MessageSearchResponse,
   ModelFeedbackPayload,
   ModelFeedbackResponse,
   ModelRecommendationResponse,
@@ -1328,4 +1329,19 @@ export async function probeMcpServerApi(serverId: string): Promise<McpHealthResp
 export async function fetchCliToolsApi(refresh = false): Promise<CliToolRecord[]> {
   const res = await fetch(`/api/cli-tools${refresh ? '?refresh=true' : ''}`)
   return parseJsonOrThrow<CliToolRecord[]>(res)
+}
+
+// ── B4-2: Full-Text Message Search API ──────────────────────────────────
+
+export async function searchMessagesApi(
+  q: string,
+  limit = 30,
+  signal?: AbortSignal,
+): Promise<MessageSearchResponse> {
+  if (USE_MOCK) {
+    return { query: q, terms: [], total: 0, groups: [] }
+  }
+  const qs = new URLSearchParams({ q, limit: String(limit) })
+  const res = await fetch(`/api/search/messages?${qs.toString()}`, { signal })
+  return parseJsonOrThrow<MessageSearchResponse>(res)
 }

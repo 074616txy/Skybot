@@ -45,6 +45,7 @@ from app.core.approvals import ApprovalDecision, ApprovalScope, approval_manager
 from app.core.context_compact import compact_session_messages
 from app.core.llm import registry as llm_registry
 from app.core.llm.errors import LLMError
+from app.core.message_search import search_conversation_messages
 from app.core.model_recommender import model_recommender
 from app.core.usage_analytics import UsageGroupBy, export_usage_csv, get_usage_calls, get_usage_stats
 from app.core.secrets_vault import (
@@ -3330,6 +3331,23 @@ async def probe_mcp_server_api(server_id: str):
 @app.get("/api/cli-tools", response_model=list[CliToolRecord])
 async def list_cli_tools_api(refresh: bool = False):
     return await run_in_threadpool(detect_cli_tools, force_refresh=refresh)
+
+
+# ---------- B4-2：全局全文检索接口 ----------
+
+
+@app.get("/api/search/messages")
+async def search_messages_api(q: str = "", limit: int = 30):
+    b_names, p_names, _ = _build_usage_name_maps()
+    return await run_in_threadpool(
+        search_conversation_messages,
+        raw_query=q,
+        session_store=sessions.store,
+        group_store=group_store,
+        bot_names=b_names,
+        project_names=p_names,
+        limit=limit,
+    )
 
 
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------

@@ -9,6 +9,47 @@ export type SettingsPageId =
   | 'account' | 'plan'
   | 'app' | 'general' | 'appearance'
 
+export interface SplitRightPane {
+  kind: 'chat' | 'file'
+  sessionId?: string
+  botId?: string
+  projectId?: string | null
+  filePath?: string
+}
+
+export interface SplitLayoutState {
+  enabled: boolean
+  ratio: number
+  focusedPane: 'left' | 'right'
+  rightPane: SplitRightPane | null
+}
+
+const SPLIT_STORAGE_KEY = 'skybot.split_layout'
+
+function loadSplitLayout(): SplitLayoutState {
+  const fallback: SplitLayoutState = { enabled: false, ratio: 0.5, focusedPane: 'left', rightPane: null }
+  try {
+    const raw = localStorage.getItem(SPLIT_STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<SplitLayoutState>
+    const ratio = typeof parsed.ratio === 'number' && Number.isFinite(parsed.ratio)
+      ? Math.min(0.72, Math.max(0.28, parsed.ratio))
+      : 0.5
+    return {
+      enabled: Boolean(parsed.enabled),
+      ratio,
+      focusedPane: parsed.focusedPane === 'right' ? 'right' : 'left',
+      rightPane: parsed.rightPane ?? null,
+    }
+  } catch {
+    return fallback
+  }
+}
+
+function saveSplitLayout(next: SplitLayoutState): void {
+  try { localStorage.setItem(SPLIT_STORAGE_KEY, JSON.stringify(next)) } catch {}
+}
+
 interface AppState {
   activeView: ActiveView
   setActiveView: (v: ActiveView) => void
@@ -21,6 +62,14 @@ interface AppState {
   pendingComposerDraft: { id: number; text: string } | null
   requestComposerDraft: (text: string) => void
   clearComposerDraft: () => void
+  commandPaletteOpen: boolean
+  setCommandPaletteOpen: (open: boolean) => void
+  toggleCommandPalette: () => void
+  splitLayout: SplitLayoutState
+  setSplitLayout: (patch: Partial<SplitLayoutState>) => void
+  toggleSplitScreen: (rightPane?: SplitRightPane | null) => void
+  focusSplitPane: (pane: 'left' | 'right') => void
+  setSplitRightPane: (pane: SplitRightPane | null) => void
 
   // Tabs
   tabs: Tab[]
@@ -99,6 +148,52 @@ export const useStore = create<AppState>((set, get) => ({
   pendingComposerDraft: null,
   requestComposerDraft: (text) => set(s => ({ pendingComposerDraft: { id: (s.pendingComposerDraft?.id ?? 0) + 1, text } })),
   clearComposerDraft: () => set({ pendingComposerDraft: null }),
+  commandPaletteOpen: false,
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  toggleCommandPalette: () => set(s => ({ commandPaletteOpen: !s.commandPaletteOpen })),
+  splitLayout: loadSplitLayout(),
+  setSplitLayout: (patch) => set(s => {
+    const rawRatio = patch.ratio ?? s.splitLayout.ratio
+    const next: SplitLayoutState = {
+      ...s.splitLayout,
+      ...patch,
+      ratio: Math.min(0.72, Math.max(0.28, rawRatio)),
+    }
+    saveSplitLayout(next)
+    return { splitLayout: next }
+  }),
+  toggleSplitScreen: (rightPane) => set(s => {
+    const enabling = !s.splitLayout.enabled
+    const next: SplitLayoutState = enabling
+      ? {
+          ...s.splitLayout,
+          enabled: true,
+          rightPane: rightPane !== undefined ? rightPane : s.splitLayout.rightPane,
+        }
+      : {
+          ...s.splitLayout,
+          enabled: false,
+          focusedPane: 'left',
+        }
+    saveSplitLayout(next)
+    return { splitLayout: next }
+  }),
+  focusSplitPane: (pane) => set(s => {
+    const effective = s.splitLayout.enabled ? pane : 'left'
+    if (s.splitLayout.focusedPane === effective) return {}
+    const next = { ...s.splitLayout, focusedPane: effective }
+    saveSplitLayout(next)
+    return { splitLayout: next }
+  }),
+  setSplitRightPane: (pane) => set(s => {
+    const next: SplitLayoutState = {
+      ...s.splitLayout,
+      enabled: pane !== null ? true : s.splitLayout.enabled,
+      rightPane: pane,
+    }
+    saveSplitLayout(next)
+    return { splitLayout: next }
+  }),
 
   tabs: [
     { id: 't1', convId: 'c1', label: 'Q4 研究' },

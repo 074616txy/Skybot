@@ -94,6 +94,7 @@
     --color-emerald-300: oklch(84.5% .143 164.978);
     --color-emerald-400: oklch(76.5% .177 163.223);
     --color-emerald-500: oklch(69.6% .17 162.48);
+    --color-cyan-400: oklch(78.9% .154 211.53);
     --color-sky-300: oklch(82.8% .111 230.318);
     --color-sky-400: oklch(74.6% .16 232.661);
     --color-sky-500: oklch(68.5% .169 237.323);
@@ -1020,6 +1021,10 @@
     max-height: 320px;
   }
 
+  .max-h-\[460px\] {
+    max-height: 460px;
+  }
+
   .max-h-full {
     max-height: 100%;
   }
@@ -1330,6 +1335,10 @@
 
   .max-w-\[640px\] {
     max-width: 640px;
+  }
+
+  .max-w-\[660px\] {
+    max-width: 660px;
   }
 
   .max-w-\[680px\] {
@@ -1945,10 +1954,6 @@
     border-color: #7c9ef8;
   }
 
-  .border-\[\#7c9ef8\]\/20 {
-    border-color: oklab(71.2473% -.00665587 -.137163 / .2);
-  }
-
   .border-\[\#10B981\] {
     border-color: #10b981;
   }
@@ -2311,6 +2316,10 @@
 
   .bg-\[\#0A0A0A\]\/50 {
     background-color: oklab(14.4788% 1.49012e-8 -7.45058e-9 / .5);
+  }
+
+  .bg-\[\#0A0A0A\]\/60 {
+    background-color: oklab(14.4788% 1.49012e-8 -7.45058e-9 / .6);
   }
 
   .bg-\[\#0A0A0A\]\/85 {
@@ -3210,6 +3219,10 @@
     padding-top: calc(var(--spacing) * 24);
   }
 
+  .pt-\[10vh\] {
+    padding-top: 10vh;
+  }
+
   .pt-\[15vh\] {
     padding-top: 15vh;
   }
@@ -3390,11 +3403,6 @@
   .leading-5 {
     --tw-leading: calc(var(--spacing) * 5);
     line-height: calc(var(--spacing) * 5);
-  }
-
-  .leading-\[19px\] {
-    --tw-leading: 19px;
-    line-height: 19px;
   }
 
   .leading-none {
@@ -3609,6 +3617,10 @@
     }
   }
 
+  .text-cyan-400 {
+    color: var(--color-cyan-400);
+  }
+
   .text-emerald-200 {
     color: var(--color-emerald-200);
   }
@@ -3793,6 +3805,11 @@
 
   .shadow-\[0_8px_32px_rgba\(0\,0\,0\,\.6\)\] {
     --tw-shadow: 0 8px 32px var(--tw-shadow-color, #0009);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
+  .shadow-\[0_16px_48px_rgba\(0\,0\,0\,0\.75\)\] {
+    --tw-shadow: 0 16px 48px var(--tw-shadow-color, #000000bf);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 
@@ -4635,6 +4652,10 @@
   }
 
   @media (min-width: 40rem) {
+    .sm\:inline {
+      display: inline;
+    }
+
     .sm\:inline-flex {
       display: inline-flex;
     }

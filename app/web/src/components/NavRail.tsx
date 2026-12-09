@@ -38,9 +38,11 @@ export function PlacesRail({
   sidebarCollapsed?: boolean
   onExpandSidebar?: () => void
 }) {
-  const { activeView, setActiveView } = useStore(useShallow(s => ({
+  const { activeView, setActiveView, commandPaletteOpen, setCommandPaletteOpen } = useStore(useShallow(s => ({
     activeView: s.activeView,
     setActiveView: s.setActiveView,
+    commandPaletteOpen: s.commandPaletteOpen,
+    setCommandPaletteOpen: s.setCommandPaletteOpen,
   })))
   const inboxCounts = useInboxStore(s => s.counts)
 
@@ -86,15 +88,17 @@ export function PlacesRail({
                   type="button"
                   aria-label={label}
                   onClick={() => {
-                    if (view === 'chat' && activeView === 'chat' && sidebarCollapsed) {
+                    if (view === 'search') {
+                      setCommandPaletteOpen(true)
+                    } else if (view === 'chat' && activeView === 'chat' && sidebarCollapsed) {
                       onExpandSidebar?.()
                     } else {
                       setActiveView(view)
                     }
                   }}
-                  onMouseEnter={e => showTooltip(e, label)}
+                  onMouseEnter={e => showTooltip(e, view === 'search' ? '全局搜索 (Ctrl+K)' : label)}
                   onMouseLeave={hideTooltip}
-                  className={activeView === view ? ICON_ACTIVE : ICON_BASE}
+                  className={(activeView === view || (view === 'search' && commandPaletteOpen)) ? ICON_ACTIVE : ICON_BASE}
                 >
                   {icon}
                   {showNeedsYouBadge && (

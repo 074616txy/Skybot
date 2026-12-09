@@ -1424,3 +1424,35 @@ export interface PluginsOverviewResponse {
     cli_tools: number
   }
 }
+
+// ── B4-2: Full-Text Message Search ──────────────────────────────────────
+
+export interface MessageSearchHit {
+  id: string
+  source_type: 'session' | 'group'
+  session_id?: string | null
+  group_id?: string | null
+  bot_id?: string | null
+  bot_name: string
+  project_id?: string | null
+  project_name: string
+  title: string
+  role: string
+  message_index: number
+  snippet: string
+  match_spans: number[][]
+  updated_at: string
+}
+
+export interface MessageSearchGroup {
+  project_id?: string | null
+  project_name: string
+  hits: MessageSearchHit[]
+}
+
+export interface MessageSearchResponse {
+  query: string
+  terms: string[]
+  total: number
+  groups: MessageSearchGroup[]
+}
