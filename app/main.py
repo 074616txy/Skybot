@@ -7,7 +7,7 @@ from pathlib import Path
 
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -52,6 +52,7 @@ from app.groups import (
     InvalidGroupIdError,
 )
 from app.inbox import InboxStore
+from app.media import AttachmentStore, CustomEmojiStore, InvalidMediaIdError
 from app.orchestration import stream_group_chat
 from app.projects import (
     InvalidProjectIdError,
@@ -206,6 +207,10 @@ inbox_store = InboxStore()
 
 # 建助手提案仓库：data/proposals/bot_proposals.json（P1-2 单/多选提案卡片闭环）
 proposal_store = BotProposalStore()
+
+# B2-4：自定义收藏表情 & 录屏/聊天附件本地持久化仓库
+custom_emoji_store = CustomEmojiStore()
+attachment_store = AttachmentStore()
 
 
 def _resolve_bot_name(bot_id: str | None) -> str | None:
@@ -1927,6 +1932,79 @@ def create_project_worktree_api(project_id: str, request: WorktreeCreateRequest 
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ---------- B2-4：自定义收藏表情 & 录屏/聊天附件持久化接口 ----------
+
+
+@app.get("/api/emojis/custom")
+def list_custom_emojis():
+    return {"emojis": custom_emoji_store.list_emojis()}
+
+
+@app.post("/api/emojis/custom", status_code=201)
+async def upload_custom_emoji(
+    file: UploadFile = File(...),
+    label: str = Form(default=""),
+):
+    raw = await file.read()
+    try:
+        return custom_emoji_store.save_emoji(
+            filename=file.filename or "emoji.png",
+            content_type=file.content_type,
+            data=raw,
+            label=label,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/emojis/custom/{emoji_id}/file")
+def serve_custom_emoji_file(emoji_id: str):
+    try:
+        found = custom_emoji_store.get_emoji_file(emoji_id)
+    except InvalidMediaIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"自定义表情 {emoji_id!r} 不存在")
+    path, content_type, _ = found
+    return FileResponse(path, media_type=content_type)
+
+
+@app.delete("/api/emojis/custom/{emoji_id}")
+def delete_custom_emoji(emoji_id: str):
+    try:
+        deleted = custom_emoji_store.delete_emoji(emoji_id)
+    except InvalidMediaIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"自定义表情 {emoji_id!r} 不存在")
+    return {"deleted": True, "id": emoji_id}
+
+
+@app.post("/api/attachments/upload", status_code=201)
+async def upload_chat_attachment(file: UploadFile = File(...)):
+    raw = await file.read()
+    try:
+        return attachment_store.save_attachment(
+            filename=file.filename or "attachment.bin",
+            content_type=file.content_type,
+            data=raw,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/attachments/{attachment_id}/file")
+def serve_chat_attachment_file(attachment_id: str):
+    try:
+        found = attachment_store.get_attachment_file(attachment_id)
+    except InvalidMediaIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"附件 {attachment_id!r} 不存在")
+    path, content_type, _ = found
+    return FileResponse(path, media_type=content_type)
+
+
 @app.delete("/api/projects/{project_id}/worktrees")
 def delete_project_worktree_api(project_id: str, path: str, force: bool = False):
     ws = _get_project_workspace_or_404(project_id)
@@ -1940,6 +2018,79 @@ def delete_project_worktree_api(project_id: str, path: str, force: bool = False)
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------- B2-4：自定义收藏表情 & 录屏/聊天附件持久化接口 ----------
+
+
+@app.get("/api/emojis/custom")
+def list_custom_emojis():
+    return {"emojis": custom_emoji_store.list_emojis()}
+
+
+@app.post("/api/emojis/custom", status_code=201)
+async def upload_custom_emoji(
+    file: UploadFile = File(...),
+    label: str = Form(default=""),
+):
+    raw = await file.read()
+    try:
+        return custom_emoji_store.save_emoji(
+            filename=file.filename or "emoji.png",
+            content_type=file.content_type,
+            data=raw,
+            label=label,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/emojis/custom/{emoji_id}/file")
+def serve_custom_emoji_file(emoji_id: str):
+    try:
+        found = custom_emoji_store.get_emoji_file(emoji_id)
+    except InvalidMediaIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"自定义表情 {emoji_id!r} 不存在")
+    path, content_type, _ = found
+    return FileResponse(path, media_type=content_type)
+
+
+@app.delete("/api/emojis/custom/{emoji_id}")
+def delete_custom_emoji(emoji_id: str):
+    try:
+        deleted = custom_emoji_store.delete_emoji(emoji_id)
+    except InvalidMediaIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"自定义表情 {emoji_id!r} 不存在")
+    return {"deleted": True, "id": emoji_id}
+
+
+@app.post("/api/attachments/upload", status_code=201)
+async def upload_chat_attachment(file: UploadFile = File(...)):
+    raw = await file.read()
+    try:
+        return attachment_store.save_attachment(
+            filename=file.filename or "attachment.bin",
+            content_type=file.content_type,
+            data=raw,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/attachments/{attachment_id}/file")
+def serve_chat_attachment_file(attachment_id: str):
+    try:
+        found = attachment_store.get_attachment_file(attachment_id)
+    except InvalidMediaIdError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"附件 {attachment_id!r} 不存在")
+    path, content_type, _ = found
+    return FileResponse(path, media_type=content_type)
 
 
 # ---------- P2：多 Bot 群聊管理与流式编排接口 ----------

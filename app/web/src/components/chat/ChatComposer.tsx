@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Plus, Paperclip, FileCode, BookOpen, Wrench,
+  Plus, Paperclip, FileCode, BookOpen, Video, Share2, Smile, X, FileText,
   Anchor, Compass, Sailboat, ChevronDown, Search, Check, RotateCcw,
   CornerDownRight, Zap, Square, GitBranch,
 } from 'lucide-react'
 import type {
+  CustomEmojiItem,
   LocalAgentItem,
   ModelItem,
   PermissionMode,
@@ -15,12 +16,14 @@ import type {
   SessionContextMetrics,
   SessionQueueState,
   SessionWorktreeChoice,
+  UploadedAttachmentItem,
   WorktreeItem,
 } from '../../types/api'
-import { postModelFeedback } from '../../api/skybotApi'
+import { postModelFeedback, uploadAttachmentApi } from '../../api/skybotApi'
 import type { TeamBot } from './chatData'
 import { DotAvatar } from './StatusIsland'
 import { InstructionQueueBar } from './InstructionQueueBar'
+import { EmojiPicker } from './EmojiPicker'
 
 // ── 权限航海图标（与后端 permission_mode 一一对应） ──────────────────────
 const PERM_TIERS = [
@@ -605,8 +608,18 @@ function PermButton({
   )
 }
 
-// ── 附加菜单 ─────────────────────────────────────────────────────────────
-function PlusMenu() {
+// ── 附加菜单（文件/图片、引用项目文件、录屏、分享会话） ───────────────────────
+function PlusMenu({
+  recordingActive,
+  onUploadFile,
+  onStartScreenRecord,
+  onInsertSnippet,
+}: {
+  recordingActive: boolean
+  onUploadFile: () => void
+  onStartScreenRecord: () => void
+  onInsertSnippet: (snippet: string) => void
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -614,28 +627,66 @@ function PlusMenu() {
     if (open) document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
-  const items = [
-    { Icon: Paperclip, label: '上传文件/图片' },
-    { Icon: FileCode,  label: '引用项目文件' },
-    { Icon: BookOpen,  label: '挂载知识库'    },
-    { Icon: Wrench,    label: '临时工具/剪贴板' },
-  ]
+
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen(o => !o)}
-        className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#222222] flex items-center justify-center transition-colors">
+      <button
+        type="button"
+        data-plus-menu-trigger="true"
+        onClick={() => setOpen(o => !o)}
+        title="更多附件与录屏"
+        aria-label="附加菜单"
+        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+          open ? 'bg-[#222222] text-zinc-100' : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#222222]'
+        }`}
+      >
         <Plus size={16} strokeWidth={1.75} />
       </button>
       {open && (
-        <div className="absolute bottom-10 left-0 w-44 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
-          {items.map(({ Icon, label }) => (
-            <button key={label} type="button"
-              onClick={() => { console.log('[placeholder]', label); setOpen(false) }}
-              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1f1f1f] transition-colors">
-              <Icon size={14} strokeWidth={1.75} className="text-zinc-500" />
-              {label}
-            </button>
-          ))}
+        <div className="absolute bottom-10 left-0 w-48 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+          <button
+            type="button"
+            data-action-upload-file="true"
+            onClick={() => { setOpen(false); onUploadFile() }}
+            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1f1f1f] transition-colors cursor-pointer text-left"
+          >
+            <Paperclip size={14} strokeWidth={1.75} className="text-zinc-500 shrink-0" />
+            <span>文件 / 图片上传</span>
+          </button>
+          <button
+            type="button"
+            data-action-screen-record="true"
+            disabled={recordingActive}
+            onClick={() => { setOpen(false); onStartScreenRecord() }}
+            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1f1f1f] disabled:opacity-45 transition-colors cursor-pointer text-left"
+          >
+            <Video size={14} strokeWidth={1.75} className="text-[#EF4444] shrink-0" />
+            <span>{recordingActive ? '正在录制中…' : '录屏（录一段操作）'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setOpen(false); onInsertSnippet('@文件 ') }}
+            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1f1f1f] transition-colors cursor-pointer text-left"
+          >
+            <FileCode size={14} strokeWidth={1.75} className="text-zinc-500 shrink-0" />
+            <span>引用项目文件</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setOpen(false); onInsertSnippet('#知识库 ') }}
+            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1f1f1f] transition-colors cursor-pointer text-left"
+          >
+            <BookOpen size={14} strokeWidth={1.75} className="text-zinc-500 shrink-0" />
+            <span>挂载知识库</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setOpen(false); onInsertSnippet('请帮我总结本会话并生成可分享的结论摘要：') }}
+            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] text-zinc-300 hover:bg-[#1f1f1f] transition-colors cursor-pointer text-left"
+          >
+            <Share2 size={14} strokeWidth={1.75} className="text-zinc-500 shrink-0" />
+            <span>分享会话摘要</span>
+          </button>
         </div>
       )}
     </div>
@@ -794,8 +845,32 @@ export function ChatComposer({
 }) {
   const [input, setInput] = useState('')
   const [historyIdx, setHistoryIdx] = useState<number>(-1)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [pendingAttachments, setPendingAttachments] = useState<UploadedAttachmentItem[]>([])
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  const [recordingActive, setRecordingActive] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const [mediaError, setMediaError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const attachFileInputRef = useRef<HTMLInputElement>(null)
   const lastDraftIdRef = useRef(0)
+  const mediaStreamRef = useRef<MediaStream | null>(null)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const recordChunksRef = useRef<Blob[]>([])
+  const recordTimerRef = useRef<number | null>(null)
+  const recordCancelledRef = useRef(false)
+
+  useEffect(() => () => {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current)
+      recordTimerRef.current = null
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      recordCancelledRef.current = true
+      mediaRecorderRef.current.stop()
+    }
+    mediaStreamRef.current?.getTracks().forEach(t => t.stop())
+  }, [])
 
   function fillTextAndFocus(nextText: string, nextHistoryIdx = -1) {
     setHistoryIdx(nextHistoryIdx)
@@ -850,20 +925,169 @@ export function ChatComposer({
   }
 
   function send() {
-    if (running || disabled || !input.trim()) return
-    onSend(input.trim())
+    if (running || disabled) return
+    const textPart = input.trim()
+    const attTokens = pendingAttachments.map(att => `[attachment:${att.kind}|${att.url}|${att.filename}]`)
+    const finalPayload = [textPart, ...attTokens].filter(Boolean).join('\n')
+    if (!finalPayload) return
+    onSend(finalPayload)
     setHistoryIdx(-1)
     setInput('')
+    setPendingAttachments([])
     if (textareaRef.current) textareaRef.current.style.height = ''
   }
 
   function submitQueue(mode: QueueMode) {
-    const trimmed = input.trim()
-    if (!trimmed || disabled || !onEnqueue) return
-    onEnqueue(trimmed, mode)
+    const textPart = input.trim()
+    const attTokens = pendingAttachments.map(att => `[attachment:${att.kind}|${att.url}|${att.filename}]`)
+    const finalPayload = [textPart, ...attTokens].filter(Boolean).join('\n')
+    if (!finalPayload || disabled || !onEnqueue) return
+    onEnqueue(finalPayload, mode)
     setHistoryIdx(-1)
     setInput('')
+    setPendingAttachments([])
     if (textareaRef.current) textareaRef.current.style.height = ''
+  }
+
+  function insertTextAtCursor(snippet: string) {
+    const el = textareaRef.current
+    if (!el) {
+      fillTextAndFocus(input + snippet, -1)
+      return
+    }
+    const start = el.selectionStart ?? input.length
+    const end = el.selectionEnd ?? start
+    const nextVal = input.slice(0, start) + snippet + input.slice(end)
+    const nextCaret = start + snippet.length
+    setHistoryIdx(-1)
+    setInput(nextVal)
+    requestAnimationFrame(() => {
+      autoGrow()
+      const cur = textareaRef.current
+      if (cur) {
+        cur.focus()
+        cur.setSelectionRange(nextCaret, nextCaret)
+      }
+    })
+  }
+
+  function sendQuickMediaToken(token: string) {
+    if (disabled || !token.trim()) return
+    if (running && isSingleChat && onEnqueue) {
+      onEnqueue(token, 'queue')
+      return
+    }
+    if (!running) {
+      onSend(token)
+    }
+  }
+
+  async function handleAttachmentFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || uploadingAttachment) return
+    setUploadingAttachment(true)
+    setMediaError(null)
+    try {
+      const uploaded = await uploadAttachmentApi(file)
+      setPendingAttachments(prev => [...prev, uploaded])
+    } catch (err) {
+      setMediaError((err as Error).message || '附件上传失败')
+    } finally {
+      setUploadingAttachment(false)
+    }
+  }
+
+  function cleanupRecorderStream() {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current)
+      recordTimerRef.current = null
+    }
+    mediaStreamRef.current?.getTracks().forEach(t => t.stop())
+    mediaStreamRef.current = null
+    mediaRecorderRef.current = null
+    setRecordingActive(false)
+    setRecordingSeconds(0)
+  }
+
+  async function startScreenRecording() {
+    if (recordingActive) return
+    setMediaError(null)
+    if (!navigator.mediaDevices?.getDisplayMedia || typeof MediaRecorder === 'undefined') {
+      setMediaError('当前浏览器不支持录屏接口，请使用现代 Chromium/Edge/Chrome 浏览器')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+      mediaStreamRef.current = stream
+      recordChunksRef.current = []
+      recordCancelledRef.current = false
+
+      const preferredMime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(
+        m => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m),
+      )
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream)
+      mediaRecorderRef.current = recorder
+
+      recorder.ondataavailable = ev => {
+        if (ev.data && ev.data.size > 0) recordChunksRef.current.push(ev.data)
+      }
+      recorder.onstop = () => {
+        const cancelled = recordCancelledRef.current
+        const mime = recorder.mimeType || 'video/webm'
+        const chunks = [...recordChunksRef.current]
+        recordChunksRef.current = []
+        cleanupRecorderStream()
+        if (cancelled || !chunks.length) return
+
+        const blob = new Blob(chunks, { type: mime })
+        setUploadingAttachment(true)
+        void uploadAttachmentApi(blob, `screen-recording-${Date.now()}.webm`)
+          .then(uploaded => {
+            setPendingAttachments(prev => [...prev, uploaded])
+          })
+          .catch(err => {
+            setMediaError((err as Error).message || '录屏上传失败')
+          })
+          .finally(() => {
+            setUploadingAttachment(false)
+          })
+      }
+
+      const vTrack = stream.getVideoTracks()[0]
+      if (vTrack) {
+        vTrack.addEventListener('ended', () => {
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop()
+          }
+        })
+      }
+
+      recorder.start(250)
+      setRecordingActive(true)
+      setRecordingSeconds(0)
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds(s => s + 1)
+      }, 1000)
+    } catch (err) {
+      cleanupRecorderStream()
+      const msg = (err as Error)?.message || ''
+      if ((err as Error)?.name !== 'AbortError' && (err as Error)?.name !== 'NotAllowedError') {
+        setMediaError(msg || '无法启动录屏')
+      }
+    }
+  }
+
+  function stopScreenRecording(cancel = false) {
+    recordCancelledRef.current = cancel
+    const rec = mediaRecorderRef.current
+    if (rec && rec.state !== 'inactive') {
+      rec.stop()
+    } else {
+      cleanupRecorderStream()
+    }
   }
 
   async function handleRecall(itemId: string) {
@@ -883,8 +1107,11 @@ export function ChatComposer({
   }
 
   const hasQueuedItems = (queueState?.items.length ?? 0) > 0
-  const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && input.trim())
+  const hasDraftPayload = !!input.trim() || pendingAttachments.length > 0
+  const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && hasDraftPayload)
   const showCompactHint = !!isSingleChat && !running && /^\/(c(o(m(p(a(c(t)?)?)?)?)?)?)?$/i.test(input.trim())
+  const recMins = String(Math.floor(recordingSeconds / 60)).padStart(2, '0')
+  const recSecs = String(recordingSeconds % 60).padStart(2, '0')
 
   function triggerCompactSlash() {
     if (running || disabled || compacting) return
@@ -907,6 +1134,79 @@ export function ChatComposer({
             onResume={() => onResumeQueue?.()}
             onDiscard={() => { void handleDiscardAll() }}
           />
+        </div>
+      )}
+      {recordingActive && (
+        <div className="max-w-[1200px] w-full mx-auto mb-2">
+          <div
+            data-screen-recording-bar="true"
+            className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#1A1012] border border-[#EF4444]/40 text-[12px]"
+          >
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444] animate-pulse" />
+              <span className="text-zinc-100 font-medium">正在录屏</span>
+              <span className="font-mono text-[#FCA5A5]">{recMins}:{recSecs}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-screen-record-stop="true"
+                onClick={() => stopScreenRecording(false)}
+                className="px-2.5 py-1 rounded-lg bg-[#10B981]/20 border border-[#10B981]/45 text-[#6EE7B7] hover:bg-[#10B981]/30 text-[11px] font-medium cursor-pointer"
+              >
+                停止录制
+              </button>
+              <button
+                type="button"
+                data-screen-record-cancel="true"
+                onClick={() => stopScreenRecording(true)}
+                className="px-2.5 py-1 rounded-lg bg-[#161616] border border-[#262626] text-zinc-400 hover:text-zinc-200 text-[11px] cursor-pointer"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {mediaError && (
+        <div className="max-w-[1200px] w-full mx-auto mb-2 px-3 py-1.5 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[11.5px] text-[#FCA5A5] flex items-center justify-between gap-2">
+          <span>{mediaError}</span>
+          <button type="button" onClick={() => setMediaError(null)} className="text-zinc-400 hover:text-zinc-200 cursor-pointer">
+            <X size={12} />
+          </button>
+        </div>
+      )}
+      {(pendingAttachments.length > 0 || uploadingAttachment) && (
+        <div className="max-w-[1200px] w-full mx-auto mb-2 flex items-center gap-2 flex-wrap">
+          {pendingAttachments.map(att => (
+            <div
+              key={att.id}
+              data-pending-attachment={att.id}
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#161616] border border-[#262626] text-[11.5px] text-zinc-200"
+            >
+              {att.kind === 'video' ? (
+                <video src={att.url} className="w-12 h-8 rounded object-cover bg-black border border-[#262626]" muted playsInline />
+              ) : att.kind === 'image' ? (
+                <img src={att.url} alt={att.filename} className="w-8 h-8 rounded object-cover border border-[#262626]" />
+              ) : (
+                <FileText size={14} className="text-[#10B981]" />
+              )}
+              <span className="max-w-[160px] truncate">{att.filename}</span>
+              <button
+                type="button"
+                onClick={() => setPendingAttachments(prev => prev.filter(p => p.id !== att.id))}
+                className="text-zinc-500 hover:text-[#EF4444] cursor-pointer"
+                title="移除附件"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+          {uploadingAttachment && (
+            <div className="px-2.5 py-1.5 rounded-xl bg-[#161616] border border-[#262626] text-[11px] text-zinc-400">
+              正在上传多媒体附件…
+            </div>
+          )}
         </div>
       )}
       <div className="relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
@@ -994,11 +1294,41 @@ export function ChatComposer({
           aria-label="消息输入框"
           className="bg-transparent resize-none outline-none w-full min-h-[44px] max-h-[160px] text-[14px] text-zinc-100 placeholder:text-zinc-500 leading-relaxed"
         />
+        <input
+          ref={attachFileInputRef}
+          type="file"
+          onChange={e => { void handleAttachmentFileChange(e) }}
+          className="hidden"
+        />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
-            <PlusMenu />
+          <div className="flex items-center gap-1 relative">
+            <EmojiPicker
+              open={emojiOpen}
+              onClose={() => setEmojiOpen(false)}
+              onSendSticker={sendQuickMediaToken}
+              onInsertEmoji={insertTextAtCursor}
+              onSendCustomEmoji={(item: CustomEmojiItem) => sendQuickMediaToken(`[emoji_img:${item.url}|${item.label}]`)}
+            />
+            <button
+              type="button"
+              data-emoji-trigger="true"
+              onClick={() => setEmojiOpen(o => !o)}
+              title="表情与奶龙贴纸"
+              aria-label="打开表情面板"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                emojiOpen ? 'bg-[#10B981]/15 text-[#10B981]' : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#222222]'
+              }`}
+            >
+              <Smile size={16} strokeWidth={1.75} />
+            </button>
+            <PlusMenu
+              recordingActive={recordingActive}
+              onUploadFile={() => attachFileInputRef.current?.click()}
+              onStartScreenRecord={() => { void startScreenRecording() }}
+              onInsertSnippet={insertTextAtCursor}
+            />
             <PermButton value={permissionMode} onChange={onPermissionModeChange} />
-            {running && isSingleChat && !input.trim() && (
+            {running && isSingleChat && !hasDraftPayload && (
               <span className="hidden md:inline-block ml-1 text-[11px] text-zinc-500">
                 可直接输入排队 · Enter 排队 · Ctrl+Enter 引导{hasQueuedItems ? ' · Esc 插队' : ''}
               </span>
@@ -1063,10 +1393,10 @@ export function ChatComposer({
                   <Square size={10} fill="currentColor" />
                   <span>停止</span>
                 </button>
-                <SendKeycap hasInput={!!input.trim()} running={false} onSend={() => submitQueue('queue')} onStop={onStop} />
+                <SendKeycap hasInput={hasDraftPayload} running={false} onSend={() => submitQueue('queue')} onStop={onStop} />
               </div>
             ) : (
-              <SendKeycap hasInput={!!input.trim()} running={running} onSend={send} onStop={onStop} />
+              <SendKeycap hasInput={hasDraftPayload} running={running} onSend={send} onStop={onStop} />
             )}
           </div>
         </div>

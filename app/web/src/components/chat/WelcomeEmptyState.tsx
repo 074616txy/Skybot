@@ -1,15 +1,28 @@
 import { useEffect, useState } from 'react'
 import {
+  BarChart3,
+  BookOpenCheck,
   Check,
   ChevronDown,
   ChevronRight,
   Clock,
+  Code2,
+  Compass,
   CornerDownLeft,
+  FileText,
   FolderKanban,
   Inbox,
   Library,
+  Megaphone,
+  Palette,
+  Pencil,
+  Plug,
+  Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  X,
   Zap,
 } from 'lucide-react'
 import { fetchModelRecommendations } from '../../api/skybotApi'
@@ -27,7 +40,7 @@ import type {
 import { DotAvatar } from './StatusIsland'
 import type { TeamBot } from './chatData'
 
-type HomeCategoryId = 'coding' | 'docs' | 'design' | 'analysis'
+type HomeCategoryId = 'coding' | 'docs' | 'design' | 'ops' | 'analysis'
 
 interface QuickTaskCard {
   id: string
@@ -36,14 +49,26 @@ interface QuickTaskCard {
   prompt: string
 }
 
-const HOME_CATEGORIES: Array<{
+const CUSTOM_CARDS_STORAGE_KEY = 'skybot.welcome_custom_cards.v1'
+
+interface CategoryThemeMeta {
   id: HomeCategoryId
   label: string
+  accent: string
+  tintBg: string
+  tintBorder: string
+  Icon: typeof Code2
   cards: QuickTaskCard[]
-}> = [
+}
+
+const HOME_CATEGORIES: CategoryThemeMeta[] = [
   {
     id: 'coding',
     label: '写代码',
+    accent: '#818CF8',
+    tintBg: 'rgba(129, 140, 248, 0.14)',
+    tintBorder: 'rgba(129, 140, 248, 0.36)',
+    Icon: Code2,
     cards: [
       {
         id: 'code-feature',
@@ -68,6 +93,10 @@ const HOME_CATEGORIES: Array<{
   {
     id: 'docs',
     label: '方案文档',
+    accent: '#F59E0B',
+    tintBg: 'rgba(245, 158, 11, 0.14)',
+    tintBorder: 'rgba(245, 158, 11, 0.36)',
+    Icon: FileText,
     cards: [
       {
         id: 'doc-spec',
@@ -92,6 +121,10 @@ const HOME_CATEGORIES: Array<{
   {
     id: 'design',
     label: '做设计',
+    accent: '#E879F9',
+    tintBg: 'rgba(232, 121, 249, 0.14)',
+    tintBorder: 'rgba(232, 121, 249, 0.36)',
+    Icon: Palette,
     cards: [
       {
         id: 'design-ui',
@@ -114,8 +147,40 @@ const HOME_CATEGORIES: Array<{
     ],
   },
   {
+    id: 'ops',
+    label: '内容运营',
+    accent: '#FACC15',
+    tintBg: 'rgba(250, 204, 21, 0.14)',
+    tintBorder: 'rgba(250, 204, 21, 0.36)',
+    Icon: Megaphone,
+    cards: [
+      {
+        id: 'ops-release',
+        title: '起草版本更新与发布公告',
+        desc: '按亮点总结、使用场景与升级注意点整理发版推文',
+        prompt: '请根据我们最近完成的功能改动，整理一份清晰友好的版本发布说明：',
+      },
+      {
+        id: 'ops-weekly',
+        title: '生成项目周报与进度播报',
+        desc: '自动汇总已完成事项、阻塞点与下周推进计划',
+        prompt: '请帮我整理本周项目推进情况、已解决的问题与接下来的行动清单：',
+      },
+      {
+        id: 'ops-faq',
+        title: '编写上手指南与 FAQ',
+        desc: '面向初次使用者提炼常见问题解答与操作示例',
+        prompt: '请为新用户编写一份简明的快速上手指南与高频常见问题解答：',
+      },
+    ],
+  },
+  {
     id: 'analysis',
     label: '分析数据',
+    accent: '#10B981',
+    tintBg: 'rgba(16, 185, 129, 0.14)',
+    tintBorder: 'rgba(16, 185, 129, 0.36)',
+    Icon: BarChart3,
     cards: [
       {
         id: 'ana-tradeoff',
@@ -138,6 +203,23 @@ const HOME_CATEGORIES: Array<{
     ],
   },
 ]
+
+function loadCustomCategoryCards(): Partial<Record<HomeCategoryId, QuickTaskCard[]>> {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CARDS_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<Record<HomeCategoryId, QuickTaskCard[]>>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveCustomCategoryCards(map: Partial<Record<HomeCategoryId, QuickTaskCard[]>>): void {
+  try {
+    localStorage.setItem(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify(map))
+  } catch {}
+}
 
 function buildProjectCards(project: ProjectRecord): QuickTaskCard[] {
   const workspaceHint = project.workspace_path
@@ -193,6 +275,7 @@ export interface WelcomeEmptyStateProps {
   onOpenInbox: () => void
   onOpenKnowledge: () => void
   onOpenAutomations: () => void
+  onOpenTools?: () => void
   onSelectSession: (session: SessionSummary) => void
 }
 
@@ -218,10 +301,17 @@ export function WelcomeEmptyState({
   onOpenInbox,
   onOpenKnowledge,
   onOpenAutomations,
+  onOpenTools,
   onSelectSession,
 }: WelcomeEmptyStateProps) {
   const [activeCat, setActiveCat] = useState<HomeCategoryId>('coding')
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [customCardsMap, setCustomCardsMap] = useState<Partial<Record<HomeCategoryId, QuickTaskCard[]>>>(() => loadCustomCategoryCards())
+  const [editingOpen, setEditingOpen] = useState(false)
+  const [editingCardId, setEditingCardId] = useState<string | null>(null)
+  const [draftTitle, setDraftTitle] = useState('')
+  const [draftDesc, setDraftDesc] = useState('')
+  const [draftPrompt, setDraftPrompt] = useState('')
   const [recData, setRecData] = useState<ModelRecommendationResponse | null>(null)
   const [recError, setRecError] = useState(false)
   const [justAdoptedId, setJustAdoptedId] = useState<string | null>(null)
@@ -316,7 +406,65 @@ export function WelcomeEmptyState({
 
   const projectCards = activeProject ? buildProjectCards(activeProject) : []
   const currentHomeCat = HOME_CATEGORIES.find(c => c.id === activeCat) ?? HOME_CATEGORIES[0]
-  const visibleCards = activeProject ? projectCards : currentHomeCat.cards
+  const currentCustomCards = customCardsMap[currentHomeCat.id]
+  const activeHomeCards = currentCustomCards ?? currentHomeCat.cards
+  const visibleCards = activeProject ? projectCards : activeHomeCards
+  const hasAnyCustom = Object.keys(customCardsMap).length > 0
+
+  function startNewCustomCard() {
+    setEditingCardId(null)
+    setDraftTitle('')
+    setDraftDesc('')
+    setDraftPrompt('')
+    setEditingOpen(true)
+  }
+
+  function startEditCard(card: QuickTaskCard) {
+    setEditingCardId(card.id)
+    setDraftTitle(card.title)
+    setDraftDesc(card.desc)
+    setDraftPrompt(card.prompt)
+    setEditingOpen(true)
+  }
+
+  function saveCustomCard() {
+    const t = draftTitle.trim()
+    const p = draftPrompt.trim() || t
+    if (!t) return
+    const nextList = [...activeHomeCards]
+    if (editingCardId) {
+      const idx = nextList.findIndex(c => c.id === editingCardId)
+      if (idx >= 0) {
+        nextList[idx] = { id: editingCardId, title: t, desc: draftDesc.trim() || '自定义快捷任务卡', prompt: p }
+      }
+    } else {
+      nextList.push({
+        id: `custom-${Date.now().toString(36)}`,
+        title: t,
+        desc: draftDesc.trim() || '自定义快捷任务卡',
+        prompt: p,
+      })
+    }
+    const nextMap = { ...customCardsMap, [currentHomeCat.id]: nextList }
+    setCustomCardsMap(nextMap)
+    saveCustomCategoryCards(nextMap)
+    setEditingOpen(false)
+  }
+
+  function deleteCustomCard(cardId: string) {
+    const nextList = activeHomeCards.filter(c => c.id !== cardId)
+    const nextMap = { ...customCardsMap, [currentHomeCat.id]: nextList }
+    setCustomCardsMap(nextMap)
+    saveCustomCategoryCards(nextMap)
+  }
+
+  function resetCategoryCards() {
+    const nextMap = { ...customCardsMap }
+    delete nextMap[currentHomeCat.id]
+    setCustomCardsMap(nextMap)
+    saveCustomCategoryCards(nextMap)
+    setEditingOpen(false)
+  }
 
   const scopedSessions = sessions.filter(s =>
     s.bot_id === bot.id && (activeProject ? s.project_id === activeProject.id : !s.project_id),
@@ -473,7 +621,7 @@ export function WelcomeEmptyState({
         </button>
       </div>
 
-      {/* Layer 4: 场景化快捷入口（点击默认填入输入框，显式「发送」小按钮一键直发） */}
+      {/* Layer 4: 场景化彩色快捷入口（点击默认填入输入框，显式「发送」小按钮一键直发；支持自定义增改/恢复默认） */}
       <div data-welcome-layer="quick-tasks" className="flex flex-col gap-2.5 pt-1">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           {activeProject ? (
@@ -486,127 +634,285 @@ export function WelcomeEmptyState({
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#161616] border border-[#262626]">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#161616] border border-[#262626] flex-wrap">
               {HOME_CATEGORIES.map(cat => {
                 const selected = cat.id === currentHomeCat.id
+                const CatIcon = cat.Icon
                 return (
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setActiveCat(cat.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer ${
+                    data-welcome-category={cat.id}
+                    onClick={() => { setActiveCat(cat.id); setEditingOpen(false) }}
+                    style={selected ? { borderColor: cat.tintBorder, backgroundColor: cat.tintBg } : undefined}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer border ${
                       selected
-                        ? 'bg-[#222226] text-zinc-100 border border-[#323238]'
-                        : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
+                        ? 'text-zinc-100'
+                        : 'text-zinc-500 hover:text-zinc-300 border-transparent'
                     }`}
                   >
-                    {cat.label}
+                    <CatIcon size={12} style={{ color: cat.accent }} className="shrink-0" />
+                    <span>{cat.label}</span>
                   </button>
                 )
               })}
             </div>
           )}
-          <span className="text-[11px] text-zinc-500">
-            点击卡片仅填入输入框，发出才开始消耗额度
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            {!activeProject && (
+              <>
+                <button
+                  type="button"
+                  data-quick-card-customize="true"
+                  onClick={startNewCustomCard}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+                >
+                  <Plus size={11} className="text-[#10B981]" />
+                  <span>自定义卡片</span>
+                </button>
+                {(currentCustomCards || hasAnyCustom) && (
+                  <button
+                    type="button"
+                    data-quick-card-reset="true"
+                    onClick={resetCategoryCards}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[11px] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={10} />
+                    <span>恢复默认</span>
+                  </button>
+                )}
+              </>
+            )}
+            <span className="text-[11px] text-zinc-500">
+              点击卡片仅填入输入框，发出才开始消耗额度
+            </span>
+          </div>
         </div>
+
+        {!activeProject && editingOpen && (
+          <div className="rounded-xl bg-[#161616] border border-[#262626] p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-zinc-200">
+                {editingCardId ? `编辑「${currentHomeCat.label}」快捷卡` : `新增「${currentHomeCat.label}」快捷卡`}
+              </span>
+              <button type="button" onClick={() => setEditingOpen(false)} className="text-zinc-500 hover:text-zinc-200 cursor-pointer">
+                <X size={13} />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                value={draftTitle}
+                onChange={e => setDraftTitle(e.target.value)}
+                placeholder="卡片标题（如：写单元测试）"
+                className="h-8 px-2.5 rounded-lg bg-[#0E0E11] border border-[#262626] focus:border-[#10B981]/60 outline-none text-[12px] text-zinc-100 placeholder:text-zinc-600"
+              />
+              <input
+                value={draftDesc}
+                onChange={e => setDraftDesc(e.target.value)}
+                placeholder="简短说明（可选）"
+                className="h-8 px-2.5 rounded-lg bg-[#0E0E11] border border-[#262626] focus:border-[#10B981]/60 outline-none text-[12px] text-zinc-100 placeholder:text-zinc-600"
+              />
+            </div>
+            <textarea
+              value={draftPrompt}
+              onChange={e => setDraftPrompt(e.target.value)}
+              rows={2}
+              placeholder="点击卡片后填入输入框的提示词正文…"
+              className="p-2.5 rounded-lg bg-[#0E0E11] border border-[#262626] focus:border-[#10B981]/60 outline-none text-[12px] text-zinc-100 placeholder:text-zinc-600 resize-none"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingOpen(false)}
+                className="h-7 px-3 rounded-lg bg-[#111114] border border-[#262626] text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={!draftTitle.trim()}
+                onClick={saveCustomCard}
+                className="h-7 px-3 rounded-lg bg-[#10B981]/20 border border-[#10B981]/45 text-[11px] font-medium text-[#6EE7B7] hover:bg-[#10B981]/30 disabled:opacity-40 cursor-pointer"
+              >
+                保存卡片
+              </button>
+            </div>
+          </div>
+        )}
 
         <div
           className={`grid gap-2.5 ${
             activeProject ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
           }`}
         >
-          {visibleCards.map(card => (
-            <div
-              key={card.id}
-              data-quick-card={card.id}
-              className="group rounded-xl bg-[#161616] border border-[#262626] hover:border-[#10B981]/45 transition-colors p-3 flex flex-col justify-between gap-2.5"
-            >
-              <button
-                type="button"
-                onClick={() => onFillInput(card.prompt)}
-                className="text-left flex-1 flex flex-col gap-1 cursor-pointer"
+          {visibleCards.map(card => {
+            const CardIcon = activeProject ? FolderKanban : currentHomeCat.Icon
+            const cardAccent = activeProject ? '#10B981' : currentHomeCat.accent
+            const cardTintBg = activeProject ? 'rgba(16, 185, 129, 0.14)' : currentHomeCat.tintBg
+            const cardTintBorder = activeProject ? 'rgba(16, 185, 129, 0.36)' : currentHomeCat.tintBorder
+            return (
+              <div
+                key={card.id}
+                data-quick-card={card.id}
+                className="group rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500/70 transition-colors p-3 flex flex-col justify-between gap-2.5"
               >
-                <span className="text-[12.5px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors">
-                  {card.title}
-                </span>
-                <span className="text-[11.5px] text-zinc-500 leading-relaxed line-clamp-2">
-                  {card.desc}
-                </span>
-              </button>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#222226]">
-                <span className="text-[10.5px] text-zinc-600 group-hover:text-zinc-400 transition-colors">
-                  点击填入
-                </span>
-                <button
-                  type="button"
-                  disabled={running}
-                  onClick={() => onDirectSend(card.prompt)}
-                  title="不经修改直接发送"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0A0A0A] border border-[#262626] hover:border-[#10B981]/60 hover:text-[#10B981] text-[11px] text-zinc-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <CornerDownLeft size={10.5} />
-                  <span>发送</span>
-                </button>
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onFillInput(card.prompt)}
+                    className="text-left flex-1 flex flex-col gap-1.5 cursor-pointer min-w-0"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: cardTintBg, borderColor: cardTintBorder }}
+                      >
+                        <CardIcon size={13} style={{ color: cardAccent }} />
+                      </span>
+                      <span className="text-[12.5px] font-medium text-zinc-200 group-hover:text-zinc-50 transition-colors truncate">
+                        {card.title}
+                      </span>
+                    </div>
+                    <span className="text-[11.5px] text-zinc-500 leading-relaxed line-clamp-2">
+                      {card.desc}
+                    </span>
+                  </button>
+                  {!activeProject && (
+                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                      <button
+                        type="button"
+                        title="编辑卡片"
+                        onClick={() => startEditCard(card)}
+                        className="w-6 h-6 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-[#222226] flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      {activeHomeCards.length > 1 && (
+                        <button
+                          type="button"
+                          title="移除卡片"
+                          onClick={() => deleteCustomCard(card.id)}
+                          className="w-6 h-6 rounded-md text-zinc-500 hover:text-[#EF4444] hover:bg-[#222226] flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#222226]">
+                  <span className="text-[10.5px] text-zinc-600 group-hover:text-zinc-400 transition-colors">
+                    点击填入
+                  </span>
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => onDirectSend(card.prompt)}
+                    title="不经修改直接发送"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0A0A0A] border border-[#262626] hover:border-[#10B981]/60 hover:text-[#10B981] text-[11px] text-zinc-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <CornerDownLeft size={10.5} />
+                    <span>发送</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
-        {/* 底部落点导航 */}
+        {/* 底部两行导航精修：做完的东西在 + 还可以 */}
         <div
           data-welcome-layer="bottom-nav"
-          className="pt-1 flex items-center justify-center gap-2 flex-wrap"
+          className="pt-1.5 flex flex-col items-center gap-1.5"
         >
-          <button
-            type="button"
-            onClick={onOpenInbox}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            <Inbox size={13} className="text-[#F59E0B]" />
-            <span>收件箱</span>
-            {inboxBadgeCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-[#F59E0B]/15 text-[#F59E0B] text-[10.5px] font-medium">
-                {inboxBadgeCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenKnowledge}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            <Library size={13} className="text-[#10B981]" />
-            <span>知识库</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenAutomations}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            <Zap size={13} className="text-zinc-400" />
-            <span>自动化</span>
-          </button>
-          <button
-            type="button"
-            aria-expanded={historyOpen}
-            onClick={() => setHistoryOpen(v => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] transition-colors cursor-pointer ${
-              historyOpen
-                ? 'bg-[#1f1f24] border-[#10B981]/45 text-zinc-100'
-                : 'bg-[#161616] border-[#262626] hover:border-zinc-500 text-zinc-300 hover:text-zinc-100'
-            }`}
-          >
-            <Clock size={13} className="text-zinc-400" />
-            <span>历史会话</span>
-            {recentSessions.length > 0 && (
-              <span className="text-[11px] text-zinc-500">({recentSessions.length})</span>
-            )}
-            <ChevronDown
-              size={12}
-              className={`text-zinc-500 transition-transform duration-150 ${historyOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
+          <div data-welcome-nav-row="outputs" className="flex items-center justify-center gap-2 flex-wrap">
+            <span className="text-[11px] text-zinc-500">做完的东西在：</span>
+            <button
+              type="button"
+              onClick={onOpenInbox}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <Inbox size={13} className="text-[#F59E0B]" />
+              <span>收件箱</span>
+              {inboxBadgeCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#F59E0B]/15 text-[#F59E0B] text-[10.5px] font-medium">
+                  {inboxBadgeCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenKnowledge}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <Library size={13} className="text-[#10B981]" />
+              <span>知识库</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAutomations}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[12px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <Zap size={13} className="text-zinc-400" />
+              <span>自动化</span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen(v => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] transition-colors cursor-pointer ${
+                historyOpen
+                  ? 'bg-[#1f1f24] border-[#10B981]/45 text-zinc-100'
+                  : 'bg-[#161616] border-[#262626] hover:border-zinc-500 text-zinc-300 hover:text-zinc-100'
+              }`}
+            >
+              <Clock size={13} className="text-zinc-400" />
+              <span>历史会话</span>
+              {recentSessions.length > 0 && (
+                <span className="text-[11px] text-zinc-500">({recentSessions.length})</span>
+              )}
+              <ChevronDown
+                size={12}
+                className={`text-zinc-500 transition-transform duration-150 ${historyOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
+
+          <div data-welcome-nav-row="more" className="flex items-center justify-center gap-2 flex-wrap">
+            <span className="text-[11px] text-zinc-500">还可以：</span>
+            <button
+              type="button"
+              onClick={() => (onOpenTools ? onOpenTools() : onOpenModelSettings())}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[11.5px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <Plug size={12} className="text-[#818CF8]" />
+              <span>连接工具</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onFillInput('请用简洁清单给我介绍 Skybot 的快捷技巧（如 /compact 压缩上下文、@ 点名成员、worktree 并行隔离与排队引导）。')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[11.5px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <Sparkles size={12} className="text-[#F59E0B]" />
+              <span>快捷技巧</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onFillInput('请结合当前工作区或代码规范，给我演示一个端到端的实战案例并拆解验收步骤：')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#161616] border border-[#262626] hover:border-zinc-500 text-[11.5px] text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <BookOpenCheck size={12} className="text-[#E879F9]" />
+              <span>实战案例</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onFillInput('你好，我想开始一个新任务，请先向我确认目标与范围，再帮我推进。')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11.5px] text-zinc-200 hover:text-[#10B981] transition-colors cursor-pointer"
+            >
+              <Compass size={12} className="text-[#10B981]" />
+              <span>开始使用</span>
+            </button>
+          </div>
         </div>
 
         {historyOpen && (

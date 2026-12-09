@@ -9,6 +9,7 @@ import type {
   BotUpdatePayload,
   ChannelQuotaSummary,
   ChatStreamRequest,
+  CustomEmojiItem,
   GroupChatRequest,
   GroupCreatePayload,
   GroupDetail,
@@ -56,6 +57,7 @@ import type {
   SessionRollbackResponse,
   SessionRollbackScope,
   SessionSummary,
+  UploadedAttachmentItem,
   VaultCreatePayload,
   VaultListResponse,
   VaultSecretMeta,
@@ -246,6 +248,46 @@ export async function compactSessionApi(
     body: JSON.stringify(payload ?? {}),
   })
   return parseJsonOrThrow<SessionCompactResponse>(res)
+}
+
+// ── B2-4：自定义收藏表情 & 录屏/聊天附件 APIs ────────────────────────────────
+
+export async function fetchCustomEmojis(): Promise<CustomEmojiItem[]> {
+  const res = await fetch('/api/emojis/custom')
+  const data = await parseJsonOrThrow<{ emojis: CustomEmojiItem[] }>(res)
+  return data.emojis ?? []
+}
+
+export async function uploadCustomEmojiApi(file: File, label?: string): Promise<CustomEmojiItem> {
+  const form = new FormData()
+  form.append('file', file)
+  if (label?.trim()) form.append('label', label.trim())
+  const res = await fetch('/api/emojis/custom', {
+    method: 'POST',
+    body: form,
+  })
+  return parseJsonOrThrow<CustomEmojiItem>(res)
+}
+
+export async function deleteCustomEmojiApi(emojiId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/emojis/custom/${encodeURIComponent(emojiId)}`, {
+    method: 'DELETE',
+  })
+  return parseJsonOrThrow<{ deleted: boolean; id: string }>(res)
+}
+
+export async function uploadAttachmentApi(file: File | Blob, filename?: string): Promise<UploadedAttachmentItem> {
+  const form = new FormData()
+  if (file instanceof File) {
+    form.append('file', file)
+  } else {
+    form.append('file', file, filename || `recording-${Date.now()}.webm`)
+  }
+  const res = await fetch('/api/attachments/upload', {
+    method: 'POST',
+    body: form,
+  })
+  return parseJsonOrThrow<UploadedAttachmentItem>(res)
 }
 
 export async function fetchProjectWorktrees(projectId: string): Promise<ProjectWorktreesResponse> {

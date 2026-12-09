@@ -629,6 +629,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
             onOpenInbox={() => setActiveView('inbox')}
             onOpenKnowledge={() => (activeProject ? onOpenRightDrawer('files') : setActiveView('files'))}
             onOpenAutomations={() => setActiveView('note')}
+            onOpenTools={() => setActiveView('idea')}
             onSelectSession={s => {
               openSingleChat(s.bot_id ?? selectedBotId, s.session_id, s.project_id ?? null)
               setActiveView('chat')

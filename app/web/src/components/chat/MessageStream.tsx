@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, GitBranch, MoreHorizontal, RefreshCw, RotateCcw, RotateCw } from 'lucide-react'
+import { Check, ChevronDown, FileText, GitBranch, MoreHorizontal, RefreshCw, RotateCcw, RotateCw } from 'lucide-react'
 import { STATUS_COLOR, type TeamBot } from './chatData'
 import type { ApprovalScope, InboxItemRecord, LiveMessage, LiveTraceStep } from '../../types/api'
 import { DotAvatar } from './StatusIsland'
 import { BotProposalCard } from './BotProposalCard'
 import { TaskDispatchStrip } from './TaskDispatchStrip'
+import { getNailongSpriteStyle } from './EmojiPicker'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 
 // ── Live Trace Card (real data from SSE) ─────────────────────────────────
@@ -77,6 +78,93 @@ function SafeMarkdown({ text }: { text: string }) {
   )
 }
 
+const RICH_TOKEN_RE = /(\[sticker:nailong:[0-3]_[0-8]\]|\[emoji_img:\/api\/emojis\/custom\/[^\s|\]]+\|[^\]]*\]|\[attachment:(?:video|image|file)\|\/api\/attachments\/[^\s|\]]+\|[^\]]*\])/g
+
+function RichMessageContent({ text }: { text: string }) {
+  const segments = text.split(RICH_TOKEN_RE)
+  return (
+    <div className="flex flex-col gap-1.5">
+      {segments.map((seg, idx) => {
+        if (!seg) return null
+        const stickerMatch = /^\[sticker:nailong:([0-3])_([0-8])\]$/.exec(seg)
+        if (stickerMatch) {
+          const r = Number(stickerMatch[1])
+          const c = Number(stickerMatch[2])
+          return (
+            <div
+              key={idx}
+              data-bubble-sticker={`nailong:${r}_${c}`}
+              className="inline-block w-16 h-16 rounded-xl bg-[#111114]/80 border border-[#262626] p-1.5"
+              title="奶龙与小伙伴贴纸"
+            >
+              <span className="block w-full h-full rounded-lg" style={getNailongSpriteStyle(r, c)} />
+            </div>
+          )
+        }
+        const emojiImgMatch = /^\[emoji_img:(\/api\/emojis\/custom\/[^\s|\]]+)\|([^\]]*)\]$/.exec(seg)
+        if (emojiImgMatch) {
+          const [, url, label] = emojiImgMatch
+          return (
+            <div
+              key={idx}
+              data-bubble-custom-emoji="true"
+              className="inline-block w-20 h-20 rounded-xl bg-[#111114]/80 border border-[#262626] p-1.5"
+            >
+              <img src={url} alt={label || '自定义表情'} className="w-full h-full object-contain rounded-lg" />
+            </div>
+          )
+        }
+        const attMatch = /^\[attachment:(video|image|file)\|(\/api\/attachments\/[^\s|\]]+)\|([^\]]*)\]$/.exec(seg)
+        if (attMatch) {
+          const [, kind, url, filename] = attMatch
+          if (kind === 'video') {
+            return (
+              <div
+                key={idx}
+                data-bubble-video-attachment="true"
+                className="rounded-xl bg-[#111114] border border-[#262626] overflow-hidden max-w-[360px]"
+              >
+                <video src={url} controls preload="metadata" className="w-full max-h-60 bg-black" />
+                <div className="px-2.5 py-1.5 text-[11px] text-zinc-400 flex items-center justify-between gap-2 border-t border-[#222226]">
+                  <span className="truncate">{filename || '录屏视频.webm'}</span>
+                  <a href={url} download={filename || undefined} className="text-[#10B981] hover:underline shrink-0">
+                    下载
+                  </a>
+                </div>
+              </div>
+            )
+          }
+          if (kind === 'image') {
+            return (
+              <a key={idx} href={url} target="_blank" rel="noreferrer" className="inline-block max-w-[280px] rounded-xl overflow-hidden border border-[#262626]">
+                <img src={url} alt={filename || '图片附件'} className="max-h-56 object-contain bg-[#111114]" />
+              </a>
+            )
+          }
+          return (
+            <a
+              key={idx}
+              href={url}
+              download={filename || undefined}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111114] border border-[#262626] hover:border-[#10B981]/50 text-[12px] text-zinc-200 w-fit"
+            >
+              <FileText size={13} className="text-[#10B981] shrink-0" />
+              <span className="truncate max-w-[240px]">{filename || '附件'}</span>
+            </a>
+          )
+        }
+        const trimmed = seg.trim()
+        if (!trimmed && segments.length > 1) return null
+        return (
+          <div key={idx} className="whitespace-pre-wrap break-words">
+            <SafeMarkdown text={seg} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ── Live Bot Bubble ───────────────────────────────────────────────────────
 function LiveBotBubble({
   msg,
@@ -135,8 +223,8 @@ function LiveBotBubble({
         <LiveTraceCard steps={msg.traceSteps} />
       )}
 
-      <div className="text-[14px] text-zinc-100 leading-relaxed whitespace-pre-wrap pl-0.5">
-        <SafeMarkdown text={msg.text} />
+      <div className="text-[14px] text-zinc-100 leading-relaxed pl-0.5">
+        <RichMessageContent text={msg.text} />
         {msg.isStreaming && (
           <span className="inline-block w-[2px] h-[14px] ml-0.5 bg-zinc-400 align-middle" style={{ animation: 'keycapBreath4 1s ease-in-out infinite' }} />
         )}
@@ -234,11 +322,11 @@ function LiveUserBubble({
           </button>
         )}
         <div
-          className={`bg-[#161616] border text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed whitespace-pre-wrap break-words ${
+          className={`bg-[#161616] border text-zinc-100 text-[14px] px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[75%] leading-relaxed break-words ${
             msg.isSteer ? 'border-[#10B981]/35' : 'border-[#262626]'
           }`}
         >
-          {msg.text}
+          <RichMessageContent text={msg.text} />
         </div>
       </div>
     </div>

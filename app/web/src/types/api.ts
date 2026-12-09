@@ -906,3 +906,25 @@ export interface SessionCompactResponse {
   reason: 'manual' | 'auto'
   messages: SessionMessageItem[]
 }
+
+// ── B2-4：自定义收藏表情 & 录屏/聊天附件契约 ─────────────────────────────────
+
+export interface CustomEmojiItem {
+  id: string
+  label: string
+  filename: string
+  content_type: string
+  size: number
+  url: string
+  created_at: string
+}
+
+export interface UploadedAttachmentItem {
+  id: string
+  filename: string
+  content_type: string
+  size: number
+  kind: 'video' | 'image' | 'file'
+  url: string
+  created_at: string
+}
