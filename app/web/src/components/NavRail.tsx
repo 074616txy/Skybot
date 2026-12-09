@@ -60,7 +60,7 @@ export function PlacesRail({
   return (
     <>
       <aside
-        className="w-[56px] h-screen bg-[#0A0A0A] border-r border-[#262626] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden"
+        className="w-[56px] h-full bg-[#0A0A0A] border-r border-[#262626] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden"
         aria-label="导航"
       >
         {/* 顶部 IP 形象 */}

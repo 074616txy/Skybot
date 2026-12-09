@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 export { useShallow }
 import { BOTS, CONVS, INITIAL_HISTORY, INITIAL_TASKS, type Bot, type ChatMessage, type Conv, type Tab, type TaskItem } from './data'
+import type { IslandThemeId, StudioPermissionLevel, WorkspaceMode } from './types/api'
 
 export type ActiveView = 'chat' | 'inbox' | 'map' | 'search' | 'files' | 'idea' | 'note' | 'setting' | 'wardrobe' | 'book' | 'wip'
 export type SettingsPageId =
@@ -25,6 +26,40 @@ export interface SplitLayoutState {
 }
 
 const SPLIT_STORAGE_KEY = 'skybot.split_layout'
+const WORKSPACE_MODE_STORAGE_KEY = 'skybot.workspace_mode'
+const ISLAND_THEME_STORAGE_KEY = 'skybot.island_theme'
+const STUDIO_PERM_STORAGE_KEY = 'skybot.studio_permission_level'
+const STUDIO_PROJECT_STORAGE_KEY = 'skybot.studio_project_id'
+
+function loadWorkspaceMode(): WorkspaceMode {
+  try {
+    return localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === 'studio' ? 'studio' : 'flow'
+  } catch { return 'flow' }
+}
+
+function loadIslandTheme(): IslandThemeId {
+  try {
+    const val = localStorage.getItem(ISLAND_THEME_STORAGE_KEY)
+    return val && val.trim() ? val.trim() : 'starfield'
+  } catch { return 'starfield' }
+}
+
+function loadStudioPermissionLevel(): StudioPermissionLevel {
+  try {
+    const val = localStorage.getItem(STUDIO_PERM_STORAGE_KEY)
+    if (val === 'own' || val === 'ask' || val === 'accept-edits' || val === 'auto' || val === 'full-access') {
+      return val
+    }
+    return 'accept-edits'
+  } catch { return 'accept-edits' }
+}
+
+function loadStudioProjectId(): string | null {
+  try {
+    const val = localStorage.getItem(STUDIO_PROJECT_STORAGE_KEY)
+    return val && val.trim() ? val.trim() : null
+  } catch { return null }
+}
 
 function loadSplitLayout(): SplitLayoutState {
   const fallback: SplitLayoutState = { enabled: false, ratio: 0.5, focusedPane: 'left', rightPane: null }
@@ -70,6 +105,15 @@ interface AppState {
   toggleSplitScreen: (rightPane?: SplitRightPane | null) => void
   focusSplitPane: (pane: 'left' | 'right') => void
   setSplitRightPane: (pane: SplitRightPane | null) => void
+  workspaceMode: WorkspaceMode
+  setWorkspaceMode: (mode: WorkspaceMode) => void
+  islandTheme: IslandThemeId
+  setIslandTheme: (theme: IslandThemeId) => void
+  studioPermissionLevel: StudioPermissionLevel
+  setStudioPermissionLevel: (level: StudioPermissionLevel) => void
+  studioProjectId: string | null
+  setStudioProjectId: (projectId: string | null) => void
+  enterStudioForProject: (projectId?: string | null) => void
 
   // Tabs
   tabs: Tab[]
@@ -194,6 +238,44 @@ export const useStore = create<AppState>((set, get) => ({
     saveSplitLayout(next)
     return { splitLayout: next }
   }),
+  workspaceMode: loadWorkspaceMode(),
+  setWorkspaceMode: (mode) => {
+    try { localStorage.setItem(WORKSPACE_MODE_STORAGE_KEY, mode) } catch {}
+    set({ workspaceMode: mode })
+  },
+  islandTheme: loadIslandTheme(),
+  setIslandTheme: (theme) => {
+    const next = (theme || 'starfield').trim() || 'starfield'
+    try { localStorage.setItem(ISLAND_THEME_STORAGE_KEY, next) } catch {}
+    set({ islandTheme: next })
+  },
+  studioPermissionLevel: loadStudioPermissionLevel(),
+  setStudioPermissionLevel: (level) => {
+    try { localStorage.setItem(STUDIO_PERM_STORAGE_KEY, level) } catch {}
+    set({ studioPermissionLevel: level })
+  },
+  studioProjectId: loadStudioProjectId(),
+  setStudioProjectId: (projectId) => {
+    try {
+      if (projectId) localStorage.setItem(STUDIO_PROJECT_STORAGE_KEY, projectId)
+      else localStorage.removeItem(STUDIO_PROJECT_STORAGE_KEY)
+    } catch {}
+    set({ studioProjectId: projectId })
+  },
+  enterStudioForProject: (projectId) => {
+    try {
+      localStorage.setItem(WORKSPACE_MODE_STORAGE_KEY, 'studio')
+      if (projectId !== undefined) {
+        if (projectId) localStorage.setItem(STUDIO_PROJECT_STORAGE_KEY, projectId)
+        else localStorage.removeItem(STUDIO_PROJECT_STORAGE_KEY)
+      }
+    } catch {}
+    set(s => ({
+      workspaceMode: 'studio',
+      studioProjectId: projectId !== undefined ? projectId : s.studioProjectId,
+      activeView: 'chat',
+    }))
+  },
 
   tabs: [
     { id: 't1', convId: 'c1', label: 'Q4 研究' },

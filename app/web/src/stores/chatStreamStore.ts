@@ -283,6 +283,7 @@ interface ChatStreamState {
 
   // 树苗阶段 #1 + B2-3：权限档位、三态审批动作与真实上下文管理
   permissionMode: PermissionMode
+  permissionOverridden: boolean
   setPermissionMode: (mode: PermissionMode) => void
   resolveApproval: (approvalId: string, decision: 'approved' | 'rejected', scope?: ApprovalScope) => Promise<void>
   contextUsageBySession: Record<string, SessionContextMetrics>
@@ -567,8 +568,13 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   },
 
   sendGroupMessage: async (question) => {
-    const { activeGroupId: groupId, groupController, permissionMode } = get()
+    const { activeGroupId: groupId, groupController, permissionMode, permissionOverridden, groups, projects } = get()
     if (!question.trim() || groupController) return
+    const activeGrp = groups.find(g => g.id === groupId)
+    const grpProj = activeGrp?.project_id ? projects.find(p => p.id === activeGrp.project_id) : undefined
+    const effectiveGroupPermission = permissionOverridden
+      ? permissionMode
+      : (grpProj?.permission_level ?? permissionMode)
 
     const userMsg: LiveMessage = { id: makeId(), kind: 'user', text: question, time: nowTime() }
     const ctrl = new AbortController()
@@ -671,7 +677,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
     await streamGroupChat(
       groupId,
-      { question, model_id: null, permission_mode: permissionMode },
+      { question, model_id: null, permission_mode: effectiveGroupPermission, workspace_mode: 'studio' },
       {
         onStatus: e => {
           const botId = e.bot_id ?? DEFAULT_BOT_ID
@@ -1100,7 +1106,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   controllers: {},
 
   permissionMode: 'accept_edits',
-  setPermissionMode: (mode) => set({ permissionMode: mode }),
+  permissionOverridden: false,
+  setPermissionMode: (mode) => set({ permissionMode: mode, permissionOverridden: true }),
   contextUsageBySession: {},
   compactingBySession: {},
   resolvingProposalIds: {},
@@ -1130,7 +1137,10 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
     // 发送瞬间锁定模型、通道、CLI 代理与推理强度，后续切换输入框不影响已排队项
     const sessionOverride = sessionOverrideBySession[sessionId]
-    const botRec = useBotStore.getState().bots.find(b => b.id === botId)
+    const botState = useBotStore.getState()
+    const botRec =
+      (activeProjectId ? botState.projectBotsByProject[activeProjectId]?.find(b => b.id === botId) : undefined)
+      ?? botState.bots.find(b => b.id === botId)
     const botIsCli = !!botRec?.cli_agent
     const channelOverride = sessionOverride?.channel ?? null
     const effectiveChannel: QuotaChannel = channelOverride ?? (botIsCli ? 'local_cli' : 'api')
@@ -1425,8 +1435,15 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
     // P0-1 v1.1 L3 & B2-1：若从队列唤醒则使用入队瞬间锁定的配置；否则快照当前会话配置
     const sessionOverride = sessionOverrideBySession[sessionId]
-    const botRec = useBotStore.getState().bots.find(b => b.id === botId)
+    const botState = useBotStore.getState()
+    const botRec =
+      (activeProjectId ? botState.projectBotsByProject[activeProjectId]?.find(b => b.id === botId) : undefined)
+      ?? botState.bots.find(b => b.id === botId)
     const botIsCli = !!botRec?.cli_agent
+    const projRec = activeProjectId ? get().projects.find(p => p.id === activeProjectId) : undefined
+    const effectiveSinglePermission = activeProjectId
+      ? (get().permissionOverridden ? permissionMode : (projRec?.permission_level ?? permissionMode))
+      : 'ask'
     let selectedModel = baseSelectedModel
     let channelOverride = sessionOverride?.channel ?? null
     let cliAgentOverride = channelOverride === 'local_cli' ? (sessionOverride?.cliAgent ?? null) : null
@@ -1495,7 +1512,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         session_id: sessionId,
         bot_id: botId,
         project_id: activeProjectId ?? undefined,
-        permission_mode: permissionMode,
+        workspace_mode: activeProjectId ? 'studio' : 'flow',
+        permission_mode: effectiveSinglePermission,
         mode: 'single',
         model_id: selectedModel,
         channel_override: channelOverride,

@@ -32,18 +32,63 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def normalize_permission_level(permission_mode: str | None) -> str:
+    """将 Studio 5 级水位与传统后端档位统一归一化到规范判定键。"""
+    mode = (permission_mode or "accept_edits").strip().lower()
+    mapping = {
+        "own": "own",
+        "readonly": "own",
+        "ask": "ask",
+        "accept-edits": "accept_edits",
+        "accept_edits": "accept_edits",
+        "same_as_chat": "accept_edits",
+        "auto": "auto_approve",
+        "auto_approve": "auto_approve",
+        "full-access": "full_access",
+        "full_access": "full_access",
+        "yolo": "full_access",
+    }
+    return mapping.get(mode, "accept_edits")
+
+
+def is_write_or_exec_blocked(
+    tool_name: str,
+    *,
+    workspace_mode: str | None = None,
+    permission_mode: str | None = None,
+) -> tuple[bool, str]:
+    """DS-1 硬权限上限：Flow 随行空间与 Studio own 水位禁止一切代码写盘与高危终端执行。"""
+    if not is_workspace_tool(tool_name):
+        return False, ""
+    risk: ToolRisk = get_tool_risk(tool_name)
+    if risk not in ("write", "exec"):
+        return False, ""
+    ws_mode = (workspace_mode or "").strip().lower()
+    if ws_mode == "flow":
+        return (
+            True,
+            f"随行空间（Flow 模式）权限上限拦截：默认只读，禁止 {tool_name} 代码写盘或高危终端执行。如需修改代码请切换至 Studio 工程舱。",
+        )
+    if normalize_permission_level(permission_mode) == "own":
+        return (
+            True,
+            f"当前权限水位为「仅自身/只读 (own)」，禁止执行 {tool_name}。",
+        )
+    return False, ""
+
+
 def should_require_approval(tool_name: str, permission_mode: str | None) -> bool:
     """根据工具风险等级与当前权限档位，判断是否必须暂停等待用户审批。"""
     if not is_workspace_tool(tool_name):
         return False
 
     risk: ToolRisk = get_tool_risk(tool_name)
-    mode = (permission_mode or "accept_edits").strip().lower()
+    mode = normalize_permission_level(permission_mode)
 
     if mode in ("auto_approve", "full_access"):
         return False
-    if mode == "ask":
-        # 手动审批：所有工作区工具调用都需要确认
+    if mode in ("ask", "own"):
+        # 手动审批 / 只读兜底：不允许未经批准放行写与执行
         return True
     # accept_edits / same_as_chat / 默认智能护航：只读自动放行，写与执行必须审批
     return risk in ("write", "exec")

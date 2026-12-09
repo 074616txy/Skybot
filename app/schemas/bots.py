@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 BotProvider = Literal["any", "deepseek", "openai", "gemini", "anthropic", "openai_compat"]
 PermissionMode = Literal["same_as_chat", "ask", "accept_edits", "auto_approve", "full_access"]
+BotScope = Literal["personal", "project"]
 
 
 class BotRecord(BaseModel):
@@ -14,6 +15,9 @@ class BotRecord(BaseModel):
     role: str = "个人助手"
     theme_color: str = "#10B981"
     is_leader: bool = False
+    scope: BotScope = "personal"
+    project_id: Optional[str] = None
+    avatar_style: str = "flow_orb"
     provider: BotProvider = "any"
     default_model: Optional[str] = None
     cli_agent: Optional[str] = None
@@ -36,6 +40,9 @@ class BotCreateRequest(BaseModel):
     role: str = Field(default="个人助手", max_length=64)
     theme_color: str = Field(default="#10B981", max_length=32)
     is_leader: bool = False
+    scope: BotScope = "personal"
+    project_id: Optional[str] = None
+    avatar_style: Optional[str] = Field(default=None, max_length=32)
     provider: BotProvider = "any"
     default_model: Optional[str] = None
     cli_agent: Optional[str] = None
@@ -51,6 +58,9 @@ class BotUpdateRequest(BaseModel):
     role: Optional[str] = Field(default=None, max_length=64)
     theme_color: Optional[str] = Field(default=None, max_length=32)
     is_leader: Optional[bool] = None
+    scope: Optional[BotScope] = None
+    project_id: Optional[str] = None
+    avatar_style: Optional[str] = Field(default=None, max_length=32)
     provider: Optional[BotProvider] = None
     default_model: Optional[str] = None
     cli_agent: Optional[str] = None

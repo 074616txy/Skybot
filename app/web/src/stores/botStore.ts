@@ -90,7 +90,7 @@ export function toDrawerBot(
     deliveries: 0,
     tagline: bot.tagline || '通用助手，可在设置中自由编辑人设、模型和长期记忆。',
     tags: [bot.cli_agent ? `本地 ${bot.cli_agent}` : (bot.provider === 'any' ? '全部厂商' : bot.provider), bot.role || '助手'],
-    summary: `目录：data/bots/${bot.id}`,
+    summary: `目录：${bot.scope === 'project' && bot.project_id ? `data/projects/${bot.project_id}/bots/${bot.id}` : `data/personal/bots/${bot.id}`}`,
     connectors: [],
     enabled: bot.enabled,
     permissionLevel: permIndex,
@@ -106,6 +106,7 @@ interface DocCache {
 
 interface BotStoreState {
   bots: BotRecord[]
+  projectBotsByProject: Record<string, BotRecord[]>
   loading: boolean
   loaded: boolean
   error: string | null
@@ -116,6 +117,10 @@ interface BotStoreState {
   createBot: (payload: BotCreatePayload) => Promise<BotRecord>
   updateBot: (botId: string, patch: BotUpdatePayload) => Promise<BotRecord>
   deleteBot: (botId: string) => Promise<void>
+  loadProjectBots: (projectId: string) => Promise<BotRecord[]>
+  createProjectBot: (projectId: string, payload: Omit<BotCreatePayload, 'scope' | 'project_id'>) => Promise<BotRecord>
+  updateProjectBot: (projectId: string, botId: string, patch: BotUpdatePayload) => Promise<BotRecord>
+  deleteProjectBot: (projectId: string, botId: string) => Promise<void>
   loadBotDocs: (botId: string, force?: boolean) => Promise<void>
   saveSoul: (botId: string, content: string) => Promise<DocCache>
   saveMemory: (botId: string, content: string) => Promise<DocCache>
@@ -123,6 +128,7 @@ interface BotStoreState {
 
 export const useBotStore = create<BotStoreState>((set, get) => ({
   bots: [],
+  projectBotsByProject: {},
   loading: false,
   loaded: false,
   error: null,
@@ -133,7 +139,7 @@ export const useBotStore = create<BotStoreState>((set, get) => ({
     if (get().loading) return get().bots
     set({ loading: true, error: null })
     try {
-      const bots = await fetchBots()
+      const bots = await fetchBots({ scope: 'personal' })
       set({ bots, loading: false, loaded: true })
       return bots
     } catch (err) {
@@ -143,22 +149,22 @@ export const useBotStore = create<BotStoreState>((set, get) => ({
   },
 
   createBot: async (payload) => {
-    const created = await createBotApi(payload)
-    const bots = await fetchBots()
+    const created = await createBotApi({ ...payload, scope: 'personal', project_id: null })
+    const bots = await fetchBots({ scope: 'personal' })
     set({ bots })
     return created
   },
 
   updateBot: async (botId, patch) => {
-    const updated = await updateBotApi(botId, patch)
-    const bots = await fetchBots()
+    const updated = await updateBotApi(botId, patch, { scope: 'personal' })
+    const bots = await fetchBots({ scope: 'personal' })
     set({ bots })
     return updated
   },
 
   deleteBot: async (botId) => {
-    await deleteBotApi(botId)
-    const bots = await fetchBots()
+    await deleteBotApi(botId, { scope: 'personal' })
+    const bots = await fetchBots({ scope: 'personal' })
     set(s => {
       const nextSoul = { ...s.soulByBot }
       const nextMem = { ...s.memoryByBot }
@@ -166,6 +172,32 @@ export const useBotStore = create<BotStoreState>((set, get) => ({
       delete nextMem[botId]
       return { bots, soulByBot: nextSoul, memoryByBot: nextMem }
     })
+  },
+
+  loadProjectBots: async (projectId) => {
+    const bots = await fetchBots({ scope: 'project', projectId })
+    set(s => ({ projectBotsByProject: { ...s.projectBotsByProject, [projectId]: bots } }))
+    return bots
+  },
+
+  createProjectBot: async (projectId, payload) => {
+    const created = await createBotApi({ ...payload, scope: 'project', project_id: projectId })
+    const bots = await fetchBots({ scope: 'project', projectId })
+    set(s => ({ projectBotsByProject: { ...s.projectBotsByProject, [projectId]: bots } }))
+    return created
+  },
+
+  updateProjectBot: async (projectId, botId, patch) => {
+    const updated = await updateBotApi(botId, patch, { scope: 'project', projectId })
+    const bots = await fetchBots({ scope: 'project', projectId })
+    set(s => ({ projectBotsByProject: { ...s.projectBotsByProject, [projectId]: bots } }))
+    return updated
+  },
+
+  deleteProjectBot: async (projectId, botId) => {
+    await deleteBotApi(botId, { scope: 'project', projectId })
+    const bots = await fetchBots({ scope: 'project', projectId })
+    set(s => ({ projectBotsByProject: { ...s.projectBotsByProject, [projectId]: bots } }))
   },
 
   loadBotDocs: async (botId, force = false) => {

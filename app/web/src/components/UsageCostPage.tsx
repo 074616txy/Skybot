@@ -21,6 +21,7 @@ import type {
   UsageCallRecord,
   UsageGroupBy,
   UsageStatsResponse,
+  WorkspaceMode,
 } from '../types/api'
 
 type RangePreset = '1' | '7' | '30' | '90' | 'custom'
@@ -102,6 +103,7 @@ export function UsageCostPage() {
   const [customStart, setCustomStart] = useState('')
   const [customEnd, setCustomEnd] = useState('')
   const [channel, setChannel] = useState<'all' | QuotaChannel>('all')
+  const [workspaceModeFilter, setWorkspaceModeFilter] = useState<'all' | WorkspaceMode>('all')
   const [groupBy, setGroupBy] = useState<UsageGroupBy>('model')
   const [trendMode, setTrendMode] = useState<TrendMode>('type')
   const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({})
@@ -122,6 +124,7 @@ export function UsageCostPage() {
     start_date: rangePreset === 'custom' && customStart ? customStart : undefined,
     end_date: rangePreset === 'custom' && customEnd ? customEnd : undefined,
     channel,
+    workspace_mode: workspaceModeFilter,
     group_by: groupBy,
     bot_id: crossFilters.bot_id?.value ?? null,
     model_id: crossFilters.model_id?.value ?? null,
@@ -153,6 +156,7 @@ export function UsageCostPage() {
     customStart,
     customEnd,
     channel,
+    workspaceModeFilter,
     groupBy,
     crossFilters.bot_id?.value,
     crossFilters.model_id?.value,
@@ -304,6 +308,32 @@ export function UsageCostPage() {
                 {opt.label}
               </button>
             ))}
+
+            <span className="text-zinc-700 mx-1">|</span>
+
+            <div data-usage-workspace-filter="true" className="inline-flex items-center gap-1">
+              {([
+                { id: 'all', label: '全部空间' },
+                { id: 'flow', label: 'Flow' },
+                { id: 'studio', label: 'Studio' },
+              ] as const).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-usage-workspace-btn={opt.id}
+                  onClick={() => { setCallsOffset(0); setWorkspaceModeFilter(opt.id) }}
+                  className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer border ${
+                    workspaceModeFilter === opt.id
+                      ? opt.id === 'studio'
+                        ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-300'
+                        : 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]'
+                      : 'bg-[#0E1013] border-[#262626] text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -761,6 +791,7 @@ export function UsageCostPage() {
               {[
                 { k: '时间', v: formatShortTime(selectedCall.timestamp) },
                 { k: '状态', v: selectedCall.status === 'ok' ? '正常' : (selectedCall.error_code || '失败') },
+                { k: '工作空间', v: selectedCall.workspace_mode === 'studio' ? 'Studio 工程舱' : 'Flow 随行空间' },
                 { k: '所属 Bot', v: selectedCall.bot_name },
                 { k: '所属项目', v: selectedCall.project_name },
                 { k: '所属会话', v: selectedCall.session_title || selectedCall.session_id || '—' },

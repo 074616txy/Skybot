@@ -31,6 +31,8 @@ DEFAULT_PROJECTS_DIR = _PROJECT_ROOT / "data" / "projects"
 DEFAULT_PROJECT_ID = "skybot-workspace"
 
 _PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+VALID_PERMISSION_LEVELS = ("own", "ask", "accept-edits", "auto", "full-access")
+DEFAULT_PERMISSION_LEVEL = "accept-edits"
 
 
 def _utc_now() -> str:
@@ -139,11 +141,14 @@ class ProjectStore:
         workspace_path = str(raw_ws).strip() if isinstance(raw_ws, str) and raw_ws.strip() else None
         raw_desc = data.get("description")
         description = str(raw_desc).strip() if isinstance(raw_desc, str) else ""
+        raw_perm = str(data.get("permission_level") or DEFAULT_PERMISSION_LEVEL).strip()
+        permission_level = raw_perm if raw_perm in VALID_PERMISSION_LEVELS else DEFAULT_PERMISSION_LEVEL
         return {
             "id": project_id,
             "name": str(data.get("name") or project_id),
             "workspace_path": workspace_path,
             "description": description,
+            "permission_level": permission_level,
             "created_at": str(data.get("created_at") or now),
             "updated_at": str(data.get("updated_at") or now),
         }
@@ -153,7 +158,7 @@ class ProjectStore:
             return []
         ids: list[str] = []
         for path in sorted(self.base_dir.glob("*.json"), key=lambda p: p.name.lower()):
-            if _PROJECT_ID_PATTERN.match(path.stem):
+            if path.is_file() and _PROJECT_ID_PATTERN.match(path.stem):
                 ids.append(path.stem)
         return ids
 
@@ -167,6 +172,7 @@ class ProjectStore:
                 "name": "Skybot 工作站",
                 "workspace_path": None,
                 "description": "默认项目空间，可在其中拉 Bot 建群或开启项目专属单聊。",
+                "permission_level": DEFAULT_PERMISSION_LEVEL,
                 "created_at": now,
                 "updated_at": now,
             }
@@ -214,11 +220,14 @@ class ProjectStore:
             raw_ws = data.get("workspace_path")
             workspace_path = str(raw_ws).strip() if isinstance(raw_ws, str) and raw_ws.strip() else None
             description = str(data.get("description") or "").strip()
+            raw_perm = str(data.get("permission_level") or DEFAULT_PERMISSION_LEVEL).strip()
+            permission_level = raw_perm if raw_perm in VALID_PERMISSION_LEVELS else DEFAULT_PERMISSION_LEVEL
             payload = {
                 "id": project_id,
                 "name": name,
                 "workspace_path": workspace_path,
                 "description": description,
+                "permission_level": permission_level,
                 "created_at": now,
                 "updated_at": now,
             }
@@ -244,6 +253,11 @@ class ProjectStore:
                 )
             if "description" in patch and patch["description"] is not None:
                 current["description"] = str(patch["description"]).strip()
+            if "permission_level" in patch and patch["permission_level"] is not None:
+                raw_perm = str(patch["permission_level"]).strip()
+                if raw_perm not in VALID_PERMISSION_LEVELS:
+                    raise ValueError(f"非法的权限水位：{raw_perm!r}")
+                current["permission_level"] = raw_perm
             current["updated_at"] = _utc_now()
             _atomic_write_json(path, current)
             return self._read_unlocked(project_id) or current

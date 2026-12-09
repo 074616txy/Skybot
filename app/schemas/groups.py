@@ -59,5 +59,20 @@ class GroupChatRequest(BaseModel):
     question: str = Field(..., min_length=1)
     model_id: Optional[str] = None
     user_context: Optional[dict] = None
-    permission_mode: Optional[Literal["readonly", "accept_edits", "yolo", "same_as_chat"]] = None
+    permission_mode: Optional[
+        Literal[
+            "own",
+            "readonly",
+            "ask",
+            "accept_edits",
+            "accept-edits",
+            "auto",
+            "auto_approve",
+            "full_access",
+            "full-access",
+            "yolo",
+            "same_as_chat",
+        ]
+    ] = None
     write_scope: Optional[str] = None
+    workspace_mode: Optional[Literal["flow", "studio"]] = None

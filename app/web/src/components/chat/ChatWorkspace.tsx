@@ -164,6 +164,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const toggleSplitScreen = useStore(s => s.toggleSplitScreen)
   const focusSplitPane = useStore(s => s.focusSplitPane)
   const setSplitRightPane = useStore(s => s.setSplitRightPane)
+  const workspaceMode = useStore(s => s.workspaceMode)
+  const setWorkspaceMode = useStore(s => s.setWorkspaceMode)
+  const enterStudioForProject = useStore(s => s.enterStudioForProject)
+  const islandTheme = useStore(s => s.islandTheme)
+  const studioPermissionLevel = useStore(s => s.studioPermissionLevel)
   const [splitDragging, setSplitDragging] = useState(false)
   const splitContainerRef = useRef<HTMLDivElement>(null)
 
@@ -558,6 +563,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   })()
 
   function handleSelectGlobalSession(row: GlobalIslandSessionItem) {
+    if (row.groupId || row.projectId) {
+      enterStudioForProject(row.projectId ?? null)
+    } else if (row.sessionId || row.botId) {
+      setWorkspaceMode('flow')
+    }
     if (row.groupId) {
       openGroupChat(row.groupId)
     } else if (row.sessionId || row.botId) {
@@ -570,6 +580,11 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   }
 
   function handleNavigateFromOutpost(item: InboxItemRecord) {
+    if (item.group_id || item.project_id) {
+      enterStudioForProject(item.project_id ?? null)
+    } else {
+      setWorkspaceMode('flow')
+    }
     if (item.group_id) {
       openGroupChat(item.group_id)
     } else {
@@ -800,6 +815,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onToggleSplit={handleToggleSplit}
         secondaryPaneAlert={secondaryPaneAlert}
         onFocusOtherPane={paneSide => focusSplitPane(paneSide)}
+        workspaceMode={workspaceMode}
+        islandTheme={islandTheme}
+        studioPermissionLevel={bannerProject?.permission_level ?? studioPermissionLevel}
       />
 
       <div

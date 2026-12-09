@@ -7,7 +7,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -119,7 +119,7 @@ from app.tools.owner_ask import (
     extract_cli_dispatch_blocks,
 )
 from app.tools.validation import run_with_validation
-from app.tools.workspace import resolve_sandbox_path
+from app.tools.workspace import assert_workspace_root_fence, resolve_sandbox_path
 from app.schemas.automations import (
     AutomationCreateRequest,
     AutomationListResponse,
@@ -312,7 +312,11 @@ def _execute_automation_turn(record: dict[str, Any]) -> tuple[bool, str]:
 
     bot_rec = None
     try:
-        bot_rec = bot_store.get_bot(bot_id)
+        bot_rec = (
+            bot_store.resolve_bot(bot_id, project_id=project_id)
+            if callable(getattr(bot_store, "resolve_bot", None))
+            else bot_store.get_bot(bot_id)
+        )
     except Exception:
         bot_rec = None
 
@@ -330,10 +334,17 @@ def _execute_automation_turn(record: dict[str, Any]) -> tuple[bool, str]:
     perm = "accept_edits"
     if bot_rec and bot_rec.get("permission_mode") and bot_rec["permission_mode"] != "same_as_chat":
         perm = str(bot_rec["permission_mode"])
+    eff_ws_mode: Literal["flow", "studio"] = "studio" if project_id else "flow"
+    if eff_ws_mode == "flow":
+        perm = "own"
 
     base_prompt = None
     try:
-        base_prompt = bot_store.build_bot_system_prompt(bot_id)
+        base_prompt = (
+            bot_store.resolve_bot_system_prompt(bot_id, project_id=project_id)
+            if callable(getattr(bot_store, "resolve_bot_system_prompt", None))
+            else bot_store.build_bot_system_prompt(bot_id)
+        )
     except Exception:
         base_prompt = None
 
@@ -391,6 +402,7 @@ def _execute_automation_turn(record: dict[str, Any]) -> tuple[bool, str]:
             approval_manager=approval_manager,
             session_id=sid,
             project_id=project_id,
+            workspace_mode=eff_ws_mode,
             on_complete=_save_auto_cli,
         )
         answer = ""
@@ -414,6 +426,7 @@ def _execute_automation_turn(record: dict[str, Any]) -> tuple[bool, str]:
         profile = _resolve_profile(
             req_model,
             bot_id=bot_id,
+            project_id=project_id,
             ignore_bot_default_model=(req_channel == "api" and bool(bot_cli)),
         )
     except HTTPException as exc:
@@ -454,6 +467,7 @@ def _execute_automation_turn(record: dict[str, Any]) -> tuple[bool, str]:
         approval_manager=approval_manager,
         session_id=sid,
         project_id=project_id,
+        workspace_mode=eff_ws_mode,
     )
     answer = ""
     err_msg = ""
@@ -540,13 +554,22 @@ def _attach_skill_prompt(
     return (base_prompt or "").rstrip() + addon
 
 
-def _resolve_bot_name(bot_id: str | None) -> str | None:
+def _resolve_bot_name(bot_id: str | None, project_id: str | None = None) -> str | None:
     if not bot_id:
         return None
     try:
-        bot = bot_store.get_bot(bot_id)
-        if bot and bot.get("name"):
-            return str(bot["name"])
+        if callable(getattr(bot_store, "resolve_bot", None)):
+            bot = bot_store.resolve_bot(bot_id, project_id=project_id)
+            if bot and bot.get("name"):
+                return str(bot["name"])
+            if project_id is None and callable(getattr(bot_store, "list_all_bots", None)):
+                for item in bot_store.list_all_bots():
+                    if item.get("id") == bot_id and item.get("name"):
+                        return str(item["name"])
+        else:
+            bot = bot_store.get_bot(bot_id)
+            if bot and bot.get("name"):
+                return str(bot["name"])
     except Exception:
         pass
     return None
@@ -574,7 +597,7 @@ def _on_approval_created(pending) -> None:
         title=f"需要审批：{pending.tool}",
         body=pending.summary or f"请求执行高危工具 {pending.tool}",
         bot_id=pending.bot_id,
-        bot_name=_resolve_bot_name(pending.bot_id),
+        bot_name=_resolve_bot_name(pending.bot_id, project_id=pending.project_id),
         project_id=pending.project_id,
         project_name=_resolve_project_name(pending.project_id),
         session_id=pending.session_id,
@@ -613,7 +636,7 @@ def _record_stream_inbox_event(
 ) -> None:
     ev_type = event.get("type")
     eff_bot_id = event.get("bot_id") or bot_id
-    bot_name = _resolve_bot_name(eff_bot_id)
+    bot_name = _resolve_bot_name(eff_bot_id, project_id=project_id)
     project_name = _resolve_project_name(project_id)
 
     if ev_type == "error":
@@ -901,18 +924,30 @@ def _process_cli_orchestration_blocks(
     return cleaned
 
 
-def _resolve_target_bot_record(target_bot_or_name: str) -> dict[str, Any] | None:
+def _resolve_target_bot_record(
+    target_bot_or_name: str,
+    *,
+    project_id: str | None = None,
+) -> dict[str, Any] | None:
     key = str(target_bot_or_name or "").strip()
     if not key:
         return None
     try:
-        bot = bot_store.get_bot(key)
+        bot = (
+            bot_store.resolve_bot(key, project_id=project_id)
+            if callable(getattr(bot_store, "resolve_bot", None))
+            else bot_store.get_bot(key)
+        )
         if bot is not None:
             return bot
     except InvalidBotIdError:
         pass
     lowered = key.lower()
-    for candidate in bot_store.list_bots():
+    candidates = []
+    if project_id:
+        candidates.extend(bot_store.list_bots(scope="project", project_id=project_id))
+    candidates.extend(bot_store.list_bots())
+    for candidate in candidates:
         if candidate["id"].lower() == lowered or candidate["name"].strip().lower() == lowered:
             return candidate
     return None
@@ -930,7 +965,7 @@ def _dispatch_task_to_bot(
     run_in_background: bool = True,
 ) -> dict[str, Any]:
     """聊天 ≠ 派活：为派出去的活建独立子会话并同步绑定 Inbox 事项。"""
-    bot_rec = _resolve_target_bot_record(target_bot_id)
+    bot_rec = _resolve_target_bot_record(target_bot_id, project_id=project_id)
     if bot_rec is None:
         raise HTTPException(status_code=404, detail=f"目标助手 {target_bot_id!r} 不存在")
 
@@ -1194,7 +1229,11 @@ def _resume_bot_for_inbox_item(
 
         bot_rec = None
         try:
-            bot_rec = bot_store.get_bot(str(bot_id))
+            bot_rec = (
+                bot_store.resolve_bot(str(bot_id), project_id=project_id)
+                if callable(getattr(bot_store, "resolve_bot", None))
+                else bot_store.get_bot(str(bot_id))
+            )
         except Exception:
             bot_rec = None
 
@@ -1212,13 +1251,20 @@ def _resume_bot_for_inbox_item(
         if not workspace_root and bot_rec and bot_rec.get("write_scope"):
             workspace_root = str(bot_rec["write_scope"]).strip() or None
 
+        eff_ws_mode: Literal["flow", "studio"] = "studio" if project_id else "flow"
         perm = "accept_edits"
         if bot_rec and bot_rec.get("permission_mode") and bot_rec["permission_mode"] != "same_as_chat":
             perm = str(bot_rec["permission_mode"])
+        if eff_ws_mode == "flow":
+            perm = "own"
 
         base_prompt = None
         try:
-            base_prompt = bot_store.build_bot_system_prompt(str(bot_id))
+            base_prompt = (
+                bot_store.resolve_bot_system_prompt(str(bot_id), project_id=project_id)
+                if callable(getattr(bot_store, "resolve_bot_system_prompt", None))
+                else bot_store.build_bot_system_prompt(str(bot_id))
+            )
         except Exception:
             base_prompt = None
 
@@ -1226,7 +1272,7 @@ def _resume_bot_for_inbox_item(
             project_id,
             {"inbox_item_id": item_id, "inbox_title": item.get("title")},
         )
-        bot_name = _resolve_bot_name(str(bot_id)) or str(bot_id)
+        bot_name = _resolve_bot_name(str(bot_id), project_id=project_id) or str(bot_id)
         cli_agent_id = str(bot_rec["cli_agent"]).strip() if (bot_rec and bot_rec.get("cli_agent")) else None
 
         reasked = False
@@ -1257,6 +1303,7 @@ def _resume_bot_for_inbox_item(
                 approval_manager=approval_manager,
                 session_id=sid,
                 project_id=project_id,
+                workspace_mode=eff_ws_mode,
                 on_complete=_save_resumed_cli,
             )
             try:
@@ -1289,7 +1336,7 @@ def _resume_bot_for_inbox_item(
                 if callable(close):
                     close()
         else:
-            profile = _resolve_profile(None, bot_id=str(bot_id))
+            profile = _resolve_profile(None, bot_id=str(bot_id), project_id=project_id)
             eff_prompt = _attach_proactive_guide(base_prompt, is_cli=False, explicit_override=False, bot_id=str(bot_id))
             reask_items: list[dict] = []
             turn_tools, turn_executor = _make_ask_owner_turn_tool(
@@ -1312,6 +1359,7 @@ def _resume_bot_for_inbox_item(
                 project_id=project_id,
                 turn_tools=turn_tools,
                 turn_tool_executor=turn_executor,
+                workspace_mode=eff_ws_mode,
             )
             try:
                 for ev in stream:
@@ -1406,16 +1454,20 @@ def root():
 
 
 @app.get("/models")
-def list_models(bot_id: str | None = None):
+def list_models(bot_id: str | None = None, project_id: str | None = None):
     """可选模型列表：只给 id、label 和 provider，绝不返回 base_url / api_key。
 
-    P1 扩展：传 bot_id 时按该 Bot 绑定的 provider 过滤模型列表。
+    P1 扩展：传 bot_id 时按该 Bot 绑定的 provider 过滤模型列表（支持项目专属 Bot）。
     """
     if not bot_id:
         return {"default": models.DEFAULT_MODEL_ID, "models": models.public_models()}
 
     try:
-        bot = bot_store.get_bot(bot_id)
+        bot = (
+            bot_store.resolve_bot(bot_id, project_id=project_id)
+            if callable(getattr(bot_store, "resolve_bot", None))
+            else bot_store.get_bot(bot_id)
+        )
     except InvalidBotIdError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if bot is None:
@@ -1451,6 +1503,7 @@ def _resolve_profile(
     model_id: str | None,
     bot_id: str | None = None,
     *,
+    project_id: str | None = None,
     ignore_bot_default_model: bool = False,
 ):
     """把请求里的 model_id（结合 Bot 绑定的 provider/default_model）换成服务端配置。
@@ -1460,7 +1513,11 @@ def _resolve_profile(
     bot = None
     if bot_id:
         try:
-            bot = bot_store.get_bot(bot_id)
+            bot = (
+                bot_store.resolve_bot(bot_id, project_id=project_id)
+                if callable(getattr(bot_store, "resolve_bot", None))
+                else bot_store.get_bot(bot_id)
+            )
         except InvalidBotIdError:
             bot = None
     try:
@@ -1483,6 +1540,8 @@ def _resolve_system_prompt(request: ChatRequest) -> str | None:
     if request.system_prompt is not None and request.system_prompt.strip():
         return request.system_prompt
     if request.bot_id:
+        if callable(getattr(bot_store, "resolve_bot_system_prompt", None)):
+            return bot_store.resolve_bot_system_prompt(request.bot_id, project_id=request.project_id)
         return bot_store.build_bot_system_prompt(request.bot_id)
     return None
 
@@ -1576,20 +1635,43 @@ def _prepare_session_worktree(request: ChatRequest) -> tuple[str | None, str | N
     return matched["path"], matched.get("branch")
 
 
-def _resolve_workspace_root(request: ChatRequest, *, wt_path: str | None = None) -> str | None:
-    """解析本轮可用的项目工作目录：显式 write_scope > 会话绑定 worktree > 所属项目 workspace_path > None。"""
-    if request.write_scope and request.write_scope.strip():
-        return request.write_scope.strip()
-    resolved_wt = wt_path or sessions.get_session_worktree(request.session_id)[0]
-    if resolved_wt and resolved_wt.strip():
-        return resolved_wt.strip()
+def _resolve_workspace_mode(request: ChatRequest) -> Literal["flow", "studio"]:
+    """解析本轮工作空间模式：显式参数优先，否则有 project_id 即视为 studio，无则 flow。"""
+    req_mode = getattr(request, "workspace_mode", None)
+    if req_mode in ("flow", "studio"):
+        return req_mode
+    return "studio" if request.project_id else "flow"
+
+
+def _resolve_workspace_root(
+    request: ChatRequest,
+    *,
+    wt_path: str | None = None,
+    workspace_mode: str | None = None,
+) -> str | None:
+    """解析本轮可用的项目工作目录并校验 Studio workspace_root 目录围栏。"""
+    eff_wt = wt_path or sessions.get_session_worktree(request.session_id)[0]
+    proj_ws: str | None = None
     if request.project_id:
         try:
             proj = project_store.get_project(request.project_id)
         except Exception:
             proj = None
         if proj and proj.get("workspace_path"):
-            return str(proj["workspace_path"]).strip()
+            proj_ws = str(proj["workspace_path"]).strip() or None
+
+    if request.write_scope and request.write_scope.strip():
+        candidate = request.write_scope.strip()
+        if (workspace_mode == "studio" or request.project_id) and proj_ws:
+            try:
+                assert_workspace_root_fence(candidate, proj_ws, allowed_worktree_path=eff_wt)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        return candidate
+    if eff_wt and eff_wt.strip():
+        return eff_wt.strip()
+    if proj_ws:
+        return proj_ws
     return None
 
 
@@ -1606,13 +1688,26 @@ def _build_turn_config(request: ChatRequest) -> dict | None:
     return cfg or None
 
 
-def _resolve_permission_mode(request: ChatRequest) -> str:
-    """解析本轮权限档位：请求显式档位 > Bot 目录默认档位 > accept_edits（智能护航）。"""
+def _resolve_permission_mode(request: ChatRequest, *, workspace_mode: str | None = None) -> str:
+    """解析本轮权限档位：Flow 空间硬上限为 own(只读)；Studio 优先显式 > 项目水位 > Bot > accept_edits。"""
+    if workspace_mode == "flow":
+        return "own"
     if request.permission_mode and request.permission_mode != "same_as_chat":
         return request.permission_mode
+    if request.project_id:
+        try:
+            proj = project_store.get_project(request.project_id)
+        except Exception:
+            proj = None
+        if proj and proj.get("permission_level"):
+            return str(proj["permission_level"])
     if request.bot_id:
         try:
-            bot = bot_store.get_bot(request.bot_id)
+            bot = (
+                bot_store.resolve_bot(request.bot_id, project_id=request.project_id)
+                if callable(getattr(bot_store, "resolve_bot", None))
+                else bot_store.get_bot(request.bot_id)
+            )
         except Exception:
             bot = None
         if bot and bot.get("permission_mode") and bot["permission_mode"] != "same_as_chat":
@@ -1629,8 +1724,9 @@ def chat(request: ChatRequest):
         project_id=request.project_id,
     )
     wt_path, wt_branch = _prepare_session_worktree(request)
+    eff_ws_mode = _resolve_workspace_mode(request)
     # 模型在这一步确定：非法 ID / 厂商不匹配直接 400，不会调用模型
-    profile = _resolve_profile(request.model_id, bot_id=request.bot_id)
+    profile = _resolve_profile(request.model_id, bot_id=request.bot_id, project_id=request.project_id)
     effective_prompt = _resolve_system_prompt(request)
     effective_context = _merge_project_context(
         request.project_id,
@@ -1638,8 +1734,8 @@ def chat(request: ChatRequest):
         worktree_path=wt_path,
         worktree_branch=wt_branch,
     )
-    workspace_root = _resolve_workspace_root(request, wt_path=wt_path)
-    permission_mode = _resolve_permission_mode(request)
+    workspace_root = _resolve_workspace_root(request, wt_path=wt_path, workspace_mode=eff_ws_mode)
+    permission_mode = _resolve_permission_mode(request, workspace_mode=eff_ws_mode)
     pre_turn_commit = get_head_commit(workspace_root) if workspace_root else None
     turn_config = _build_turn_config(request)
     # chat() 现在返回 (answer, trace)：回答 + 本轮工具轨迹
@@ -1657,6 +1753,7 @@ def chat(request: ChatRequest):
             project_id=request.project_id,
             user_git_commit=pre_turn_commit,
             turn_config=turn_config,
+            workspace_mode=eff_ws_mode,
         )
     except LLMError as e:
         # 统一错误体系 -> HTTP 状态码；只回 user_message，不泄漏上游堆栈和密钥
@@ -1685,22 +1782,26 @@ def _handle_bot_error(exc: Exception) -> None:
 
 
 @app.get("/bots", response_model=BotListResponse)
-def list_bots():
-    return {"bots": bot_store.list_bots()}
+def list_bots(scope: str = "personal", project_id: str | None = None):
+    try:
+        return {"bots": bot_store.list_bots(scope=scope, project_id=project_id)}
+    except Exception as e:
+        _handle_bot_error(e)
 
 
 @app.post("/bots", response_model=BotRecord, status_code=201)
 def create_bot(request: BotCreateRequest):
     try:
-        return bot_store.create_bot(request.model_dump())
+        payload = request.model_dump()
+        return bot_store.create_bot(payload, scope=request.scope, project_id=request.project_id)
     except Exception as e:
         _handle_bot_error(e)
 
 
 @app.get("/bots/{bot_id}", response_model=BotRecord)
-def get_bot(bot_id: str):
+def get_bot(bot_id: str, scope: str = "personal", project_id: str | None = None):
     try:
-        bot = bot_store.get_bot(bot_id)
+        bot = bot_store.get_bot(bot_id, scope=scope, project_id=project_id)
     except Exception as e:
         _handle_bot_error(e)
     if bot is None:
@@ -1709,53 +1810,208 @@ def get_bot(bot_id: str):
 
 
 @app.patch("/bots/{bot_id}", response_model=BotRecord)
-def update_bot(bot_id: str, request: BotUpdateRequest):
+def update_bot(
+    bot_id: str,
+    request: BotUpdateRequest,
+    scope: str = "personal",
+    project_id: str | None = None,
+):
     try:
         patch = request.model_dump(exclude_unset=True)
-        return bot_store.update_bot(bot_id, patch)
+        return bot_store.update_bot(bot_id, patch, scope=scope, project_id=project_id)
     except Exception as e:
         _handle_bot_error(e)
 
 
 @app.delete("/bots/{bot_id}")
-def delete_bot(bot_id: str):
+def delete_bot(bot_id: str, scope: str = "personal", project_id: str | None = None):
     try:
-        bot_store.delete_bot(bot_id)
-        return {"deleted": True, "bot_id": bot_id}
+        bot_store.delete_bot(bot_id, scope=scope, project_id=project_id)
+        return {"deleted": True, "bot_id": bot_id, "scope": scope, "project_id": project_id}
     except Exception as e:
         _handle_bot_error(e)
 
 
 @app.get("/bots/{bot_id}/soul", response_model=BotTextFileResponse)
-def get_bot_soul(bot_id: str):
+def get_bot_soul(bot_id: str, scope: str = "personal", project_id: str | None = None):
     try:
-        return bot_store.read_soul(bot_id)
+        return bot_store.read_soul(bot_id, scope=scope, project_id=project_id)
     except Exception as e:
         _handle_bot_error(e)
 
 
 @app.put("/bots/{bot_id}/soul", response_model=BotTextFileResponse)
-def put_bot_soul(bot_id: str, request: BotTextFileUpdateRequest):
+def put_bot_soul(
+    bot_id: str,
+    request: BotTextFileUpdateRequest,
+    scope: str = "personal",
+    project_id: str | None = None,
+):
     try:
-        return bot_store.write_soul(bot_id, request.content, expected_version=request.expected_version)
+        return bot_store.write_soul(
+            bot_id,
+            request.content,
+            expected_version=request.expected_version,
+            scope=scope,
+            project_id=project_id,
+        )
     except Exception as e:
         _handle_bot_error(e)
 
 
 @app.get("/bots/{bot_id}/memory", response_model=BotTextFileResponse)
-def get_bot_memory(bot_id: str):
+def get_bot_memory(bot_id: str, scope: str = "personal", project_id: str | None = None):
     try:
-        return bot_store.read_memory(bot_id)
+        return bot_store.read_memory(bot_id, scope=scope, project_id=project_id)
     except Exception as e:
         _handle_bot_error(e)
 
 
 @app.put("/bots/{bot_id}/memory", response_model=BotTextFileResponse)
-def put_bot_memory(bot_id: str, request: BotTextFileUpdateRequest):
+def put_bot_memory(
+    bot_id: str,
+    request: BotTextFileUpdateRequest,
+    scope: str = "personal",
+    project_id: str | None = None,
+):
     try:
-        return bot_store.write_memory(bot_id, request.content, expected_version=request.expected_version)
+        return bot_store.write_memory(
+            bot_id,
+            request.content,
+            expected_version=request.expected_version,
+            scope=scope,
+            project_id=project_id,
+        )
     except Exception as e:
         _handle_bot_error(e)
+
+
+def _require_project_record(project_id: str) -> dict[str, Any]:
+    try:
+        proj = project_store.get_project(project_id)
+    except Exception as e:
+        _handle_project_error(e)
+    if proj is None:
+        raise HTTPException(status_code=404, detail=f"项目 {project_id!r} 不存在")
+    return proj
+
+
+@app.get("/projects/{project_id}/bots", response_model=BotListResponse)
+def list_project_bots(project_id: str):
+    _require_project_record(project_id)
+    try:
+        return {"bots": bot_store.list_bots(scope="project", project_id=project_id)}
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.post("/projects/{project_id}/bots", response_model=BotRecord, status_code=201)
+def create_project_bot(project_id: str, request: BotCreateRequest):
+    _require_project_record(project_id)
+    try:
+        payload = request.model_dump()
+        payload["scope"] = "project"
+        payload["project_id"] = project_id
+        return bot_store.create_bot(payload, scope="project", project_id=project_id)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/projects/{project_id}/bots/{bot_id}", response_model=BotRecord)
+def get_project_bot(project_id: str, bot_id: str):
+    _require_project_record(project_id)
+    try:
+        bot = bot_store.get_bot(bot_id, scope="project", project_id=project_id)
+    except Exception as e:
+        _handle_bot_error(e)
+    if bot is None:
+        raise HTTPException(status_code=404, detail=f"项目 {project_id!r} 下不存在 Bot {bot_id!r}")
+    return bot
+
+
+@app.patch("/projects/{project_id}/bots/{bot_id}", response_model=BotRecord)
+def update_project_bot(project_id: str, bot_id: str, request: BotUpdateRequest):
+    _require_project_record(project_id)
+    try:
+        patch = request.model_dump(exclude_unset=True)
+        return bot_store.update_bot(bot_id, patch, scope="project", project_id=project_id)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.delete("/projects/{project_id}/bots/{bot_id}")
+def delete_project_bot(project_id: str, bot_id: str):
+    _require_project_record(project_id)
+    try:
+        bot_store.delete_bot(bot_id, scope="project", project_id=project_id)
+        return {"deleted": True, "bot_id": bot_id, "scope": "project", "project_id": project_id}
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/projects/{project_id}/bots/{bot_id}/soul", response_model=BotTextFileResponse)
+def get_project_bot_soul(project_id: str, bot_id: str):
+    _require_project_record(project_id)
+    try:
+        return bot_store.read_soul(bot_id, scope="project", project_id=project_id)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.put("/projects/{project_id}/bots/{bot_id}/soul", response_model=BotTextFileResponse)
+def put_project_bot_soul(project_id: str, bot_id: str, request: BotTextFileUpdateRequest):
+    _require_project_record(project_id)
+    try:
+        return bot_store.write_soul(
+            bot_id,
+            request.content,
+            expected_version=request.expected_version,
+            scope="project",
+            project_id=project_id,
+        )
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/projects/{project_id}/bots/{bot_id}/memory", response_model=BotTextFileResponse)
+def get_project_bot_memory(project_id: str, bot_id: str):
+    _require_project_record(project_id)
+    try:
+        return bot_store.read_memory(bot_id, scope="project", project_id=project_id)
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.put("/projects/{project_id}/bots/{bot_id}/memory", response_model=BotTextFileResponse)
+def put_project_bot_memory(project_id: str, bot_id: str, request: BotTextFileUpdateRequest):
+    _require_project_record(project_id)
+    try:
+        return bot_store.write_memory(
+            bot_id,
+            request.content,
+            expected_version=request.expected_version,
+            scope="project",
+            project_id=project_id,
+        )
+    except Exception as e:
+        _handle_bot_error(e)
+
+
+@app.get("/projects/{project_id}/groups", response_model=GroupListResponse)
+def list_project_groups(project_id: str):
+    _require_project_record(project_id)
+    return {"groups": group_store.list_groups(project_id=project_id)}
+
+
+@app.post("/projects/{project_id}/groups", response_model=GroupDetail, status_code=201)
+def create_project_group(project_id: str, request: GroupCreateRequest):
+    _require_project_record(project_id)
+    try:
+        payload = request.model_dump()
+        payload["project_id"] = project_id
+        return group_store.create_group(payload)
+    except Exception as e:
+        _handle_group_error(e)
 
 
 # ---------- P1：历史会话列表与回放接口 ----------
@@ -1945,7 +2201,11 @@ def compact_session_api(
     eff_provider = None
     if bot_id:
         try:
-            bot_rec = bot_store.get_bot(str(bot_id))
+            bot_rec = (
+                bot_store.resolve_bot(str(bot_id), project_id=detail.get("project_id"))
+                if callable(getattr(bot_store, "resolve_bot", None))
+                else bot_store.get_bot(str(bot_id))
+            )
             if bot_rec:
                 if not eff_model:
                     eff_model = bot_rec.get("default_model")
@@ -2504,16 +2764,36 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
 
     eff_project_id = group.get("project_id")
     group_context = _merge_project_context(eff_project_id, request.user_context)
+    proj_rec = None
+    if eff_project_id:
+        try:
+            proj_rec = project_store.get_project(str(eff_project_id))
+        except Exception:
+            proj_rec = None
+    proj_ws = (
+        str(proj_rec["workspace_path"]).strip() or None
+        if proj_rec and proj_rec.get("workspace_path")
+        else None
+    )
     group_workspace: str | None = None
     if request.write_scope and request.write_scope.strip():
-        group_workspace = request.write_scope.strip()
-    elif eff_project_id:
-        try:
-            proj = project_store.get_project(str(eff_project_id))
-            if proj and proj.get("workspace_path"):
-                group_workspace = str(proj["workspace_path"]).strip() or None
-        except Exception:
-            group_workspace = None
+        cand_ws = request.write_scope.strip()
+        if proj_ws:
+            try:
+                assert_workspace_root_fence(cand_ws, proj_ws)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        group_workspace = cand_ws
+    else:
+        group_workspace = proj_ws
+
+    eff_group_perm = request.permission_mode
+    if not eff_group_perm or eff_group_perm == "same_as_chat":
+        eff_group_perm = (
+            str(proj_rec["permission_level"])
+            if proj_rec and proj_rec.get("permission_level")
+            else None
+        )
     group_started = time.perf_counter()
 
     async def events():
@@ -2525,7 +2805,7 @@ def group_chat_stream(group_id: str, request: GroupChatRequest):
             model_id=request.model_id,
             user_context=group_context,
             workspace_root=group_workspace,
-            permission_mode=request.permission_mode,
+            permission_mode=eff_group_perm,
             approval_manager=approval_manager,
             project_id=eff_project_id,
             ask_owner_callback=_create_or_reask_owner_item,
@@ -2651,7 +2931,12 @@ def _build_quota_summary() -> dict[str, Any]:
     total_model_count = len(models.public_models())
 
     overrides: list[dict[str, Any]] = []
-    for bot in bot_store.list_bots():
+    all_bot_records = (
+        bot_store.list_all_bots()
+        if callable(getattr(bot_store, "list_all_bots", None))
+        else bot_store.list_bots()
+    )
+    for bot in all_bot_records:
         bot_cli = str(bot.get("cli_agent") or "").strip() or None
         bot_prov = str(bot.get("provider") or "any").strip() or "any"
         bot_model = str(bot.get("default_model") or "").strip() or None
@@ -2911,7 +3196,12 @@ def _build_usage_name_maps() -> tuple[dict[str, str], dict[str, str], dict[str, 
     project_names: dict[str, str] = {}
     session_titles: dict[str, str] = {}
     try:
-        for b in bot_store.list_bots():
+        all_b = (
+            bot_store.list_all_bots()
+            if callable(getattr(bot_store, "list_all_bots", None))
+            else bot_store.list_bots()
+        )
+        for b in all_b:
             if isinstance(b, dict) and b.get("id"):
                 bot_names[str(b["id"])] = str(b.get("name") or b["id"])
     except Exception:
@@ -2937,6 +3227,7 @@ def api_usage_stats(
     start_date: str | None = None,
     end_date: str | None = None,
     channel: str = "all",
+    workspace_mode: str = "all",
     group_by: UsageGroupBy = "model",
     bot_id: str | None = None,
     model_id: str | None = None,
@@ -2950,6 +3241,7 @@ def api_usage_stats(
         start_date=start_date,
         end_date=end_date,
         channel=channel,
+        workspace_mode=workspace_mode,
         group_by=group_by,
         bot_id=bot_id,
         model_id=model_id,
@@ -2968,6 +3260,7 @@ def api_usage_calls(
     start_date: str | None = None,
     end_date: str | None = None,
     channel: str = "all",
+    workspace_mode: str = "all",
     bot_id: str | None = None,
     model_id: str | None = None,
     account: str | None = None,
@@ -2982,6 +3275,7 @@ def api_usage_calls(
         start_date=start_date,
         end_date=end_date,
         channel=channel,
+        workspace_mode=workspace_mode,
         bot_id=bot_id,
         model_id=model_id,
         account=account,
@@ -3001,6 +3295,7 @@ def api_usage_export_csv(
     start_date: str | None = None,
     end_date: str | None = None,
     channel: str = "all",
+    workspace_mode: str = "all",
     bot_id: str | None = None,
     model_id: str | None = None,
     account: str | None = None,
@@ -3013,6 +3308,7 @@ def api_usage_export_csv(
         start_date=start_date,
         end_date=end_date,
         channel=channel,
+        workspace_mode=workspace_mode,
         bot_id=bot_id,
         model_id=model_id,
         account=account,
@@ -3826,14 +4122,15 @@ def chat_stream(request: ChatRequest):
         project_id=request.project_id,
     )
     explicit_override = request.system_prompt is not None and bool(request.system_prompt.strip())
+    eff_ws_mode = _resolve_workspace_mode(request)
     effective_context = _merge_project_context(
         request.project_id,
         request.user_context,
         worktree_path=wt_path,
         worktree_branch=wt_branch,
     )
-    workspace_root = _resolve_workspace_root(request, wt_path=wt_path)
-    permission_mode = _resolve_permission_mode(request)
+    workspace_root = _resolve_workspace_root(request, wt_path=wt_path, workspace_mode=eff_ws_mode)
+    permission_mode = _resolve_permission_mode(request, workspace_mode=eff_ws_mode)
     pre_turn_commit = get_head_commit(workspace_root) if workspace_root else None
     turn_config = _build_turn_config(request)
 
@@ -3844,7 +4141,11 @@ def chat_stream(request: ChatRequest):
     bot_default_model: str | None = None
     if request.bot_id:
         try:
-            bot_rec = bot_store.get_bot(request.bot_id)
+            bot_rec = (
+                bot_store.resolve_bot(request.bot_id, project_id=request.project_id)
+                if callable(getattr(bot_store, "resolve_bot", None))
+                else bot_store.get_bot(request.bot_id)
+            )
             if bot_rec and bot_rec.get("cli_agent"):
                 cli_agent_id = str(bot_rec["cli_agent"]).strip() or None
                 bot_default_model = bot_rec.get("default_model")
@@ -3924,6 +4225,7 @@ def chat_stream(request: ChatRequest):
                 session_id=request.session_id,
                 project_id=request.project_id,
                 reasoning_effort=reasoning_effort,
+                workspace_mode=eff_ws_mode,
                 on_complete=_save_cli_turn,
             )
             try:
@@ -4005,6 +4307,7 @@ def chat_stream(request: ChatRequest):
     profile = _resolve_profile(
         request.model_id,
         bot_id=request.bot_id,
+        project_id=request.project_id,
         ignore_bot_default_model=(channel_override == "api" and had_cli_binding),
     )
     if channel_override == "api":
@@ -4081,6 +4384,7 @@ def chat_stream(request: ChatRequest):
             steer_consumer=(lambda sid=request.session_id: session_queue.consume_pending_steers(sid)),
             user_git_commit=pre_turn_commit,
             turn_config=turn_config,
+            workspace_mode=eff_ws_mode,
         )
         emitted_inbox_idx = 0
         emitted_prop_idx = 0

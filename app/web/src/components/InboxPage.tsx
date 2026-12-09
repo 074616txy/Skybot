@@ -578,9 +578,18 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                     {item.status === 'unread' && (
                       <span className="w-2 h-2 rounded-full bg-[#10B981]" title="未读" />
                     )}
-                    <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#1a1a1e] border border-[#262626] text-zinc-400">
-                      {item.project_name || '个人对话'}
-                    </span>
+                    {item.project_id ? (
+                      <span
+                        data-studio-cross-space-tag="true"
+                        className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/12 border border-cyan-500/35 text-cyan-300"
+                      >
+                        [Studio · {item.project_name || item.project_id}]
+                      </span>
+                    ) : (
+                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#1a1a1e] border border-[#262626] text-zinc-400">
+                        个人随行
+                      </span>
+                    )}
                     <span className="text-[11px] text-zinc-500">
                       {formatRelativeTime(item.updated_at || item.created_at)}
                     </span>
@@ -595,7 +604,7 @@ export function InboxPage({ onNavigateToSource }: InboxPageProps) {
                         className="h-7 px-2.5 rounded-md bg-[#161616] hover:bg-[#222226] border border-[#262626] text-[11.5px] text-zinc-300 hover:text-zinc-100 flex items-center gap-1 transition-colors cursor-pointer"
                       >
                         <ArrowUpRight size={12} />
-                        <span>{item.kind === 'task' ? '进入子会话' : '直达原对话'}</span>
+                        <span>{item.project_id ? '进入工程舱' : (item.kind === 'task' ? '进入子会话' : '直达原对话')}</span>
                       </button>
                     )}
                     {item.status === 'unread' && (

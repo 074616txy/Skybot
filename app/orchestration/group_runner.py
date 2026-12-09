@@ -353,7 +353,17 @@ def stream_group_chat(
         }
         return
 
-    all_bots = bot_store.list_bots()
+    eff_project_id = project_id or group.get("project_id")
+    project_bots = (
+        bot_store.list_bots(scope="project", project_id=str(eff_project_id))
+        if eff_project_id
+        else []
+    )
+    personal_bots = bot_store.list_bots(scope="personal")
+    merged_by_id: dict[str, dict[str, Any]] = {b["id"]: b for b in personal_bots}
+    for pb in project_bots:
+        merged_by_id[pb["id"]] = pb
+    all_bots = sorted(merged_by_id.values(), key=lambda b: (not b.get("is_leader"), b.get("created_at", ""), b["id"]))
     members = resolve_group_members(group, all_bots)
     if not members:
         yield {
@@ -365,7 +375,6 @@ def stream_group_chat(
         }
         return
 
-    eff_project_id = project_id or group.get("project_id")
     project_name = (
         str(user_context.get("project_name") or "").strip() or None
         if isinstance(user_context, dict)
@@ -411,7 +420,11 @@ def stream_group_chat(
             pending_handoffs: list[dict[str, Any]] = []
             turn_created_inbox: list[dict[str, Any]] = []
 
-            base_prompt = bot_store.build_bot_system_prompt(bot_id)
+            base_prompt = (
+                bot_store.resolve_bot_system_prompt(bot_id, project_id=eff_project_id)
+                if callable(getattr(bot_store, "resolve_bot_system_prompt", None))
+                else bot_store.build_bot_system_prompt(bot_id)
+            )
             mem_messages = _history_to_memory_messages(rolling_history, name_by_id, limit=12)
 
             turn_answer: str | None = None
@@ -444,6 +457,7 @@ def stream_group_chat(
                     approval_manager=approval_manager,
                     session_id=group_session_id,
                     project_id=eff_project_id,
+                    workspace_mode="studio",
                 )
                 try:
                     for ev in active_stream:
@@ -657,6 +671,7 @@ def stream_group_chat(
                     approval_manager=approval_manager,
                     session_id=group_session_id,
                     project_id=eff_project_id,
+                    workspace_mode="studio",
                 )
                 emitted_inbox_idx = 0
                 try:

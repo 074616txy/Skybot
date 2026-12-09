@@ -5,6 +5,10 @@ export type PermissionMode = 'same_as_chat' | 'ask' | 'accept_edits' | 'auto_app
 export type QuotaChannel = 'local_cli' | 'api'
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'max'
 export type VaultProvider = 'openai' | 'deepseek' | 'gemini' | 'anthropic' | 'openai_compat'
+export type WorkspaceMode = 'flow' | 'studio'
+export type IslandThemeId = 'starfield' | 'rainstorm' | 'sunshine' | (string & {})
+export type StudioPermissionLevel = 'own' | 'ask' | 'accept-edits' | 'auto' | 'full-access'
+export type BotScope = 'personal' | 'project'
 
 export interface ModelItem {
   id: string
@@ -26,6 +30,9 @@ export interface BotRecord {
   role: string
   theme_color: string
   is_leader: boolean
+  scope?: BotScope
+  project_id?: string | null
+  avatar_style?: string
   provider: BotProvider
   default_model: string | null
   cli_agent?: string | null
@@ -44,6 +51,9 @@ export interface BotCreatePayload {
   role?: string
   theme_color?: string
   is_leader?: boolean
+  scope?: BotScope
+  project_id?: string | null
+  avatar_style?: string | null
   provider?: BotProvider
   default_model?: string | null
   cli_agent?: string | null
@@ -59,6 +69,7 @@ export interface BotUpdatePayload {
   role?: string
   theme_color?: string
   is_leader?: boolean
+  avatar_style?: string
   provider?: BotProvider
   default_model?: string | null
   cli_agent?: string | null
@@ -148,8 +159,9 @@ export interface ChatStreamRequest {
   bot_id?: string
   project_id?: string | null
   mode?: 'single' | 'group'
-  permission_mode?: PermissionMode | null
+  permission_mode?: PermissionMode | StudioPermissionLevel | null
   write_scope?: string | null
+  workspace_mode?: WorkspaceMode | null
   system_prompt?: string | null
   channel_override?: QuotaChannel | null
   cli_agent_override?: string | null
@@ -286,6 +298,7 @@ export interface ProjectRecord {
   name: string
   workspace_path: string | null
   description: string
+  permission_level?: StudioPermissionLevel
   created_at: string
   updated_at: string
 }
@@ -295,6 +308,14 @@ export interface ProjectCreatePayload {
   name: string
   workspace_path?: string | null
   description?: string
+  permission_level?: StudioPermissionLevel
+}
+
+export interface ProjectUpdatePayload {
+  name?: string
+  workspace_path?: string | null
+  description?: string
+  permission_level?: StudioPermissionLevel
 }
 
 export interface GroupMessageRecord {
@@ -338,8 +359,9 @@ export interface GroupChatRequest {
   question: string
   model_id?: string | null
   user_context?: Record<string, unknown>
-  permission_mode?: PermissionMode
+  permission_mode?: PermissionMode | StudioPermissionLevel
   write_scope?: string | null
+  workspace_mode?: WorkspaceMode | null
 }
 
 export interface GroupRelayNode {
@@ -938,6 +960,7 @@ export interface UsageFilterParams {
   start_date?: string
   end_date?: string
   channel?: 'all' | QuotaChannel
+  workspace_mode?: 'all' | WorkspaceMode
   group_by?: UsageGroupBy
   bot_id?: string | null
   model_id?: string | null
@@ -1039,6 +1062,7 @@ export interface UsageCallRecord {
   session_title?: string
   project_id?: string | null
   project_name: string
+  workspace_mode?: WorkspaceMode
   agent_id?: string | null
   account_key: string
   account_label: string

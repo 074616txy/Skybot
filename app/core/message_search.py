@@ -193,51 +193,54 @@ def search_conversation_messages(
                     "updated_at": updated_at,
                 })
 
-    # 2. 扫描群聊持久化历史 JSON
+    # 2. 扫描群聊持久化历史 JSON（兼容 DS-1 按项目物理隔离目录与旧目录）
     if group_store is not None:
-        grp_dir = Path(group_store.base_dir)
-        if grp_dir.is_dir():
-            for path in grp_dir.glob("*.json"):
-                gdata = _scan_group_file(path)
-                if gdata is None:
+        if callable(getattr(group_store, "iter_group_files", None)):
+            grp_files = list(group_store.iter_group_files())
+        else:
+            grp_dir = Path(group_store.base_dir)
+            grp_files = list(grp_dir.glob("*.json")) if grp_dir.is_dir() else []
+        for path in grp_files:
+            gdata = _scan_group_file(path)
+            if gdata is None:
+                continue
+            gid = str(gdata.get("id") or path.stem)
+            gname = str(gdata.get("name") or gid)
+            pid = gdata.get("project_id")
+            updated_at = str(gdata.get("updated_at") or "")
+            msgs = gdata.get("messages")
+            if not isinstance(msgs, list):
+                continue
+            for idx, msg in enumerate(msgs):
+                if not isinstance(msg, dict):
                     continue
-                gid = str(gdata.get("id") or path.stem)
-                gname = str(gdata.get("name") or gid)
-                pid = gdata.get("project_id")
-                updated_at = str(gdata.get("updated_at") or "")
-                msgs = gdata.get("messages")
-                if not isinstance(msgs, list):
+                content = str(msg.get("text") or "").strip()
+                if not content:
                     continue
-                for idx, msg in enumerate(msgs):
-                    if not isinstance(msg, dict):
-                        continue
-                    content = str(msg.get("text") or "").strip()
-                    if not content:
-                        continue
-                    normalized = " ".join(content.split())
-                    low = normalized.lower()
-                    if not all(t in low for t in terms_lower):
-                        continue
+                normalized = " ".join(content.split())
+                low = normalized.lower()
+                if not all(t in low for t in terms_lower):
+                    continue
 
-                    snippet, spans = _build_snippet_and_spans(normalized, terms)
-                    bid = msg.get("bot_id")
-                    sender_name = str(msg.get("bot_name") or (b_names.get(str(bid), str(bid)) if bid else "群聊"))
-                    raw_hits.append({
-                        "id": f"group:{gid}:{idx}",
-                        "source_type": "group",
-                        "session_id": None,
-                        "group_id": gid,
-                        "bot_id": bid,
-                        "bot_name": sender_name,
-                        "project_id": pid,
-                        "project_name": (p_names.get(str(pid), str(pid)) if pid else "团队群聊"),
-                        "title": gname,
-                        "role": str(msg.get("role") or "assistant"),
-                        "message_index": idx,
-                        "snippet": snippet,
-                        "match_spans": spans,
-                        "updated_at": updated_at,
-                    })
+                snippet, spans = _build_snippet_and_spans(normalized, terms)
+                bid = msg.get("bot_id")
+                sender_name = str(msg.get("bot_name") or (b_names.get(str(bid), str(bid)) if bid else "群聊"))
+                raw_hits.append({
+                    "id": f"group:{gid}:{idx}",
+                    "source_type": "group",
+                    "session_id": None,
+                    "group_id": gid,
+                    "bot_id": bid,
+                    "bot_name": sender_name,
+                    "project_id": pid,
+                    "project_name": (p_names.get(str(pid), str(pid)) if pid else "团队群聊"),
+                    "title": gname,
+                    "role": str(msg.get("role") or "assistant"),
+                    "message_index": idx,
+                    "snippet": snippet,
+                    "match_spans": spans,
+                    "updated_at": updated_at,
+                })
 
     # 按更新时间倒序裁剪 limit，再按 project_id 分组输出
     raw_hits.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)

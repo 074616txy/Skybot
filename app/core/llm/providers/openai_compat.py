@@ -330,6 +330,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             bot_id=tele.get("bot_id"),
             session_id=tele.get("session_id"),
             project_id=tele.get("project_id"),
+            workspace_mode=tele.get("workspace_mode"),
             reasoning_effort=getattr(request, "reasoning_effort", None),
             status="error" if status == "error" else "ok",
             duration_ms=dur_ms,

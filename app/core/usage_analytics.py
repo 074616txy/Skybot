@@ -147,10 +147,19 @@ def _compute_windows(
     return cur_start, cur_end, prev_start, prev_end
 
 
+def _normalize_workspace_mode(entry: dict[str, Any]) -> str:
+    """兼容旧版账本记录：缺省或非法的 workspace_mode 统一按 `'flow'` 处理。"""
+    raw = str(entry.get("workspace_mode") or "").strip().lower()
+    if raw in ("flow", "studio"):
+        return raw
+    return "flow"
+
+
 def _matches_filters(
     entry: dict[str, Any],
     *,
     channel: str = "all",
+    workspace_mode: str = "all",
     bot_id: str | None = None,
     model_id: str | None = None,
     account: str | None = None,
@@ -158,6 +167,8 @@ def _matches_filters(
     session_id: str | None = None,
 ) -> bool:
     if channel in ("local_cli", "api") and entry.get("channel") != channel:
+        return False
+    if workspace_mode in ("flow", "studio") and _normalize_workspace_mode(entry) != workspace_mode:
         return False
     if bot_id:
         val = "__none__" if entry.get("bot_id") in (None, "") else str(entry.get("bot_id"))
@@ -288,6 +299,7 @@ def get_usage_stats(
     start_date: str | None = None,
     end_date: str | None = None,
     channel: str = "all",
+    workspace_mode: str = "all",
     group_by: UsageGroupBy = "model",
     bot_id: str | None = None,
     model_id: str | None = None,
@@ -303,6 +315,7 @@ def get_usage_stats(
     p_names = project_names or {}
     s_titles = session_titles or {}
     eff_channel = channel if channel in ("local_cli", "api") else "all"
+    eff_ws_mode = workspace_mode if workspace_mode in ("flow", "studio") else "all"
 
     cur_start, cur_end, prev_start, prev_end = _compute_windows(
         days=days,
@@ -317,6 +330,7 @@ def get_usage_stats(
         if _matches_filters(
             e,
             channel=eff_channel,
+            workspace_mode=eff_ws_mode,
             bot_id=bot_id,
             model_id=model_id,
             account=account,
@@ -453,6 +467,7 @@ def get_usage_stats(
         },
         "filters": {
             "channel": eff_channel,
+            "workspace_mode": eff_ws_mode,
             "group_by": group_by,
             "bot_id": bot_id,
             "model_id": model_id,
@@ -499,6 +514,7 @@ def _enrich_call(
         "session_title": session_titles.get(raw_sid, raw_sid) if raw_sid else "",
         "project_id": entry.get("project_id"),
         "project_name": project_names.get(raw_pid, raw_pid) if raw_pid else "个人空间",
+        "workspace_mode": _normalize_workspace_mode(entry),
         "agent_id": entry.get("agent_id"),
         "account_key": acc_key,
         "account_label": acc_label,
@@ -527,6 +543,7 @@ def get_usage_calls(
     start_date: str | None = None,
     end_date: str | None = None,
     channel: str = "all",
+    workspace_mode: str = "all",
     bot_id: str | None = None,
     model_id: str | None = None,
     account: str | None = None,
@@ -543,6 +560,7 @@ def get_usage_calls(
     p_names = project_names or {}
     s_titles = session_titles or {}
     eff_channel = channel if channel in ("local_cli", "api") else "all"
+    eff_ws_mode = workspace_mode if workspace_mode in ("flow", "studio") else "all"
     cur_start, cur_end, _, _ = _compute_windows(
         days=days,
         start_date=start_date,
@@ -556,6 +574,7 @@ def get_usage_calls(
         and _matches_filters(
             e,
             channel=eff_channel,
+            workspace_mode=eff_ws_mode,
             bot_id=bot_id,
             model_id=model_id,
             account=account,
@@ -596,6 +615,7 @@ def export_usage_csv(
     start_date: str | None = None,
     end_date: str | None = None,
     channel: str = "all",
+    workspace_mode: str = "all",
     bot_id: str | None = None,
     model_id: str | None = None,
     account: str | None = None,
@@ -611,6 +631,7 @@ def export_usage_csv(
         start_date=start_date,
         end_date=end_date,
         channel=channel,
+        workspace_mode=workspace_mode,
         bot_id=bot_id,
         model_id=model_id,
         account=account,
@@ -629,6 +650,7 @@ def export_usage_csv(
         [
             "call_id",
             "timestamp",
+            "workspace_mode",
             "channel",
             "account_label",
             "model_id",
@@ -656,6 +678,7 @@ def export_usage_csv(
             [
                 _safe_csv_cell(row["call_id"]),
                 _safe_csv_cell(row["timestamp"]),
+                _safe_csv_cell(row["workspace_mode"]),
                 _safe_csv_cell(row["channel"]),
                 _safe_csv_cell(row["account_label"]),
                 _safe_csv_cell(row["model_id"]),

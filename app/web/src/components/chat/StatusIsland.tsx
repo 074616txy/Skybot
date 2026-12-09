@@ -5,8 +5,25 @@ import {
 } from 'lucide-react'
 import { TEAM_BOTS, type TeamBot } from './chatData'
 import type { StreamPhase } from '../../stores/chatStreamStore'
-import type { GroupRelayNode, InboxItemRecord, InboxResolvePayload } from '../../types/api'
+import type {
+  GroupRelayNode,
+  InboxItemRecord,
+  InboxResolvePayload,
+  IslandThemeId,
+  StudioPermissionLevel,
+  WorkspaceMode,
+} from '../../types/api'
 import { OrbAvatar3D } from './OrbAvatar3D'
+
+export const ISLAND_THEMES = ['starfield', 'rainstorm', 'sunshine'] as const
+
+const STUDIO_PERM_BAR_COLOR: Record<StudioPermissionLevel, string> = {
+  own: '#71717A',
+  ask: '#F59E0B',
+  'accept-edits': '#06B6D4',
+  auto: '#10B981',
+  'full-access': '#FB7185',
+}
 
 // 记录已自动弹出的阻塞事项 key（id:updated_at），防止轮询时对用户手动暂存收起的事项反复打扰
 const AUTO_POPPED_KEYS = new Set<string>()
@@ -473,6 +490,89 @@ function MeteorLayer({ dimmed }: { dimmed: boolean }) {
   )
 }
 
+// ── 灵动岛主题插槽层（与 Flow / Studio 模式层完全正交解耦）─────────────────
+function IslandThemeBackdrop({
+  theme = 'starfield',
+  dimmed,
+  glow,
+}: {
+  theme?: IslandThemeId
+  dimmed: boolean
+  glow: string
+}) {
+  if (theme === 'rainstorm') {
+    return (
+      <div
+        data-island-theme-layer="rainstorm"
+        className="absolute inset-0 overflow-hidden pointer-events-none rounded-[inherit]"
+        aria-hidden
+      >
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: dimmed ? 0.22 : 0.36,
+            backgroundImage: 'repeating-linear-gradient(108deg, rgba(125,211,252,0.38) 0px, rgba(125,211,252,0.38) 1px, transparent 1px, transparent 18px)',
+            backgroundSize: '36px 48px',
+            animation: 'rainFall 1.8s linear infinite',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: 0.16,
+            background: `radial-gradient(ellipse 70% 50% at 50% 10%, #06B6D444 0%, ${glow}22 50%, transparent 78%)`,
+          }}
+        />
+        {dimmed && (
+          <div
+            className="absolute inset-0"
+            style={{
+              background: 'linear-gradient(to bottom, rgba(2,2,5,0) 0%, rgba(2,2,5,0.72) 45%, rgba(2,2,5,0.92) 100%)',
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
+  if (theme === 'sunshine') {
+    return (
+      <div
+        data-island-theme-layer="sunshine"
+        className="absolute inset-0 overflow-hidden pointer-events-none rounded-[inherit]"
+        aria-hidden
+      >
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: dimmed ? 0.18 : 0.3,
+            background: `radial-gradient(ellipse 68% 58% at 50% 0%, rgba(251,191,36,0.42) 0%, ${glow}22 55%, transparent 80%)`,
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: dimmed ? 0.16 : 0.32,
+            backgroundImage: 'radial-gradient(circle, rgba(253,224,71,0.65) 1px, transparent 1px)',
+            backgroundSize: '42px 34px',
+            animation: 'starDrift1 40s linear infinite',
+          }}
+        />
+        {dimmed && (
+          <div
+            className="absolute inset-0"
+            style={{
+              background: 'linear-gradient(to bottom, rgba(2,2,5,0) 0%, rgba(2,2,5,0.7) 42%, rgba(2,2,5,0.9) 100%)',
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
+  return <StarField dimmed={dimmed} glow={glow} />
+}
+
 // ── 灵动岛核心 ──────────────────────────────────────────────────────────────
 function IslandPill({
   st, demo, bot, avatarBot, teamBots, isGroup = false, groupName, projectName, groupMembers, groupRelayChain,
@@ -480,6 +580,9 @@ function IslandPill({
   globalActiveSessions, resolvingInboxIds, onResolveInboxItem, onOpenInbox, onNavigateToInboxSource,
   onSelectGlobalSession, onManageGroupMembers, onChangeGroupLeader, onOpenProjectFiles,
   onCycleState, onOpenBot, onAbort,
+  workspaceMode = 'flow',
+  islandTheme = 'starfield',
+  studioPermissionLevel = 'accept-edits',
 }: {
   st: IslandState
   demo: boolean
@@ -510,6 +613,9 @@ function IslandPill({
   onCycleState: () => void
   onOpenBot: (id: string) => void
   onAbort?: () => void
+  workspaceMode?: WorkspaceMode
+  islandTheme?: IslandThemeId
+  studioPermissionLevel?: StudioPermissionLevel
 }) {
   const [open, setOpen] = useState(false)
   const [hoverOpen, setHoverOpen] = useState(false)
@@ -530,7 +636,10 @@ function IslandPill({
   renderedRef.current = rendered
 
   const expanded = open || hoverOpen
-  const { glow } = st
+  const isStudioMode = workspaceMode === 'studio'
+  const studioBarColor = STUDIO_PERM_BAR_COLOR[studioPermissionLevel] ?? '#06B6D4'
+  const effectiveModeGlow = isStudioMode && st.id === 'ready' ? studioBarColor : st.glow
+  const glow = st.glow
 
   function closeAllIsland() {
     if (hoverTimerRef.current !== null) {
@@ -626,8 +735,8 @@ function IslandPill({
   const pillShadow = [
     'inset 0 1px 0.5px rgba(255,255,255,0.22)',
     'inset 0 -2px 4px rgba(0,0,0,0.9)',
-    `0 0 0 1px ${expanded ? `${glow}dd` : `${glow}aa`}`,
-    `0 0 ${expanded ? '24px' : '18px'} ${expanded ? `${glow}78` : `${glow}5a`}`,
+    `0 0 0 1px ${expanded ? `${effectiveModeGlow}dd` : `${effectiveModeGlow}aa`}`,
+    `0 0 ${expanded ? '24px' : '18px'} ${expanded ? `${effectiveModeGlow}78` : `${effectiveModeGlow}5a`}`,
     '0 14px 32px rgba(0,0,0,0.92)',
   ].join(', ')
 
@@ -656,19 +765,21 @@ function IslandPill({
   }
 
   // 小岛尺寸：clamp 用内联 style
-  const pillW = 'clamp(188px, 18.5%, 244px)'
+  const pillW = isStudioMode ? 'clamp(206px, 20%, 268px)' : 'clamp(188px, 18.5%, 244px)'
   // 大岛尺寸
   const cardW = 'clamp(360px, 38%, 460px)'
 
   return (
     <div
       ref={cardRef}
+      data-island-mode={workspaceMode}
+      data-island-theme={islandTheme}
       style={{ perspective: '900px' }}
       onMouseEnter={handleMouseEnterIsland}
       onMouseLeave={handleMouseLeaveIsland}
       className="relative pointer-events-auto flex flex-col items-center"
     >
-      {/* ── 收起态 3D 药丸（始终保留在顶部，不被大灵动岛覆盖） ── */}
+      {/* ── 收起态 3D 岛体（Flow 圆润全胶囊 / Studio 硬朗圆角矩形+竖条色标，300ms 平滑过渡） ── */}
       <button
         type="button"
         title={subOverride ?? st.sub}
@@ -692,23 +803,39 @@ function IslandPill({
           height: 38,
           background: '#020205',
           boxShadow: pillShadow,
-          borderRadius: 999,
+          borderRadius: isStudioMode ? 12 : 999,
           transform: pressing ? 'scale(0.97)' : 'scale(1)',
           transition: pressing
-            ? 'transform 60ms ease, box-shadow 240ms ease'
-            : 'transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 260ms ease',
+            ? 'transform 60ms ease, box-shadow 300ms ease, border-radius 300ms ease, width 300ms ease'
+            : 'transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 300ms ease, border-radius 300ms ease, width 300ms ease',
           position: 'relative',
           overflow: 'hidden',
         }}
         className="relative z-40 flex items-center justify-between px-3 cursor-pointer select-none"
       >
-        <StarField dimmed={false} glow={glow} />
+        <IslandThemeBackdrop theme={islandTheme} dimmed={false} glow={effectiveModeGlow} />
+        {isStudioMode && (
+          <span
+            data-island-studio-bar="true"
+            aria-hidden
+            style={{ backgroundColor: studioBarColor }}
+            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full z-20 transition-colors duration-300"
+          />
+        )}
         {/* 左：单焦点 3D 活体豆豆眼 IP（单聊绑定当前 Bot，群聊聚焦 Leader / 当前发言者 / 审批发起者，绝不遮挡） */}
         <span
           onClick={e => { e.stopPropagation(); onOpenBot(working.id) }}
-          className="relative z-10 flex items-center"
+          className={`relative z-10 flex items-center gap-1.5 ${isStudioMode ? 'pl-1' : ''}`}
         >
           <OrbAvatar3D color={working.color} size={20} mood={st.id} interactive title={working.name} />
+          {isStudioMode && (
+            <span
+              data-island-studio-badge="true"
+              className="text-[8.5px] font-mono tracking-wider px-1 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 leading-none"
+            >
+              STUDIO
+            </span>
+          )}
         </span>
         {/* 中：状态标签 */}
         <span
@@ -739,30 +866,38 @@ function IslandPill({
             height: 9,
             opacity: closing ? 0 : 0.85,
             transition: 'opacity 180ms ease',
-            background: `radial-gradient(ellipse at center, ${glow}88 0%, transparent 75%)`,
+            background: `radial-gradient(ellipse at center, ${effectiveModeGlow}88 0%, transparent 75%)`,
           }}
         />
       )}
 
-      {/* ── 展开态大岛（从顶部小药丸正下方 top:46px 液态下拉，绝不遮挡小药丸） ── */}
+      {/* ── 展开态大岛（从顶部小岛正下方 top:46px 液态下拉，绝不遮挡顶部小岛） ── */}
       {rendered && (
         <div
           style={{
             width: cardW,
             background: '#020205',
             boxShadow: pillShadow,
-            borderRadius: 24,
+            borderRadius: isStudioMode ? 16 : 24,
             overflow: 'hidden',
             position: 'absolute',
             top: 46,
             transformOrigin: 'top center',
+            transition: 'border-radius 300ms ease, box-shadow 300ms ease',
             animation: closing
               ? 'islandDropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards'
               : 'islandDropIn 420ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards',
           }}
           className="z-50 flex flex-col"
         >
-          <StarField dimmed glow={glow} />
+          <IslandThemeBackdrop theme={islandTheme} dimmed glow={effectiveModeGlow} />
+          {isStudioMode && (
+            <span
+              aria-hidden
+              style={{ backgroundColor: studioBarColor }}
+              className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full z-20 transition-colors duration-300"
+            />
+          )}
           {/* 内容区 */}
           <div
             className="relative z-10 flex flex-col"
@@ -792,7 +927,15 @@ function IslandPill({
             {!demo && isOutpost && topNeedsYou && (
               <div className="px-4 pb-2.5 flex flex-col gap-1.5">
                 <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    {!isStudioMode && topNeedsYou.project_id && (
+                      <span
+                        data-studio-cross-space-tag="true"
+                        className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 shrink-0"
+                      >
+                        [Studio · {topNeedsYou.project_name || topNeedsYou.project_id}]
+                      </span>
+                    )}
                     {topNeedsYou.tool_name && (
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#EF4444]/15 border border-[#EF4444]/30 text-[#FCA5A5] shrink-0">
                         {topNeedsYou.tool_name}
@@ -1029,6 +1172,14 @@ function IslandPill({
                           <DotAvatar color={row.botColor} size={16} />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
+                              {!isStudioMode && row.projectId && (
+                                <span
+                                  data-studio-cross-space-tag="true"
+                                  className="text-[9.5px] font-mono px-1 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 shrink-0"
+                                >
+                                  [Studio]
+                                </span>
+                              )}
                               <span className="text-[11.5px] font-medium text-zinc-100 truncate">{row.title}</span>
                               {row.isCurrent && (
                                 <span className="text-[9.5px] px-1 py-0.2 rounded bg-white/[0.08] text-zinc-400 shrink-0">当前</span>
@@ -1118,10 +1269,10 @@ function IslandPill({
                         type="button"
                         onClick={() => { onNavigateToInboxSource(targetItem); setOpen(false) }}
                         className="flex items-center gap-1 text-[10.5px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
-                        title="跳转到原项目对话"
+                        title={targetItem.project_id ? '进入 Studio 工程舱对应对话' : '跳转到原对话'}
                       >
                         <ArrowUpRight size={11} />
-                        <span>原对话</span>
+                        <span>{targetItem.project_id ? '进入工程舱' : '原对话'}</span>
                       </button>
                     )
                   })()}
@@ -1264,6 +1415,9 @@ export function TopBar({
   onToggleSplit,
   secondaryPaneAlert = null,
   onFocusOtherPane,
+  workspaceMode = 'flow',
+  islandTheme = 'starfield',
+  studioPermissionLevel = 'accept-edits',
 }: {
   demo: boolean
   bot: TeamBot
@@ -1297,6 +1451,9 @@ export function TopBar({
   onToggleSplit?: () => void
   secondaryPaneAlert?: { pane: 'left' | 'right'; label: string; tone: 'running' | 'waiting' | 'error' } | null
   onFocusOtherPane?: (pane: 'left' | 'right') => void
+  workspaceMode?: WorkspaceMode
+  islandTheme?: IslandThemeId
+  studioPermissionLevel?: StudioPermissionLevel
 }) {
   const [demoIdx, setDemoIdx] = useState(0)
   const isApprovalOutpost = !demo && topNeedsYou?.kind === 'approval'
@@ -1339,6 +1496,7 @@ export function TopBar({
       <style>{`
         @keyframes starDrift1 { from { background-position: 0 0, 20px 15px; } to { background-position: -370px -290px, -610px -530px; } }
         @keyframes starDrift2 { from { background-position: 10px 8px; } to { background-position: -520px -410px; } }
+        @keyframes rainFall { from { background-position: 0 0; } to { background-position: -36px 96px; } }
         @keyframes meteorSlide { 0% { transform: rotate(-25deg) translateX(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: rotate(-25deg) translateX(120px); opacity: 0; } }
         @keyframes islandDropIn {
           0%   { opacity: 0; transform: translateY(-10px) scale(0.92) rotateX(-8deg); }
@@ -1397,6 +1555,9 @@ export function TopBar({
             onCycleState={cycleDemo}
             onOpenBot={id => onOpenRightDrawer('bot', id)}
             onAbort={onAbort}
+            workspaceMode={workspaceMode}
+            islandTheme={islandTheme}
+            studioPermissionLevel={studioPermissionLevel}
           />
           {splitEnabled && secondaryPaneAlert && (
             <button

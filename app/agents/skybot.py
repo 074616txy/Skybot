@@ -3,7 +3,12 @@ import logging
 import time
 import uuid
 
-from app.core.approvals import ApprovalManager, should_require_approval
+from app.core.approvals import (
+    ApprovalManager,
+    is_write_or_exec_blocked,
+    normalize_permission_level,
+    should_require_approval,
+)
 from app.core.context_compact import build_context_metrics
 from app.core.llm import SYSTEM_PROMPT
 from app.core.llm.errors import LLMError
@@ -23,6 +28,7 @@ from app.tools import calculator as calculator_tool
 from app.tools import knowledge as knowledge_tool
 from app.tools.validation import ToolOutcome, run_with_validation
 from app.tools.workspace import (
+    WORKSPACE_READONLY_TOOL_DEFINITIONS,
     WORKSPACE_TOOL_DEFINITIONS,
     execute_workspace_tool,
     get_tool_risk,
@@ -130,6 +136,9 @@ class Skybot:
         name: str,
         arguments: dict,
         workspace_root: str | None = None,
+        *,
+        workspace_mode: str | None = None,
+        permission_mode: str | None = None,
     ) -> ToolOutcome:
         # 优先交给上层扩展工具（例如 P2 群聊编排挂载的 local_handoff）
         if callable(self._extra_tool_executor):
@@ -137,8 +146,15 @@ class Skybot:
             if custom is not None:
                 return custom
 
-        # 树苗阶段 #1：项目工作区工具（受路径沙箱与敏感文件红线保护）
+        # 树苗阶段 #1 + DS-1：项目工作区工具（先校验 Flow/own 硬只读上限，再执行路径沙箱与敏感文件红线）
         if is_workspace_tool(name):
+            blocked, block_reason = is_write_or_exec_blocked(
+                name,
+                workspace_mode=workspace_mode,
+                permission_mode=permission_mode,
+            )
+            if blocked:
+                return ToolOutcome(False, block_reason)
             if not workspace_root:
                 return ToolOutcome(False, f"当前会话未绑定项目工作目录，无法执行 {name}。")
             return execute_workspace_tool(workspace_root, name, arguments)
@@ -246,6 +262,7 @@ class Skybot:
         steer_consumer=None,
         user_git_commit: str | None = None,
         turn_config: dict | None = None,
+        workspace_mode: str | None = None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -272,8 +289,19 @@ class Skybot:
         """
         messages = self._build_messages(question, user_context, system_prompt, is_steer=is_steer)
         tools = list(self._load_tools())
+        eff_ws_mode = (
+            workspace_mode
+            if workspace_mode in ("flow", "studio")
+            else ("studio" if project_id else "flow")
+        )
+        readonly_ws = (
+            (workspace_mode == "flow")
+            or (normalize_permission_level(permission_mode) == "own")
+        )
         if workspace_root:
-            tools += list(WORKSPACE_TOOL_DEFINITIONS)
+            tools += list(
+                WORKSPACE_READONLY_TOOL_DEFINITIONS if readonly_ws else WORKSPACE_TOOL_DEFINITIONS
+            )
         if turn_tools:
             tools += list(turn_tools)
         # 流式与非流式共用同一个 Provider 入口；profile=None 仍用默认档
@@ -311,7 +339,12 @@ class Skybot:
                     meta,
                     emit_status,
                     reasoning_effort=reasoning_effort,
-                    telemetry={"bot_id": bot_id, "session_id": session_id, "project_id": project_id},
+                    telemetry={
+                        "bot_id": bot_id,
+                        "session_id": session_id,
+                        "project_id": project_id,
+                        "workspace_mode": eff_ws_mode,
+                    },
                 )
                 if not pending_calls:
                     steers = steer_consumer() if callable(steer_consumer) else []
@@ -371,6 +404,7 @@ class Skybot:
                         session_id=session_id,
                         project_id=project_id,
                         turn_tool_executor=turn_tool_executor,
+                        workspace_mode=workspace_mode,
                     )
 
                 # 工具回合结束、进入下一轮模型前注入中途引导指令
@@ -510,6 +544,7 @@ class Skybot:
         session_id: str | None = None,
         project_id: str | None = None,
         turn_tool_executor=None,
+        workspace_mode: str | None = None,
     ):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
@@ -545,6 +580,19 @@ class Skybot:
         item = {"type": "tool_call", "name": tool_name, "args": tool_args}
         trace.append(item)
         yield {"type": "trace", "item": item, **meta}
+
+        # DS-1 硬只读拦截：Flow 模式与 own 水位严禁写盘或高危命令执行
+        blocked, block_reason = is_write_or_exec_blocked(
+            tool_name,
+            workspace_mode=workspace_mode,
+            permission_mode=permission_mode,
+        )
+        if blocked:
+            err_item = {"type": "error", "name": tool_name, "message": block_reason, "duration_ms": 0}
+            trace.append(err_item)
+            yield {"type": "trace", "item": err_item, **meta}
+            messages.append({"role": "tool", "tool_call_id": slot.id, "content": block_reason})
+            return
 
         # 树苗阶段 #1 + B2-3：权限拦截与 Human-in-the-Loop 高危审批门（支持本会话内允许）
         already_allowed = (
@@ -622,7 +670,13 @@ class Skybot:
         started = time.perf_counter()
         outcome = turn_tool_executor(tool_name, tool_args) if callable(turn_tool_executor) else None
         if outcome is None:
-            outcome = self._execute_tool(tool_name, tool_args, workspace_root=workspace_root)
+            outcome = self._execute_tool(
+                tool_name,
+                tool_args,
+                workspace_root=workspace_root,
+                workspace_mode=workspace_mode,
+                permission_mode=permission_mode,
+            )
         duration_ms = int(round((time.perf_counter() - started) * 1000))
         if outcome.ok:
             item = {
@@ -659,6 +713,7 @@ class Skybot:
         reasoning_effort: str | None = None,
         user_git_commit: str | None = None,
         turn_config: dict | None = None,
+        workspace_mode: str | None = None,
     ) -> tuple[str, list[dict]]:
         # 1. 组装要发给 LLM 的 messages（与 stream_chat 共用同一段逻辑）
         #    P0：system_prompt 是本轮人设兜底；bot_id 目前只作为协议槽位（P1 起定位 SOUL.md）
@@ -667,8 +722,19 @@ class Skybot:
         # 4. 工具循环：最多循环 N 轮，防止 LLM 无限调工具卡死
         #    首次调用时懒加载工具定义（P0-3，不再在 __init__ 同步拉 MCP）
         tools = list(self._load_tools())
+        eff_ws_mode = (
+            workspace_mode
+            if workspace_mode in ("flow", "studio")
+            else ("studio" if project_id else "flow")
+        )
+        readonly_ws = (
+            (workspace_mode == "flow")
+            or (normalize_permission_level(permission_mode) == "own")
+        )
         if workspace_root:
-            tools += list(WORKSPACE_TOOL_DEFINITIONS)
+            tools += list(
+                WORKSPACE_READONLY_TOOL_DEFINITIONS if readonly_ws else WORKSPACE_TOOL_DEFINITIONS
+            )
         # 非流式调用统一走 Provider：Agent 只消费标准 LLMResponse，
         # 不再接触 OpenAI SDK 的对象。profile=None 时仍按老行为用默认档。
         resolved = profile if profile is not None else resolve_model(None)
@@ -684,7 +750,12 @@ class Skybot:
                     messages=messages,
                     tools=tools,
                     reasoning_effort=reasoning_effort,
-                    telemetry={"bot_id": bot_id, "session_id": session_id, "project_id": project_id},
+                    telemetry={
+                        "bot_id": bot_id,
+                        "session_id": session_id,
+                        "project_id": project_id,
+                        "workspace_mode": eff_ws_mode,
+                    },
                 ),
                 resolved,
             )
@@ -751,6 +822,21 @@ class Skybot:
                 # 返回的是 ToolOutcome(ok, content)：校验失败、工具抛异常都在里面，
                 # 不会抛到这里，所以 /chat 不会因为一次坏的工具调用而 500。
                 # P0：顺手统计执行耗时，让前端能显示"这个工具跑了多久"。
+                # DS-1 硬只读拦截（优先于审批校验）
+                blocked, block_reason = is_write_or_exec_blocked(
+                    tool_name,
+                    workspace_mode=workspace_mode,
+                    permission_mode=permission_mode,
+                )
+                if blocked:
+                    trace.append(
+                        {"type": "error", "name": tool_name, "message": block_reason, "duration_ms": 0}
+                    )
+                    messages.append(
+                        {"role": "tool", "tool_call_id": tool_call.id, "content": block_reason}
+                    )
+                    continue
+
                 # 非流式接口无法弹出审批卡片：需要审批的高危工具直接安全拦截
                 if should_require_approval(tool_name, permission_mode):
                     deny_msg = f"安全拦截：工具 {tool_name} 需要实时用户审批，非流式 /chat 已拒绝执行。"
@@ -763,7 +849,13 @@ class Skybot:
                     continue
 
                 started = time.perf_counter()
-                outcome = self._execute_tool(tool_name, tool_args, workspace_root=workspace_root)
+                outcome = self._execute_tool(
+                    tool_name,
+                    tool_args,
+                    workspace_root=workspace_root,
+                    workspace_mode=workspace_mode,
+                    permission_mode=permission_mode,
+                )
                 duration_ms = int(round((time.perf_counter() - started) * 1000))
 
                 # 4f. 记录轨迹：成功记 tool_result，失败记 error（客户端一眼能分辨）

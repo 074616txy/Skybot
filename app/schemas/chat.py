@@ -26,10 +26,22 @@ class ChatRequest(BaseModel):
     project_id: Optional[str] = None
     # mode：单聊 / 群聊。P0 只作为协议槽位透传，路由与 agent 行为暂不区分。
     mode: Literal["single", "group"] = "single"
-    # permission_mode：前端请求的权限档位。P0 仅落协议，不做实际拦截（预留 P1/P2）。
+    # permission_mode：前端请求的权限档位（兼容 Studio 5 级水位与传统后端档位）。
     permission_mode: Optional[
-        Literal["same_as_chat", "ask", "accept_edits", "auto_approve", "full_access"]
+        Literal[
+            "own",
+            "same_as_chat",
+            "ask",
+            "accept_edits",
+            "accept-edits",
+            "auto",
+            "auto_approve",
+            "full_access",
+            "full-access",
+        ]
     ] = None
+    # workspace_mode：DS-1 工作空间模式（flow 随行空间硬只读上限 / studio 工程舱）
+    workspace_mode: Optional[Literal["flow", "studio"]] = None
     # write_scope：允许改写的目录范围（P2 文件编辑时由后端校验）。P0 仅落协议。
     write_scope: Optional[str] = None
     # system_prompt：P0 的兜底人设；P1 接管 data/bots/{bot_id}/SOUL.md 后作为覆盖项。

@@ -49,6 +49,8 @@ import type {
 } from '../types/api'
 
 type PrimaryTab = 'all' | 'dm' | 'projects'
+type FlowTab = 'all' | 'dm' | 'tasks'
+type DisplayTabKey = PrimaryTab | FlowTab
 type ProjectSubTab = 'list' | 'groups' | 'chats'
 type TransitionDir = 'right' | 'left'
 type BotStatus = 'online' | 'running' | 'idle'
@@ -57,6 +59,12 @@ const PRIMARY_TABS: ReadonlyArray<{ id: PrimaryTab; label: string }> = [
   { id: 'all', label: '全部' },
   { id: 'dm', label: '私信' },
   { id: 'projects', label: '项目' },
+]
+
+const FLOW_TABS: ReadonlyArray<{ id: FlowTab; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'dm', label: '私信' },
+  { id: 'tasks', label: '事项' },
 ]
 
 const PROJECT_SUB_TABS: ReadonlyArray<{ id: ProjectSubTab; label: string }> = [
@@ -259,6 +267,7 @@ interface ProjectCardSummary {
 
 export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const [activeTab, setActiveTab] = useState<PrimaryTab>(loadStoredTab)
+  const [flowTab, setFlowTab] = useState<FlowTab>('all')
   const [projectSubTab, setProjectSubTab] = useState<ProjectSubTab>('list')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [transitionDir, setTransitionDir] = useState<TransitionDir>('right')
@@ -297,7 +306,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const plusMenuRef = useRef<HTMLDivElement>(null)
   const projectMenuRef = useRef<HTMLDivElement>(null)
   const primaryTabsRef = useRef<HTMLDivElement | null>(null)
-  const primaryBtnRefs = useRef<Partial<Record<PrimaryTab, HTMLButtonElement | null>>>({})
+  const primaryBtnRefs = useRef<Partial<Record<DisplayTabKey, HTMLButtonElement | null>>>({})
   const subTabsRef = useRef<HTMLDivElement | null>(null)
   const subBtnRefs = useRef<Partial<Record<ProjectSubTab, HTMLButtonElement | null>>>({})
 
@@ -328,12 +337,19 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const loadGroups = useChatStreamStore(s => s.loadGroups)
 
   const bots = useBotStore(s => s.bots)
+  const projectBotsByProject = useBotStore(s => s.projectBotsByProject)
   const loaded = useBotStore(s => s.loaded)
   const loadBots = useBotStore(s => s.loadBots)
   const createBot = useBotStore(s => s.createBot)
+  const loadProjectBots = useBotStore(s => s.loadProjectBots)
+  const createProjectBot = useBotStore(s => s.createProjectBot)
   const inboxItems = useInboxStore(s => s.items)
   const activeView = useStore(s => s.activeView)
   const setActiveView = useStore(s => s.setActiveView)
+  const workspaceMode = useStore(s => s.workspaceMode)
+  const studioProjectId = useStore(s => s.studioProjectId)
+  const setStudioProjectId = useStore(s => s.setStudioProjectId)
+  const enterStudioForProject = useStore(s => s.enterStudioForProject)
 
   useEffect(() => {
     if (!loaded) void loadBots()
@@ -356,6 +372,16 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       setSelectedProjectId(null)
     }
   }, [projects, selectedProjectId])
+
+  useEffect(() => {
+    if (workspaceMode === 'studio') {
+      setActiveTab('projects')
+      if (studioProjectId && projects.some(p => p.id === studioProjectId)) {
+        setSelectedProjectId(studioProjectId)
+        void loadProjectBots(studioProjectId)
+      }
+    }
+  }, [loadProjectBots, projects, studioProjectId, workspaceMode])
 
   useEffect(() => {
     if (!creatingBot) return
@@ -394,12 +420,13 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     [projects, selectedProjectId],
   )
 
-  const primaryRect = useSlidingIndicator(activeTab, primaryTabsRef, primaryBtnRefs, true)
+  const currentPrimaryKey: DisplayTabKey = workspaceMode === 'flow' ? flowTab : activeTab
+  const primaryRect = useSlidingIndicator(currentPrimaryKey, primaryTabsRef, primaryBtnRefs, true)
   const subRect = useSlidingIndicator(
     projectSubTab,
     subTabsRef,
     subBtnRefs,
-    activeTab === 'projects' && !selectedProject,
+    workspaceMode === 'studio' && activeTab === 'projects' && !selectedProject,
   )
 
   const projectMap = useMemo(() => {
@@ -411,10 +438,26 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const botMap = useMemo(() => {
     const map: Record<string, BotRecord> = {}
     for (const b of bots) map[b.id] = b
+    if (selectedProjectId && projectBotsByProject[selectedProjectId]) {
+      for (const pb of projectBotsByProject[selectedProjectId]) {
+        map[pb.id] = pb
+      }
+    }
     return map
-  }, [bots])
+  }, [bots, projectBotsByProject, selectedProjectId])
 
   const enabledBots = useMemo(() => bots.filter(b => b.enabled), [bots])
+  const selectedProjectBots = useMemo(() => {
+    if (!selectedProject) return enabledBots
+    const projList = (projectBotsByProject[selectedProject.id] ?? []).filter(b => b.enabled)
+    const projIds = new Set(projList.map(b => b.id))
+    return [...projList, ...enabledBots.filter(b => !projIds.has(b.id))]
+  }, [enabledBots, projectBotsByProject, selectedProject])
+
+  const studioCrossSpaceAlerts = useMemo(
+    () => inboxItems.filter(it => it.status === 'needs_you' && !!it.project_id),
+    [inboxItems],
+  )
 
   const isUnsavedActiveSession = useMemo(() => {
     if (chatMode !== 'single' || !activeSessionId) return false
@@ -423,12 +466,23 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     return true
   }, [activeProjectId, activeSessionId, chatMode, selectedBotId, sessions])
 
+  function handleSelectFlowTab(next: FlowTab) {
+    if (next === flowTab) return
+    const order: FlowTab[] = ['all', 'dm', 'tasks']
+    setTransitionDir(order.indexOf(next) > order.indexOf(flowTab) ? 'right' : 'left')
+    setHasNavigated(true)
+    setFlowTab(next)
+    setPickingProjectBot(false)
+    setProjectMenuOpen(false)
+  }
+
   function handleSelectPrimaryTab(next: PrimaryTab) {
     if (next === activeTab) {
       if (next === 'projects' && selectedProjectId !== null) {
         setTransitionDir('left')
         setHasNavigated(true)
         setSelectedProjectId(null)
+        setStudioProjectId(null)
         setPickingProjectBot(false)
       }
       return
@@ -455,6 +509,8 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     setHasNavigated(true)
     setActiveTab('projects')
     setSelectedProjectId(projectId)
+    enterStudioForProject(projectId)
+    void loadProjectBots(projectId)
     setPickingProjectBot(false)
     setProjectMenuOpen(false)
   }
@@ -463,6 +519,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     setTransitionDir('left')
     setHasNavigated(true)
     setSelectedProjectId(null)
+    setStudioProjectId(null)
     setProjectSubTab('list')
     setPickingProjectBot(false)
   }
@@ -470,17 +527,17 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const streamEntries = useMemo<StreamEntry[]>(() => {
     const entries: StreamEntry[] = []
 
-    const showBots = activeTab === 'all' || activeTab === 'dm'
-    const showTasks =
-      activeTab === 'all'
-      || activeTab === 'dm'
-      || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'chats'))
-    const showProjectChats =
-      activeTab === 'all'
-      || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'chats'))
-    const showGroups =
-      activeTab === 'all'
-      || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'groups'))
+    const isFlow = workspaceMode === 'flow'
+    const showBots = isFlow
+      ? (flowTab === 'all' || flowTab === 'dm')
+      : (activeTab === 'all' || activeTab === 'dm')
+    const showTasks = isFlow
+      ? (flowTab === 'all' || flowTab === 'tasks')
+      : (activeTab === 'all' || activeTab === 'dm' || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'chats')))
+    const showProjectChats = !isFlow
+      && (activeTab === 'all' || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'chats')))
+    const showGroups = !isFlow
+      && (activeTab === 'all' || (activeTab === 'projects' && (!!selectedProject || projectSubTab === 'groups')))
 
     // 1. Bot 主私信
     if (showBots) {
@@ -718,6 +775,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     botMap,
     controllers,
     enabledBots,
+    flowTab,
     groupMessages,
     groups,
     inboxItems,
@@ -729,6 +787,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     selectedBotId,
     selectedProject,
     sessions,
+    workspaceMode,
   ])
 
   const projectCards = useMemo<ProjectCardSummary[]>(() => {
@@ -844,25 +903,31 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     setSubmittingBot(true)
     setCreateBotErr(null)
     try {
-      const created = await createBot({
+      const targetProjId = workspaceMode === 'studio' && activeTab === 'projects' && selectedProject
+        ? selectedProject.id
+        : null
+      const payload = {
         name: newName.trim(),
-        role: newRole.trim() || (newCliAgent ? `本地 ${newCliAgent} 代理` : '个人助手'),
+        role: newRole.trim() || (newCliAgent ? `本地 ${newCliAgent} 代理` : (targetProjId ? '项目助手' : '个人助手')),
         provider: newCliAgent ? 'any' : newProvider,
         cli_agent: newCliAgent || null,
         theme_color: newColor,
-      })
+      }
+      const created = targetProjId
+        ? await createProjectBot(targetProjId, payload)
+        : await createBot(payload)
       setNewName('')
       setNewRole('')
       setNewProvider('any')
       setNewCliAgent('')
       setCreatingBot(false)
-      if (activeTab === 'projects') {
+      if (!targetProjId && activeTab === 'projects') {
         setTransitionDir('left')
         setHasNavigated(true)
         setActiveTab('all')
         setSelectedProjectId(null)
       }
-      openSingleChat(created.id, homeSessionId(created.id), null)
+      openSingleChat(created.id, targetProjId ? `p-${targetProjId}-${created.id}-1` : homeSessionId(created.id), targetProjId)
       setActiveView('chat')
     } catch (err) {
       setCreateBotErr((err as Error).message)
@@ -1292,10 +1357,12 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
     )
   }
 
-  const isProjectRootList = activeTab === 'projects' && !selectedProject && projectSubTab === 'list'
-  const pageKey = activeTab === 'projects'
-    ? `projects:${selectedProject?.id ?? projectSubTab}`
-    : activeTab
+  const isProjectRootList = workspaceMode === 'studio' && activeTab === 'projects' && !selectedProject && projectSubTab === 'list'
+  const pageKey = workspaceMode === 'flow'
+    ? `flow:${flowTab}`
+    : activeTab === 'projects'
+      ? `studio:projects:${selectedProject?.id ?? projectSubTab}`
+      : `studio:${activeTab}`
   const pageAnimClass = !hasNavigated
     ? ''
     : transitionDir === 'right'
@@ -1305,7 +1372,8 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   return (
     <aside
       data-sidebar-mode="stream-with-project-filters"
-      className="w-full min-w-0 h-screen bg-[#0A0A0A] flex flex-col select-none"
+      data-workspace-sidebar-mode={workspaceMode}
+      className="w-full min-w-0 h-full bg-[#0A0A0A] flex flex-col select-none"
       aria-label="二级目录"
     >
       {/* 1. 顶部极简标题栏 */}
@@ -1464,12 +1532,13 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
         </div>
       </div>
 
-      {/* 3. 固定 3 项主 Tab（动态圆角矩形滑块平移） */}
+      {/* 3. 固定 3 项主 Tab（Flow: 全部|私信|事项；Studio: 全部|私信|项目；动态圆角矩形滑块平移） */}
       <div className="px-3 py-1.5 border-b border-[#262626]/60 shrink-0 flex items-center justify-between gap-2">
         <div
           role="tablist"
           aria-label="消息视图切换"
           data-sidebar-tabs="true"
+          data-flow-tabs={workspaceMode === 'flow' ? 'true' : undefined}
           ref={primaryTabsRef}
           className="relative inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#111114] border border-[#222228]"
         >
@@ -1487,8 +1556,8 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
               className="absolute top-0.5 bottom-0.5 left-0 rounded-lg bg-[#22222A] border border-[#34343F] pointer-events-none shadow-sm"
             />
           )}
-          {PRIMARY_TABS.map(tab => {
-            const selected = activeTab === tab.id
+          {(workspaceMode === 'flow' ? FLOW_TABS : PRIMARY_TABS).map(tab => {
+            const selected = workspaceMode === 'flow' ? flowTab === tab.id : activeTab === tab.id
             return (
               <button
                 key={tab.id}
@@ -1497,7 +1566,13 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                 role="tab"
                 aria-selected={selected}
                 data-primary-tab={tab.id}
-                onClick={() => handleSelectPrimaryTab(tab.id)}
+                onClick={() => {
+                  if (workspaceMode === 'flow') {
+                    handleSelectFlowTab(tab.id as FlowTab)
+                  } else {
+                    handleSelectPrimaryTab(tab.id as PrimaryTab)
+                  }
+                }}
                 className={`relative z-10 px-3 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors duration-200 cursor-pointer ${
                   selected ? 'text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
@@ -1508,18 +1583,27 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
           })}
         </div>
 
-        {activeTab === 'projects' && projects.length > 0 && !selectedProject && (
+        {workspaceMode === 'studio' && activeTab === 'projects' && projects.length > 0 && !selectedProject && (
           <span className="text-[11px] text-zinc-500 shrink-0">
             {projects.length} 个项目
           </span>
         )}
+        {workspaceMode === 'flow' && flowTab === 'tasks' && (
+          <button
+            type="button"
+            onClick={() => setActiveView('note')}
+            className="text-[11px] text-[#10B981] hover:underline shrink-0 cursor-pointer"
+          >
+            定时任务 ↗
+          </button>
+        )}
       </div>
 
-      {/* 4. 二级子栏：切入「项目」时平滑展开（子分类滑块 / 项目详情面包屑） */}
+      {/* 4. 二级子栏：Studio 切入「项目」时平滑展开（子分类滑块 / 项目详情面包屑） */}
       <div className="relative shrink-0" ref={projectMenuRef}>
         <div
           className={`grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            activeTab === 'projects'
+            workspaceMode === 'studio' && activeTab === 'projects'
               ? 'grid-rows-[1fr] opacity-100'
               : 'grid-rows-[0fr] opacity-0 pointer-events-none'
           }`}
@@ -1647,7 +1731,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
         </div>
 
         {/* 挂在 overflow-hidden 外层，确保下拉菜单不被裁剪 */}
-        {activeTab === 'projects' && !selectedProject && projectMenuOpen && (
+        {workspaceMode === 'studio' && activeTab === 'projects' && !selectedProject && projectMenuOpen && (
           <div
             role="menu"
             aria-label="添加项目"
@@ -1690,7 +1774,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       </div>
 
       {/* 状态提示 & 表单浮层区（项目选择器 / 新建助手） */}
-      {(pickingFolder || projErr || (activeTab === 'projects' && selectedProject && pickingProjectBot) || creatingBot) && (
+      {(pickingFolder || projErr || (workspaceMode === 'studio' && activeTab === 'projects' && selectedProject && pickingProjectBot) || creatingBot) && (
         <div className="px-3 pt-1.5 shrink-0 flex flex-col gap-1.5">
           {pickingFolder && (
             <div className="px-1 text-[11px] text-[#10B981]">正在打开系统文件夹选择器…</div>
@@ -1699,7 +1783,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
             <div className="px-1 text-[11px] text-[#EF4444]">{projErr}</div>
           )}
 
-          {activeTab === 'projects' && selectedProject && pickingProjectBot && (
+          {workspaceMode === 'studio' && activeTab === 'projects' && selectedProject && pickingProjectBot && (
             <div className="p-2 rounded-xl bg-[#161616] border border-[#262626] flex flex-col gap-1">
               <div className="flex items-center justify-between px-1">
                 <span className="text-[11px] text-zinc-400">
@@ -1713,7 +1797,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                   <X size={12} />
                 </button>
               </div>
-              {enabledBots.map(b => (
+              {selectedProjectBots.map(b => (
                 <button
                   key={b.id}
                   type="button"
@@ -1883,7 +1967,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                 )
               })
             )
-          ) : streamEntries.length === 0 ? (
+          ) : streamEntries.length === 0 && !(workspaceMode === 'flow' && flowTab === 'all' && studioCrossSpaceAlerts.length > 0) ? (
             searchQuery.trim() ? (
               <div className="mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2">
                 <span className="text-[12.5px] text-zinc-400">未找到匹配的对话或助手</span>
@@ -1895,7 +1979,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
                   清空搜索
                 </button>
               </div>
-            ) : activeTab === 'projects' && selectedProject ? (
+            ) : workspaceMode === 'studio' && activeTab === 'projects' && selectedProject ? (
               <div className="mt-4 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] flex flex-col items-center text-center gap-2.5">
                 <span className="text-[13px] font-medium text-zinc-200">
                   「{selectedProject.name}」还没有对话
@@ -1922,15 +2006,49 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
               </div>
             ) : (
               <div className="mt-6 px-3 py-5 text-center text-[12px] text-zinc-500">
-                {activeTab === 'projects' && projectSubTab === 'groups'
+                {workspaceMode === 'studio' && activeTab === 'projects' && projectSubTab === 'groups'
                   ? '暂无项目群聊，可进入具体项目或点击右上角 + 创建群聊'
-                  : activeTab === 'projects' && projectSubTab === 'chats'
+                  : workspaceMode === 'studio' && activeTab === 'projects' && projectSubTab === 'chats'
                     ? '暂无项目单聊，进入具体项目后可开启隔离单聊'
-                    : '暂无消息，点击右上角 + 开始对话'}
+                    : workspaceMode === 'flow' && flowTab === 'tasks'
+                      ? '暂无轻量事项会话，可在随行对话中让助手派活或新建定时任务'
+                      : '暂无消息，点击右上角 + 开始对话'}
               </div>
             )
           ) : (
-            streamEntries.map(renderStreamEntry)
+            <>
+              {workspaceMode === 'flow' && flowTab === 'all' && studioCrossSpaceAlerts.map(alert => (
+                <button
+                  key={`cross:${alert.id}`}
+                  type="button"
+                  data-studio-cross-space-tag="true"
+                  onClick={() => {
+                    if (alert.project_id) enterStudioForProject(alert.project_id)
+                    if (alert.group_id) {
+                      openGroupChat(alert.group_id)
+                    } else {
+                      openSingleChat(alert.bot_id ?? undefined, alert.session_id ?? undefined, alert.project_id ?? null)
+                    }
+                    setActiveView('chat')
+                  }}
+                  className="w-full rounded-xl px-2.5 py-2 flex items-start gap-2 bg-[#1B160B] hover:bg-[#241D0E] border border-[#F59E0B]/40 text-left transition-colors cursor-pointer mb-1"
+                >
+                  <span className="mt-1 w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 shrink-0">
+                        [Studio · {alert.project_name || alert.project_id}]
+                      </span>
+                      <span className="text-[11px] text-[#FCD34D] truncate">{alert.title}</span>
+                    </div>
+                    {alert.body && (
+                      <div className="text-[11px] text-zinc-400 truncate mt-0.5">{alert.body}</div>
+                    )}
+                  </div>
+                </button>
+              ))}
+              {streamEntries.map(renderStreamEntry)}
+            </>
           )}
         </div>
       </div>

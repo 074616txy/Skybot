@@ -16,6 +16,7 @@ import { AutomationsPage } from './components/AutomationsPage'
 import { InboxPage } from './components/InboxPage'
 import { CommandPalette } from './components/CommandPalette'
 import { RightDrawer } from './components/RightDrawer'
+import { WorkspaceModeBar } from './components/WorkspaceModeBar'
 
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 420
@@ -35,6 +36,8 @@ function loadDrawerWidth(): number {
 export function App() {
   const activeView = useStore(s => s.activeView)
   const setActiveView = useStore(s => s.setActiveView)
+  const enterStudioForProject = useStore(s => s.enterStudioForProject)
+  const setWorkspaceMode = useStore(s => s.setWorkspaceMode)
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
@@ -148,6 +151,11 @@ export function App() {
   }
 
   function handleNavigateFromInbox(item: InboxItemRecord) {
+    if (item.group_id || item.project_id) {
+      enterStudioForProject(item.project_id ?? null)
+    } else {
+      setWorkspaceMode('flow')
+    }
     if (item.group_id) {
       openGroupChat(item.group_id)
     } else {
@@ -167,59 +175,65 @@ export function App() {
         onExpandSidebar={() => setSidebarCollapsed(false)}
       />
 
-      {/* ── 可拖拽 SecondarySidebar 容器 ─────────────────────────────── */}
-      {!sidebarCollapsed && (
-        <div style={{ width: sidebarW, flexShrink: 0 }} className="relative overflow-hidden">
-          <SecondarySidebar onCollapse={() => setSidebarCollapsed(true)} />
-          <div className="absolute top-0 right-0 w-px h-full bg-[#262626] z-10 pointer-events-none" />
-          <div
-            className="absolute top-0 right-[-1.5px] w-[4px] h-full z-20 cursor-col-resize"
-            onMouseDown={onSidebarDragStart}
-            onMouseEnter={() => setSidebarHandleHover(true)}
-            onMouseLeave={() => setSidebarHandleHover(false)}
-          />
-          {(sidebarHandleHover || sidebarDragging) && (
-            <div className="absolute top-0 right-0 w-px h-full bg-[#10B981] z-10 pointer-events-none" />
+      <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
+        <WorkspaceModeBar />
+
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          {/* ── 可拖拽 SecondarySidebar 容器 ─────────────────────────────── */}
+          {!sidebarCollapsed && (
+            <div style={{ width: sidebarW, flexShrink: 0 }} className="relative h-full overflow-hidden">
+              <SecondarySidebar onCollapse={() => setSidebarCollapsed(true)} />
+              <div className="absolute top-0 right-0 w-px h-full bg-[#262626] z-10 pointer-events-none" />
+              <div
+                className="absolute top-0 right-[-1.5px] w-[4px] h-full z-20 cursor-col-resize"
+                onMouseDown={onSidebarDragStart}
+                onMouseEnter={() => setSidebarHandleHover(true)}
+                onMouseLeave={() => setSidebarHandleHover(false)}
+              />
+              {(sidebarHandleHover || sidebarDragging) && (
+                <div className="absolute top-0 right-0 w-px h-full bg-[#10B981] z-10 pointer-events-none" />
+              )}
+            </div>
           )}
+
+          {/* ── 中栏 flex-1 min-w-[420px] ────────────────────────────────── */}
+          <div className="relative flex flex-1 flex-col overflow-hidden min-w-[420px]">
+            {sidebarCollapsed && (
+              <button
+                type="button"
+                title="展开消息栏"
+                aria-label="展开消息栏"
+                onClick={() => setSidebarCollapsed(false)}
+                className="absolute top-3 left-3 z-30 w-8 h-8 rounded-lg bg-[#161616]/90 border border-[#262626] text-zinc-400 hover:text-zinc-100 hover:border-zinc-500 flex items-center justify-center backdrop-blur-sm shadow-lg transition-colors cursor-pointer"
+              >
+                <PanelLeftOpen size={15} />
+              </button>
+            )}
+            {activeView === 'chat'    && <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />}
+            {activeView === 'inbox'   && <InboxPage onNavigateToSource={handleNavigateFromInbox} />}
+            {activeView === 'map'     && <TeamMapPage />}
+            {activeView === 'setting' && <SettingsPage />}
+            {activeView === 'files'   && <FilesPage />}
+            {activeView === 'idea'    && <SkillsPage />}
+            {activeView === 'note'    && <AutomationsPage />}
+            {activeView !== 'chat' && activeView !== 'inbox' && activeView !== 'map' && activeView !== 'setting'
+              && activeView !== 'files' && activeView !== 'idea' && activeView !== 'note' && <WipPage view={activeView} />}
+          </div>
+
+          {/* ── 嵌入式可拖拽右抽屉 ──────────────────────────────────────── */}
+          <RightDrawer
+            open={drawerOpen}
+            initialTab={drawerTab}
+            initialBotId={drawerBotId ?? selectedBotId}
+            chatMode={chatMode}
+            width={drawerWidth}
+            onClose={() => setDrawerOpen(false)}
+            onResizeStart={onDrawerResizeStart}
+            resizing={drawerResizing}
+            onJumpToBotChat={handleJumpToBotChat}
+          />
         </div>
-      )}
-
-      {/* ── 中栏 flex-1 min-w-[420px] ────────────────────────────────── */}
-      <div className="relative flex flex-1 flex-col overflow-hidden min-w-[420px]">
-        {sidebarCollapsed && (
-          <button
-            type="button"
-            title="展开消息栏"
-            aria-label="展开消息栏"
-            onClick={() => setSidebarCollapsed(false)}
-            className="absolute top-3 left-3 z-30 w-8 h-8 rounded-lg bg-[#161616]/90 border border-[#262626] text-zinc-400 hover:text-zinc-100 hover:border-zinc-500 flex items-center justify-center backdrop-blur-sm shadow-lg transition-colors cursor-pointer"
-          >
-            <PanelLeftOpen size={15} />
-          </button>
-        )}
-        {activeView === 'chat'    && <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />}
-        {activeView === 'inbox'   && <InboxPage onNavigateToSource={handleNavigateFromInbox} />}
-        {activeView === 'map'     && <TeamMapPage />}
-        {activeView === 'setting' && <SettingsPage />}
-        {activeView === 'files'   && <FilesPage />}
-        {activeView === 'idea'    && <SkillsPage />}
-        {activeView === 'note'    && <AutomationsPage />}
-        {activeView !== 'chat' && activeView !== 'inbox' && activeView !== 'map' && activeView !== 'setting'
-          && activeView !== 'files' && activeView !== 'idea' && activeView !== 'note' && <WipPage view={activeView} />}
       </div>
-
-      {/* ── 嵌入式可拖拽右抽屉 ──────────────────────────────────────── */}
-      <RightDrawer
-        open={drawerOpen}
-        initialTab={drawerTab}
-        initialBotId={drawerBotId ?? selectedBotId}
-        chatMode={chatMode}
-        width={drawerWidth}
-        onClose={() => setDrawerOpen(false)}
-        onResizeStart={onDrawerResizeStart}
-        resizing={drawerResizing}
-        onJumpToBotChat={handleJumpToBotChat}
-      />
 
       <CommandPalette />
     </div>

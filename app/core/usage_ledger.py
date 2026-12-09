@@ -160,6 +160,7 @@ class UsageLedger:
         project_id: str | None = None,
         agent_id: str | None = None,
         reasoning_effort: str | None = None,
+        workspace_mode: Literal["flow", "studio"] | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
         reasoning_tokens: int = 0,
@@ -168,6 +169,11 @@ class UsageLedger:
         estimated_cost_usd: float | None = None,
         error_code: str | None = None,
     ) -> dict[str, Any]:
+        eff_workspace_mode: Literal["flow", "studio"] = (
+            "studio"
+            if workspace_mode == "studio" or (workspace_mode not in ("flow", "studio") and bool(project_id))
+            else "flow"
+        )
         in_tok = _safe_int(input_tokens)
         out_tok = _safe_int(output_tokens)
         rs_tok = _safe_int(reasoning_tokens)
@@ -195,6 +201,7 @@ class UsageLedger:
             "bot_id": bot_id or None,
             "session_id": session_id or None,
             "project_id": project_id or None,
+            "workspace_mode": eff_workspace_mode,
             "agent_id": agent_id or None,
             "model_id": str(model_id or "default"),
             "channel": "local_cli" if channel == "local_cli" else "api",

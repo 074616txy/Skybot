@@ -88,6 +88,33 @@ def resolve_sandbox_path(workspace_root: str | os.PathLike, rel_path: str) -> Pa
     return Path(target_real)
 
 
+def assert_workspace_root_fence(
+    candidate_root: str | os.PathLike,
+    project_workspace_root: str | os.PathLike,
+    *,
+    allowed_worktree_path: str | os.PathLike | None = None,
+) -> Path:
+    """Studio 目录围栏校验：目标操作目录必须严格位于项目 workspace_root（或当前绑定的 worktree）之内。"""
+    cand_real = os.path.realpath(str(candidate_root))
+    allowed_bases: list[str] = []
+    if project_workspace_root and str(project_workspace_root).strip():
+        allowed_bases.append(os.path.realpath(str(project_workspace_root)))
+    if allowed_worktree_path and str(allowed_worktree_path).strip():
+        allowed_bases.append(os.path.realpath(str(allowed_worktree_path)))
+
+    for base_real in allowed_bases:
+        try:
+            common = os.path.commonpath([os.path.normcase(base_real), os.path.normcase(cand_real)])
+            if common == os.path.normcase(base_real):
+                return Path(cand_real)
+        except ValueError:
+            continue
+
+    raise ValueError(
+        f"目录围栏拦截：目标目录 {candidate_root!r} 越出项目工作区 workspace_root 边界"
+    )
+
+
 # ---------- Pydantic 参数校验模型 ----------
 
 
@@ -193,6 +220,12 @@ WORKSPACE_TOOL_DEFINITIONS: list[dict] = [
             },
         },
     },
+]
+
+WORKSPACE_READONLY_TOOL_DEFINITIONS: list[dict] = [
+    item
+    for item in WORKSPACE_TOOL_DEFINITIONS
+    if WORKSPACE_TOOL_RISKS.get(item.get("function", {}).get("name", "")) == "read"
 ]
 
 

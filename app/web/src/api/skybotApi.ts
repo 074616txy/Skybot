@@ -43,6 +43,7 @@ import type {
   PluginsOverviewResponse,
   ProjectCreatePayload,
   ProjectRecord,
+  ProjectUpdatePayload,
   ProjectWorktreesResponse,
   QueueActionType,
   QueueItem,
@@ -142,13 +143,39 @@ export async function fetchModels(botId?: string): Promise<ModelsResponse> {
 
 // ── P1: Bot Directory APIs ───────────────────────────────────────────────
 
-export async function fetchBots(): Promise<BotRecord[]> {
-  const res = await fetch('/bots')
+export interface BotScopeQuery {
+  scope?: 'personal' | 'project' | 'all'
+  projectId?: string | null
+}
+
+function buildBotScopeQs(opts?: BotScopeQuery): string {
+  const qs = new URLSearchParams()
+  if (opts?.scope) qs.set('scope', opts.scope)
+  if (opts?.projectId) qs.set('project_id', opts.projectId)
+  const raw = qs.toString()
+  return raw ? `?${raw}` : ''
+}
+
+export async function fetchBots(opts?: BotScopeQuery): Promise<BotRecord[]> {
+  if (opts?.scope === 'project' && opts.projectId) {
+    const res = await fetch(`/projects/${encodeURIComponent(opts.projectId)}/bots`)
+    const data = await parseJsonOrThrow<{ bots: BotRecord[] }>(res)
+    return data.bots ?? []
+  }
+  const res = await fetch(`/bots${buildBotScopeQs(opts)}`)
   const data = await parseJsonOrThrow<{ bots: BotRecord[] }>(res)
   return data.bots ?? []
 }
 
 export async function createBotApi(payload: BotCreatePayload): Promise<BotRecord> {
+  if (payload.scope === 'project' && payload.project_id) {
+    const res = await fetch(`/projects/${encodeURIComponent(payload.project_id)}/bots`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    return parseJsonOrThrow<BotRecord>(res)
+  }
   const res = await fetch('/bots', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -157,8 +184,15 @@ export async function createBotApi(payload: BotCreatePayload): Promise<BotRecord
   return parseJsonOrThrow<BotRecord>(res)
 }
 
-export async function updateBotApi(botId: string, patch: BotUpdatePayload): Promise<BotRecord> {
-  const res = await fetch(`/bots/${encodeURIComponent(botId)}`, {
+export async function updateBotApi(
+  botId: string,
+  patch: BotUpdatePayload,
+  opts?: BotScopeQuery,
+): Promise<BotRecord> {
+  const url = opts?.scope === 'project' && opts.projectId
+    ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}`
+    : `/bots/${encodeURIComponent(botId)}${buildBotScopeQs(opts)}`
+  const res = await fetch(url, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
@@ -166,13 +200,19 @@ export async function updateBotApi(botId: string, patch: BotUpdatePayload): Prom
   return parseJsonOrThrow<BotRecord>(res)
 }
 
-export async function deleteBotApi(botId: string): Promise<{ deleted: boolean; bot_id: string }> {
-  const res = await fetch(`/bots/${encodeURIComponent(botId)}`, { method: 'DELETE' })
+export async function deleteBotApi(botId: string, opts?: BotScopeQuery): Promise<{ deleted: boolean; bot_id: string }> {
+  const url = opts?.scope === 'project' && opts.projectId
+    ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}`
+    : `/bots/${encodeURIComponent(botId)}${buildBotScopeQs(opts)}`
+  const res = await fetch(url, { method: 'DELETE' })
   return parseJsonOrThrow<{ deleted: boolean; bot_id: string }>(res)
 }
 
-export async function fetchBotSoul(botId: string): Promise<BotTextFile> {
-  const res = await fetch(`/bots/${encodeURIComponent(botId)}/soul`)
+export async function fetchBotSoul(botId: string, opts?: BotScopeQuery): Promise<BotTextFile> {
+  const url = opts?.scope === 'project' && opts.projectId
+    ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/soul`
+    : `/bots/${encodeURIComponent(botId)}/soul${buildBotScopeQs(opts)}`
+  const res = await fetch(url)
   return parseJsonOrThrow<BotTextFile>(res)
 }
 
@@ -180,8 +220,12 @@ export async function saveBotSoul(
   botId: string,
   content: string,
   expectedVersion?: string,
+  opts?: BotScopeQuery,
 ): Promise<BotTextFile> {
-  const res = await fetch(`/bots/${encodeURIComponent(botId)}/soul`, {
+  const url = opts?.scope === 'project' && opts.projectId
+    ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/soul`
+    : `/bots/${encodeURIComponent(botId)}/soul${buildBotScopeQs(opts)}`
+  const res = await fetch(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content, expected_version: expectedVersion ?? null }),
@@ -189,8 +233,11 @@ export async function saveBotSoul(
   return parseJsonOrThrow<BotTextFile>(res)
 }
 
-export async function fetchBotMemory(botId: string): Promise<BotTextFile> {
-  const res = await fetch(`/bots/${encodeURIComponent(botId)}/memory`)
+export async function fetchBotMemory(botId: string, opts?: BotScopeQuery): Promise<BotTextFile> {
+  const url = opts?.scope === 'project' && opts.projectId
+    ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/memory`
+    : `/bots/${encodeURIComponent(botId)}/memory${buildBotScopeQs(opts)}`
+  const res = await fetch(url)
   return parseJsonOrThrow<BotTextFile>(res)
 }
 
@@ -198,8 +245,12 @@ export async function saveBotMemory(
   botId: string,
   content: string,
   expectedVersion?: string,
+  opts?: BotScopeQuery,
 ): Promise<BotTextFile> {
-  const res = await fetch(`/bots/${encodeURIComponent(botId)}/memory`, {
+  const url = opts?.scope === 'project' && opts.projectId
+    ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/memory`
+    : `/bots/${encodeURIComponent(botId)}/memory${buildBotScopeQs(opts)}`
+  const res = await fetch(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content, expected_version: expectedVersion ?? null }),
@@ -321,6 +372,7 @@ function buildUsageSearchParams(params?: UsageFilterParams & { limit?: number; o
   if (params?.start_date) qs.set('start_date', params.start_date)
   if (params?.end_date) qs.set('end_date', params.end_date)
   if (params?.channel) qs.set('channel', params.channel)
+  if (params?.workspace_mode) qs.set('workspace_mode', params.workspace_mode)
   if (params?.group_by) qs.set('group_by', params.group_by)
   if (params?.bot_id) qs.set('bot_id', params.bot_id)
   if (params?.model_id) qs.set('model_id', params.model_id)
@@ -394,6 +446,15 @@ export async function createProjectApi(payload: ProjectCreatePayload): Promise<P
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ProjectRecord>(res)
+}
+
+export async function updateProjectApi(projectId: string, patch: ProjectUpdatePayload): Promise<ProjectRecord> {
+  const res = await fetch(`/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
   })
   return parseJsonOrThrow<ProjectRecord>(res)
 }

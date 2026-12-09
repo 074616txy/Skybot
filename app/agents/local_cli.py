@@ -375,7 +375,7 @@ def _build_command_and_env(
     """按不同官方 CLI 组装命令行参数、洁净环境变量与可选 stdin 输入。"""
     env = dict(os.environ)
     mode = (permission_mode or "accept_edits").strip().lower()
-    full_access = mode in ("auto_approve", "full_access")
+    full_access = mode in ("auto_approve", "full_access", "auto", "full-access", "yolo")
     clean_model = (model_id or "").strip()
     if clean_model in ("", "default", "auto"):
         clean_model = ""
@@ -491,6 +491,7 @@ def _stream_antigravity_acp_chat(
     skybot_session_id: str | None = None,
     project_id: str | None = None,
     reasoning_effort: str | None = None,
+    workspace_mode: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """通过标准 ACP (Agent Client Protocol) NDJSON JSON-RPC 2.0 驱动本机 `agy acp`。
@@ -520,6 +521,7 @@ def _stream_antigravity_acp_chat(
             bot_id=meta.get("bot_id"),
             session_id=skybot_session_id,
             project_id=project_id,
+            workspace_mode=workspace_mode,
             reasoning_effort=reasoning_effort,
             status="error" if status == "error" else "ok",
             duration_ms=dur_ms,
@@ -566,10 +568,17 @@ def _stream_antigravity_acp_chat(
             options = params.get("options") if isinstance(params.get("options"), list) else []
             # 对齐 Orca antigravity-dialect：interaction_ 问题永不自动放行；有安全警告的不自动放行
             chosen_option_id: str | None = None
-            if permission_mode == "full_access" and not tool_call_id.startswith("interaction_"):
+            eff_mode = (permission_mode or "accept_edits").strip().lower()
+            can_modify = workspace_mode != "flow" and eff_mode not in ("readonly", "own")
+            if (
+                can_modify
+                and eff_mode in ("full_access", "full-access", "auto", "auto_approve", "yolo")
+                and not tool_call_id.startswith("interaction_")
+            ):
                 chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=False)
             elif (
-                not tool_call_id.startswith("interaction_")
+                can_modify
+                and not tool_call_id.startswith("interaction_")
                 and approval_manager is not None
                 and approval_manager.is_session_allowed(
                     skybot_session_id,
@@ -577,7 +586,7 @@ def _stream_antigravity_acp_chat(
                 )
             ):
                 chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=True)
-            elif approval_manager is not None and options:
+            elif can_modify and approval_manager is not None and options:
                 tool_title = str(tool_call.get("title") or tool_call.get("name") or "agy:action")
                 raw_input = tool_call.get("rawInput") if isinstance(tool_call.get("rawInput"), dict) else {}
                 risk = "exec" if any(k in tool_title.lower() for k in ("command", "bash", "shell", "exec", "run")) else "write"
@@ -754,13 +763,18 @@ def _stream_antigravity_acp_chat(
             if "error" in set_resp:
                 logger.warning(f"[Antigravity ACP] 切换模型 {clean_model!r} 失败，回退默认模型：{set_resp['error']}")
 
-        # 4. 同步权限模式到 ACP mode
+        # 4. 同步权限模式到 ACP mode（包含 Flow readonly 与 Studio 5 级水位）
         acp_mode_map = {
             "ask": "default",
+            "readonly": "default",
+            "own": "default",
             "accept_edits": "accept-edits",
+            "accept-edits": "accept-edits",
             "full_access": "auto",
+            "auto": "auto",
+            "full-access": "auto",
         }
-        target_mode = acp_mode_map.get((permission_mode or "").strip())
+        target_mode = acp_mode_map.get((permission_mode or "").strip().lower())
         if target_mode:
             mode_req_id = _next_req_id()
             _send({
@@ -973,12 +987,19 @@ def stream_local_cli_chat(
     session_id: str | None = None,
     project_id: str | None = None,
     reasoning_effort: str | None = None,
+    workspace_mode: str | None = None,
     on_complete=None,
 ) -> Generator[dict[str, Any], None, None]:
     """驱动本机已安装的官方 CLI，将流式输出实时转换为 Skybot 标准 SSE 事件。"""
     run_id = uuid.uuid4().hex[:12]
     meta = {"run_id": run_id, "bot_id": bot_id}
     spec = _SPEC_BY_ID.get(agent_id)
+    eff_ws_mode = (
+        workspace_mode
+        if workspace_mode in ("flow", "studio")
+        else ("studio" if project_id else "flow")
+    )
+    effective_perm = "readonly" if eff_ws_mode == "flow" else permission_mode
     clean_model = (model_id or "").strip()
     if clean_model.lower() in ("", "auto", "default"):
         clean_model = ""
@@ -999,6 +1020,7 @@ def stream_local_cli_chat(
             bot_id=bot_id,
             session_id=session_id,
             project_id=project_id,
+            workspace_mode=eff_ws_mode,
             reasoning_effort=reasoning_effort,
             status="error" if status == "error" else "ok",
             duration_ms=dur_ms,
@@ -1055,13 +1077,14 @@ def stream_local_cli_chat(
             spec=spec,
             prompt=prompt,
             cwd=cwd,
-            permission_mode=permission_mode,
+            permission_mode=effective_perm,
             model_id=model_id,
             meta=meta,
             approval_manager=approval_manager,
             skybot_session_id=session_id,
             project_id=project_id,
             reasoning_effort=reasoning_effort,
+            workspace_mode=eff_ws_mode,
             on_complete=on_complete,
         )
         return
@@ -1072,7 +1095,7 @@ def stream_local_cli_chat(
             exe,
             prompt,
             system_prompt=system_prompt,
-            permission_mode=permission_mode,
+            permission_mode=effective_perm,
             model_id=model_id,
         )
     except ValueError as e:
@@ -1090,7 +1113,7 @@ def stream_local_cli_chat(
     init_trace = {
         "type": "tool_call",
         "name": f"local_cli:{spec.id}",
-        "args": {"cwd": cwd, "permission": permission_mode or "accept_edits"},
+        "args": {"cwd": cwd, "permission": effective_perm or "accept_edits"},
     }
     trace.append(init_trace)
     yield {"type": "trace", "item": init_trace, **meta}
