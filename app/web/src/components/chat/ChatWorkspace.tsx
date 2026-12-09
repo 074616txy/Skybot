@@ -1,18 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
-import { GitBranch } from 'lucide-react'
+import { GitBranch, PanelRightOpen, Target } from 'lucide-react'
 import { TopBar, sortGlobalIslandItems, type GlobalIslandBucket, type GlobalIslandSessionItem } from './StatusIsland'
 import { MessageStream } from './MessageStream'
 import { ChatComposer } from './ChatComposer'
 import { WelcomeEmptyState } from './WelcomeEmptyState'
 import { ForkSessionModal, RollbackSessionModal } from './SessionOpsModals'
+import { GoalSpecPanel } from './GoalSpecPanel'
 import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID, estimateLocalContextMetrics } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
 import { useStore } from '../../store'
-import { fetchLocalAgents, postModelFeedback } from '../../api/skybotApi'
-import type { InboxItemRecord, LiveMessage, LocalAgentItem, RecommendedModelItem, SessionRollbackScope } from '../../types/api'
+import {
+  confirmGoalApi,
+  createGoalApi,
+  fetchGoals,
+  fetchLocalAgents,
+  postModelFeedback,
+  syncGoalFromChatApi,
+  updateGoalApi,
+} from '../../api/skybotApi'
+import type {
+  GoalPatchPayload,
+  GoalRecord,
+  InboxItemRecord,
+  LiveMessage,
+  LocalAgentItem,
+  RecommendedModelItem,
+  SessionRollbackScope,
+} from '../../types/api'
 
 const EMPTY_MESSAGES: LiveMessage[] = []
 
@@ -34,6 +51,12 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const [showTrace, setShowTrace] = useState(true)
   const [showHandoff, setShowHandoff] = useState(true)
   const [editMembersOpen, setEditMembersOpen] = useState(false)
+  const [goalsList, setGoalsList] = useState<GoalRecord[]>([])
+  const [activeGoal, setActiveGoal] = useState<GoalRecord | null>(null)
+  const [goalPanelCollapsed, setGoalPanelCollapsed] = useState(false)
+  const [goalBusy, setGoalBusy] = useState(false)
+  const prevSingleRunningRef = useRef(false)
+  const lastSyncedGoalMsgIdRef = useRef<string | null>(null)
 
   const bots = useBotStore(s => s.bots)
   const loadBots = useBotStore(s => s.loadBots)
@@ -256,6 +279,131 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     void compactSession(activeSessionId, 'manual')
   }
 
+  useEffect(() => {
+    let active = true
+    if (isGroup || !activeSessionId) {
+      setActiveGoal(null)
+      return () => { active = false }
+    }
+    void (async () => {
+      try {
+        const res = await fetchGoals(activeProjectId ? { project_id: activeProjectId } : undefined)
+        if (!active) return
+        const all = res.goals ?? []
+        setGoalsList(all)
+        const matched = all.find(g => g.session_id === activeSessionId) ?? null
+        setActiveGoal(matched)
+        if (matched) setGoalPanelCollapsed(false)
+      } catch {
+        if (!active) return
+      }
+    })()
+    return () => { active = false }
+  }, [activeProjectId, activeSessionId, isGroup])
+
+  useEffect(() => {
+    const wasRunning = prevSingleRunningRef.current
+    prevSingleRunningRef.current = singleRunning
+    if (isGroup || !wasRunning || singleRunning || !activeGoal) return
+
+    const lastAsstIdx = [...singleMessages].reverse().findIndex(m => m.kind === 'bot' && m.text.trim())
+    if (lastAsstIdx < 0) return
+    const realIdx = singleMessages.length - 1 - lastAsstIdx
+    const asstMsg = singleMessages[realIdx]
+    if (!asstMsg || lastSyncedGoalMsgIdRef.current === asstMsg.id) return
+
+    const prevUser = [...singleMessages.slice(0, realIdx)].reverse().find(m => m.kind === 'user' && m.text.trim())
+    lastSyncedGoalMsgIdRef.current = asstMsg.id
+    void syncGoalFromChatApi(activeGoal.id, {
+      user_message: prevUser?.text ?? '',
+      assistant_message: asstMsg.text,
+    })
+      .then(updated => {
+        setActiveGoal(updated)
+        setGoalsList(prev => [updated, ...prev.filter(g => g.id !== updated.id)])
+      })
+      .catch(() => {})
+  }, [activeGoal, isGroup, singleMessages, singleRunning])
+
+  async function handleStartGoalFromCommand(goalText: string) {
+    if (isGroup || goalBusy) return
+    const clean = goalText.replace(/^\/goal\b/i, '').trim()
+    if (!clean) {
+      handleFillComposer('/goal ')
+      return
+    }
+    setGoalBusy(true)
+    try {
+      const created = await createGoalApi({
+        goal_text: clean,
+        bot_id: selectedBotId,
+        project_id: activeProjectId,
+      })
+      setActiveGoal(created)
+      setGoalsList(prev => [created, ...prev.filter(g => g.id !== created.id)])
+      setGoalPanelCollapsed(false)
+      openSingleChat(selectedBotId, created.session_id, activeProjectId ?? null)
+      void loadSessions()
+      await sendMessage(`/goal ${clean}`)
+    } finally {
+      setGoalBusy(false)
+    }
+  }
+
+  async function handleConvertChatToGoal() {
+    if (isGroup || goalBusy || activeGoal) return
+    const userSummary = singleMessages
+      .filter(m => m.kind === 'user' && m.text.trim())
+      .map(m => m.text.trim())
+      .slice(-3)
+      .join('\n')
+    const goalText = userSummary || '将当前多轮对话转为可验证目标空间'
+    const recent = singleMessages
+      .filter(m => (m.kind === 'user' || m.kind === 'bot') && m.text.trim())
+      .slice(-6)
+      .map(m => ({ role: m.kind === 'user' ? 'user' : 'assistant', content: m.text.trim() }))
+    setGoalBusy(true)
+    try {
+      const created = await createGoalApi({
+        goal_text: goalText,
+        session_id: activeSessionId,
+        bot_id: selectedBotId,
+        project_id: activeProjectId,
+        recent_messages: recent,
+      })
+      setActiveGoal(created)
+      setGoalsList(prev => [created, ...prev.filter(g => g.id !== created.id)])
+      setGoalPanelCollapsed(false)
+      void loadSessions()
+    } finally {
+      setGoalBusy(false)
+    }
+  }
+
+  async function handleConfirmGoal(goal: GoalRecord) {
+    if (goalBusy) return
+    setGoalBusy(true)
+    try {
+      const updated = await confirmGoalApi(goal.id, goal.spec_version)
+      setActiveGoal(updated)
+      setGoalsList(prev => [updated, ...prev.filter(g => g.id !== updated.id)])
+    } finally {
+      setGoalBusy(false)
+    }
+  }
+
+  async function handlePatchGoal(goalId: string, patch: GoalPatchPayload) {
+    if (goalBusy) return
+    setGoalBusy(true)
+    try {
+      const updated = await updateGoalApi(goalId, patch)
+      setActiveGoal(updated)
+      setGoalsList(prev => [updated, ...prev.filter(g => g.id !== updated.id)])
+    } finally {
+      setGoalBusy(false)
+    }
+  }
+
   function handleClear() {
     if (isGroup) {
       void clearGroupMessages(activeGroupId)
@@ -474,8 +622,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   return (
     <section
       aria-label={isGroup ? (activeGroup?.name || '团队主群聊') : `${bot.name} 1v1`}
-      className="flex flex-col h-full overflow-hidden bg-[#0A0A0A] relative"
+      className="flex flex-row h-full overflow-hidden bg-[#0A0A0A] relative"
     >
+      <div className="relative flex flex-1 flex-col min-w-0 h-full overflow-hidden">
       {/* 悬浮渐隐顶栏：单聊、群聊与收件箱前哨状态联动 */}
       <TopBar
         demo={false}
@@ -509,8 +658,13 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onNavigateToInboxSource={handleNavigateFromOutpost}
         onSelectGlobalSession={handleSelectGlobalSession}
       />
-      {/* 项目上下文提示条、助手事项子会话提示条、分叉来源与 Worktree 状态条 */}
-      {(bannerProject || isTaskSubSession || !!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch) && (
+      {/* 项目上下文提示条、助手事项子会话提示条、分叉来源、Worktree 状态条与 Goal 快捷入口 */}
+      {(bannerProject
+        || isTaskSubSession
+        || !!activeSessionMeta?.parent_session_id
+        || !!activeSessionMeta?.worktree_branch
+        || (!isGroup && !activeGoal && singleMessages.length >= 2)
+        || (!isGroup && !!activeGoal && goalPanelCollapsed)) && (
         <div className="px-4 pt-[64px] pb-1.5 flex items-center justify-center gap-2 flex-wrap shrink-0">
           {bannerProject && (
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#141414] border border-[#262626] text-[11px] text-zinc-400 max-w-[90%]">
@@ -572,6 +726,28 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
               )}
             </div>
           )}
+          {!isGroup && !activeGoal && singleMessages.length >= 2 && (
+            <button
+              type="button"
+              data-convert-to-goal="true"
+              disabled={goalBusy}
+              onClick={() => { void handleConvertChatToGoal() }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161616] border border-[#262626] hover:border-[#10B981]/50 text-[11px] text-[#10B981] hover:text-[#34D399] transition-colors cursor-pointer"
+            >
+              <Target size={11} />
+              <span>转为 Goal</span>
+            </button>
+          )}
+          {!isGroup && activeGoal && goalPanelCollapsed && (
+            <button
+              type="button"
+              onClick={() => setGoalPanelCollapsed(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10B981]/10 border border-[#10B981]/35 text-[11px] text-[#10B981] hover:bg-[#10B981]/20 transition-colors cursor-pointer"
+            >
+              <PanelRightOpen size={11} />
+              <span>展开 Goal 活规格：{activeGoal.title}</span>
+            </button>
+          )}
         </div>
       )}
       <MessageStream
@@ -588,7 +764,13 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
         onResolveApproval={(approvalId, decision, scope) => { void resolveApproval(approvalId, decision, scope) }}
         onRetry={!isGroup && phase === 'error' && lastMessage ? () => { void retryLastError(lastMessage.id) } : undefined}
-        hasTopBanner={!!bannerProject || isTaskSubSession || (!isGroup && (!!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch))}
+        hasTopBanner={
+          !!bannerProject
+          || isTaskSubSession
+          || (!isGroup && (!!activeSessionMeta?.parent_session_id || !!activeSessionMeta?.worktree_branch))
+          || (!isGroup && !activeGoal && singleMessages.length >= 2)
+          || (!isGroup && !!activeGoal && goalPanelCollapsed)
+        }
         running={running}
         onForkFromMessage={isGroup ? undefined : ((idx, msg) => { setForkErr(null); setForkTarget({ index: idx, msg }) })}
         onRerunFromMessage={isGroup ? undefined : (idx => { void rerunFromMessage(activeSessionId, idx) })}
@@ -691,11 +873,36 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
             : '随心输入，@ 提及 Bot 或文件，/ 呼出指令'
         }
         onSend={text => {
-          if (isGroup) void sendGroupMessage(text)
-          else void sendMessage(text)
+          if (isGroup) {
+            void sendGroupMessage(text)
+          } else if (/^\/goal(?:\s|$)/i.test(text.trim())) {
+            void handleStartGoalFromCommand(text)
+          } else {
+            void sendMessage(text)
+          }
         }}
         onStop={() => (isGroup ? stopGroupStream() : stopStream(selectedBotId))}
       />
+      </div>
+      {!isGroup && activeGoal && !goalPanelCollapsed && (
+        <div className="w-[390px] shrink-0 h-full overflow-hidden border-l border-[#262626] bg-[#0A0A0A]">
+          <GoalSpecPanel
+            goal={activeGoal}
+            goals={goalsList}
+            busy={goalBusy}
+            onSelectGoal={picked => {
+              setActiveGoal(picked)
+              openSingleChat(picked.bot_id ?? selectedBotId, picked.session_id, picked.project_id ?? activeProjectId ?? null)
+            }}
+            onConfirmGoal={handleConfirmGoal}
+            onPatchGoal={handlePatchGoal}
+            onSendDecisionMessage={replyText => {
+              void sendMessage(replyText)
+            }}
+            onClose={() => setGoalPanelCollapsed(true)}
+          />
+        </div>
+      )}
       <GroupModal
         open={editMembersOpen && !!activeGroup}
         mode="edit"

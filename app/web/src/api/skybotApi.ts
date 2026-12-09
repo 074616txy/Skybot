@@ -16,6 +16,10 @@ import type {
   ChannelQuotaSummary,
   ChatStreamRequest,
   CustomEmojiItem,
+  GoalCreatePayload,
+  GoalListResponse,
+  GoalPatchPayload,
+  GoalRecord,
   GroupChatRequest,
   GroupCreatePayload,
   GroupDetail,
@@ -1139,4 +1143,92 @@ export async function runAutomationNowApi(automationId: string): Promise<Automat
     method: 'POST',
   })
   return parseJsonOrThrow<AutomationRunNowResponse>(res)
+}
+
+// ── B3-3: /goal Goals API ───────────────────────────────────────────────
+
+export async function fetchGoals(params?: {
+  project_id?: string
+  stage?: string
+  session_id?: string
+}): Promise<GoalListResponse> {
+  if (USE_MOCK) {
+    return {
+      goals: [],
+      counts: {
+        total: 0,
+        aligning: 0,
+        awaiting_confirm: 0,
+        running: 0,
+        needs_you: 0,
+        reviewing: 0,
+        done: 0,
+      },
+    }
+  }
+  const qs = new URLSearchParams()
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  if (params?.stage) qs.set('stage', params.stage)
+  if (params?.session_id) qs.set('session_id', params.session_id)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await fetch(`/api/goals${suffix}`)
+  return parseJsonOrThrow<GoalListResponse>(res)
+}
+
+export async function createGoalApi(payload: GoalCreatePayload): Promise<GoalRecord> {
+  const res = await fetch('/api/goals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<GoalRecord>(res)
+}
+
+export async function fetchGoalDetail(goalId: string): Promise<GoalRecord> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(goalId)}`)
+  return parseJsonOrThrow<GoalRecord>(res)
+}
+
+export async function updateGoalApi(goalId: string, payload: GoalPatchPayload): Promise<GoalRecord> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(goalId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<GoalRecord>(res)
+}
+
+export async function confirmGoalApi(
+  goalId: string,
+  expectedSpecVersion?: number | null,
+): Promise<GoalRecord> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(goalId)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(
+      expectedSpecVersion !== undefined && expectedSpecVersion !== null
+        ? { expected_spec_version: expectedSpecVersion }
+        : {},
+    ),
+  })
+  return parseJsonOrThrow<GoalRecord>(res)
+}
+
+export async function syncGoalFromChatApi(
+  goalId: string,
+  payload: { user_message: string; assistant_message: string },
+): Promise<GoalRecord> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(goalId)}/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<GoalRecord>(res)
+}
+
+export async function deleteGoalApi(goalId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(goalId)}`, {
+    method: 'DELETE',
+  })
+  return parseJsonOrThrow<{ deleted: boolean; id: string }>(res)
 }

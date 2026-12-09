@@ -1109,7 +1109,10 @@ export function ChatComposer({
   const hasQueuedItems = (queueState?.items.length ?? 0) > 0
   const hasDraftPayload = !!input.trim() || pendingAttachments.length > 0
   const showRunningQueueActions = !!(running && isSingleChat && onEnqueue && hasDraftPayload)
-  const showCompactHint = !!isSingleChat && !running && /^\/(c(o(m(p(a(c(t)?)?)?)?)?)?)?$/i.test(input.trim())
+  const trimmedSlash = input.trim()
+  const showCompactHint = !!isSingleChat && !running && /^\/(c(o(m(p(a(c(t)?)?)?)?)?)?)?$/i.test(trimmedSlash)
+  const showGoalHint = !!isSingleChat && !running && /^\/(g(o(a(l)?)?)?)?$/i.test(trimmedSlash)
+  const showSlashMenu = showCompactHint || showGoalHint
   const recMins = String(Math.floor(recordingSeconds / 60)).padStart(2, '0')
   const recSecs = String(recordingSeconds % 60).padStart(2, '0')
 
@@ -1119,6 +1122,11 @@ export function ChatComposer({
     setHistoryIdx(-1)
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = ''
+  }
+
+  function triggerGoalSlash() {
+    if (running || disabled) return
+    fillTextAndFocus('/goal ', -1)
   }
 
   return (
@@ -1210,18 +1218,31 @@ export function ChatComposer({
         </div>
       )}
       <div className="relative max-w-[1200px] w-full mx-auto px-12 bg-[#161616] border border-[#262626] focus-within:border-zinc-600 rounded-2xl p-3 transition-colors">
-        {showCompactHint && (
-          <div className="absolute left-12 bottom-full mb-2 w-72 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+        {showSlashMenu && (
+          <div className="absolute left-12 bottom-full mb-2 w-80 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
             <div className="px-2 py-1 text-[10.5px] text-zinc-500">斜杠指令</div>
-            <button
-              type="button"
-              data-slash-compact="true"
-              onMouseDown={e => { e.preventDefault(); triggerCompactSlash() }}
-              className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-[12px] text-[#10B981]">/compact</span>
-              <span className="text-[11px] text-zinc-400">压缩历史上下文并释放 token</span>
-            </button>
+            {showCompactHint && (
+              <button
+                type="button"
+                data-slash-compact="true"
+                onMouseDown={e => { e.preventDefault(); triggerCompactSlash() }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
+              >
+                <span className="font-mono text-[12px] text-[#10B981]">/compact</span>
+                <span className="text-[11px] text-zinc-400">压缩历史上下文并释放 token</span>
+              </button>
+            )}
+            {showGoalHint && (
+              <button
+                type="button"
+                data-slash-goal="true"
+                onMouseDown={e => { e.preventDefault(); triggerGoalSlash() }}
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors cursor-pointer"
+              >
+                <span className="font-mono text-[12px] text-[#10B981]">/goal</span>
+                <span className="text-[11px] text-zinc-400">开启目标空间与只读活规格</span>
+              </button>
+            )}
           </div>
         )}
         {mentionCandidates.length > 0 && (

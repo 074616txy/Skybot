@@ -56,6 +56,12 @@ from app.core.secrets_vault import (
 )
 from app.core.session_manager import SessionManager
 from app.core.session_queue import session_queue
+from app.goals import (
+    GoalConflictError,
+    GoalNotFoundError,
+    GoalStore,
+    GoalValidationError,
+)
 from app.groups import (
     GroupAlreadyExistsError,
     GroupNotFoundError,
@@ -115,6 +121,14 @@ from app.schemas.automations import (
     AutomationPatchRequest,
     AutomationRecord,
     AutomationRunNowResponse,
+)
+from app.schemas.goals import (
+    GoalConfirmRequest,
+    GoalCreateRequest,
+    GoalListResponse,
+    GoalPatchRequest,
+    GoalRecord,
+    GoalSyncRequest,
 )
 from app.schemas.bots import (
     BotCreateRequest,
@@ -445,6 +459,41 @@ automation_scheduler = AutomationScheduler(
     _execute_automation_turn,
     inbox_store=inbox_store,
 )
+
+# B3-3：/goal 目标空间存储（data/goals/goals.json）
+goal_store = GoalStore()
+
+
+def _attach_goal_space_prompt(base_prompt: str | None, session_id: str | None) -> str | None:
+    """若当前会话绑定了活跃 Goal，向系统提示追加只读活规格与增量同步规范。"""
+    if not session_id:
+        return base_prompt
+    try:
+        goal = goal_store.find_by_session_id(session_id)
+    except Exception:
+        goal = None
+    if not goal or goal.get("stage") == "done":
+        return base_prompt
+    spec = goal.get("spec") or {}
+    criteria_lines = "\n".join(
+        f"  - [{c.get('status', 'pending')}] {c.get('text', '')}"
+        for c in (spec.get("acceptance_criteria") or [])[:6]
+    )
+    task_lines = "\n".join(
+        f"  - {t.get('id')}: {t.get('title')} ({t.get('status')})"
+        for t in (goal.get("tasks") or [])[:8]
+    )
+    addon = (
+        "\n\n[目标空间 /goal 协作指引]\n"
+        f"- 当前目标：{goal.get('title')}（阶段：{goal.get('stage')}，规格 v{goal.get('spec_version')}）\n"
+        f"- 预期结果：{spec.get('outcome', '')}\n"
+        f"- 验收标准：\n{criteria_lines or '  - 待补充'}\n"
+        f"- 当前任务图：\n{task_lines or '  - 待拆解'}\n"
+        "- 如本轮对齐或执行更新了规格/范围/决策/任务进展，可在回复末尾附一段 "
+        "```skybot-goal-sync\n{\"stage\":\"awaiting_confirm|running|needs_you|reviewing\",\"decisions\":[...],\"open_questions\":[...]}\n``` "
+        "供右侧只读活规格面板自动同步；仅在涉及范围/安全/权限或不可逆决策时暂停并标出 needs_you。"
+    )
+    return (base_prompt or "").rstrip() + addon
 
 
 def _resolve_bot_name(bot_id: str | None) -> str | None:
@@ -3049,6 +3098,101 @@ async def run_automation_now_api(automation_id: str):
     return {"automation": updated, "run": run_entry}
 
 
+# ---------- B3-3：/goal 目标空间编排接口 ----------
+
+
+@app.get("/api/goals", response_model=GoalListResponse)
+def list_goals_api(
+    project_id: str | None = None,
+    stage: str | None = None,
+    session_id: str | None = None,
+):
+    items, counts = goal_store.list_goals(
+        project_id=project_id,
+        stage=stage,
+        session_id=session_id,
+    )
+    return {"goals": items, "counts": counts}
+
+
+@app.post("/api/goals", response_model=GoalRecord, status_code=201)
+def create_goal_api(request: GoalCreateRequest):
+    payload = request.model_dump()
+    sid = (payload.get("session_id") or "").strip() or None
+    if sid and not payload.get("recent_messages"):
+        try:
+            detail = sessions.get_session_detail(sid)
+            msgs = list(detail.get("messages") or [])
+            if msgs:
+                payload["recent_messages"] = msgs[-6:]
+        except Exception:
+            pass
+    try:
+        created = goal_store.create_goal(payload)
+    except GoalValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    try:
+        sessions.set_session_meta(
+            created["session_id"],
+            bot_id=created.get("bot_id"),
+            project_id=created.get("project_id"),
+            title=f"Goal · {created['title']}",
+        )
+    except Exception:
+        pass
+    return created
+
+
+@app.get("/api/goals/{goal_id}", response_model=GoalRecord)
+def get_goal_api(goal_id: str):
+    goal = goal_store.get_goal(goal_id)
+    if goal is None:
+        raise HTTPException(status_code=404, detail=f"Goal {goal_id!r} 不存在")
+    return goal
+
+
+@app.patch("/api/goals/{goal_id}", response_model=GoalRecord)
+def update_goal_api(goal_id: str, request: GoalPatchRequest):
+    patch = request.model_dump(exclude_unset=True)
+    try:
+        return goal_store.update_goal(goal_id, patch)
+    except GoalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except GoalValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/goals/{goal_id}/confirm", response_model=GoalRecord)
+def confirm_goal_api(goal_id: str, request: GoalConfirmRequest | None = None):
+    expected = request.expected_spec_version if request else None
+    try:
+        return goal_store.confirm_goal(goal_id, expected_spec_version=expected)
+    except GoalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except GoalConflictError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/goals/{goal_id}/sync", response_model=GoalRecord)
+def sync_goal_api(goal_id: str, request: GoalSyncRequest):
+    try:
+        return goal_store.sync_from_conversation(
+            goal_id,
+            user_message=request.user_message,
+            assistant_message=request.assistant_message,
+        )
+    except GoalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.delete("/api/goals/{goal_id}")
+def delete_goal_api(goal_id: str):
+    if not goal_store.delete_goal(goal_id):
+        raise HTTPException(status_code=404, detail=f"Goal {goal_id!r} 不存在")
+    return {"deleted": True, "id": goal_id}
+
+
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------
 
 
@@ -3516,7 +3660,10 @@ def chat_stream(request: ChatRequest):
         project_id=request.project_id,
     )
     wt_path, wt_branch = _prepare_session_worktree(request)
-    effective_prompt = _resolve_system_prompt(request)
+    effective_prompt = _attach_goal_space_prompt(
+        _resolve_system_prompt(request),
+        request.session_id,
+    )
     explicit_override = request.system_prompt is not None and bool(request.system_prompt.strip())
     effective_context = _merge_project_context(
         request.project_id,

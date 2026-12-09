@@ -1184,3 +1184,119 @@ export interface AutomationRunNowResponse {
   automation: AutomationRecord
   run: AutomationRunRecord
 }
+
+// ── B3-3: /goal 目标空间编排 ────────────────────────────────────────────
+
+export type GoalStage =
+  | 'aligning'
+  | 'awaiting_confirm'
+  | 'running'
+  | 'needs_you'
+  | 'reviewing'
+  | 'done'
+
+export type GoalTaskStatus =
+  | 'pending'
+  | 'running'
+  | 'blocked'
+  | 'needs_you'
+  | 'done'
+  | 'failed'
+
+export type GoalCriterionStatus = 'pending' | 'verified' | 'failed'
+
+export type GoalAction =
+  | 'request_confirm'
+  | 'pause_needs_you'
+  | 'resume_running'
+  | 'enter_review'
+  | 'complete'
+
+export interface GoalCriterion {
+  id: string
+  text: string
+  status: GoalCriterionStatus
+  evidence?: string | null
+}
+
+export interface GoalSpec {
+  outcome: string
+  acceptance_criteria: GoalCriterion[]
+  scope: string[]
+  out_of_scope: string[]
+  decisions: string[]
+  open_questions: string[]
+}
+
+export interface GoalTask {
+  id: string
+  title: string
+  status: GoalTaskStatus
+  depends_on: string[]
+  blocked_count: number
+  is_critical: boolean
+  evidence: string
+  artifact_links: string[]
+  verification_result?: string | null
+  blocking_reason?: string | null
+}
+
+export interface GoalRecord {
+  id: string
+  title: string
+  stage: GoalStage
+  spec_version: number
+  confirmed_spec_version?: number | null
+  spec: GoalSpec
+  tasks: GoalTask[]
+  session_id: string
+  bot_id?: string | null
+  project_id?: string | null
+  blocked_total: number
+  needs_you_prompt?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface GoalCounts {
+  total: number
+  aligning: number
+  awaiting_confirm: number
+  running: number
+  needs_you: number
+  reviewing: number
+  done: number
+}
+
+export interface GoalListResponse {
+  goals: GoalRecord[]
+  counts: GoalCounts
+}
+
+export interface GoalCreatePayload {
+  goal_text: string
+  title?: string | null
+  session_id?: string | null
+  bot_id?: string | null
+  project_id?: string | null
+  recent_messages?: Array<{ role: string; content: string }>
+}
+
+export interface GoalPatchPayload {
+  title?: string
+  stage?: GoalStage
+  spec?: GoalSpec
+  tasks?: GoalTask[]
+  needs_you_prompt?: string | null
+  action?: GoalAction
+  task_id?: string
+  task_status?: GoalTaskStatus
+  task_evidence?: string
+  artifact_link?: string
+  verification_result?: string
+  blocking_reason?: string | null
+  criterion_id?: string
+  criterion_status?: GoalCriterionStatus
+  criterion_evidence?: string
+  decision_reply?: string
+}
