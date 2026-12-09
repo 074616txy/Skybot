@@ -1066,3 +1066,121 @@ export interface UsageCallsResponse {
   offset: number
   calls: UsageCallRecord[]
 }
+
+// ── B3-2: Automations Engine ────────────────────────────────────────────
+
+export type AutomationScheduleType = 'cron' | 'once'
+export type AutomationStatus = 'active' | 'paused' | 'needs_attention' | 'archived'
+export type AutomationChannel = 'default' | 'local_cli' | 'api'
+export type AutomationAction = 'pause' | 'resume' | 'archive' | 'restore' | 'reset_failures'
+
+export interface AutomationRunRecord {
+  id: string
+  trigger: 'scheduled' | 'manual'
+  status: 'ok' | 'error'
+  started_at: string
+  finished_at: string
+  duration_ms: number
+  summary: string
+  error?: string | null
+  session_id: string
+}
+
+export interface AutomationRecord {
+  id: string
+  name: string
+  prompt: string
+  schedule_type: AutomationScheduleType
+  cron_expr?: string | null
+  run_at?: string | null
+  schedule_label: string
+  project_id?: string | null
+  project_name?: string | null
+  bot_id: string
+  bot_name?: string | null
+  model_id?: string | null
+  channel: AutomationChannel
+  cli_agent?: string | null
+  enabled: boolean
+  status: AutomationStatus
+  consecutive_failures: number
+  last_error?: string | null
+  session_id: string
+  next_run_at?: string | null
+  last_run_at?: string | null
+  paused_at?: string | null
+  completed_at?: string | null
+  archived_at?: string | null
+  archived_reason?: string | null
+  inbox_item_id?: string | null
+  storage_scope: 'global' | 'workspace'
+  storage_path_display: string
+  running: boolean
+  runs: AutomationRunRecord[]
+  created_at: string
+  updated_at: string
+}
+
+export interface AutomationCounts {
+  total: number
+  needs_attention: number
+  active: number
+  paused: number
+  archived: number
+}
+
+export interface AutomationListResponse {
+  automations: AutomationRecord[]
+  counts: AutomationCounts
+}
+
+export interface AutomationParseNLResponse {
+  name: string
+  prompt: string
+  schedule_type: AutomationScheduleType
+  cron_expr?: string | null
+  run_at?: string | null
+  schedule_label: string
+  project_id?: string | null
+  bot_id?: string | null
+  model_id?: string | null
+  channel: AutomationChannel
+  cli_agent?: string | null
+  next_run_at?: string | null
+  warnings: string[]
+}
+
+export interface AutomationCreatePayload {
+  name: string
+  prompt: string
+  schedule_type: AutomationScheduleType
+  cron_expr?: string | null
+  run_at?: string | null
+  project_id?: string | null
+  bot_id?: string | null
+  model_id?: string | null
+  channel?: AutomationChannel
+  cli_agent?: string | null
+  enabled?: boolean
+}
+
+export interface AutomationPatchPayload {
+  name?: string
+  prompt?: string
+  schedule_type?: AutomationScheduleType
+  cron_expr?: string | null
+  run_at?: string | null
+  project_id?: string | null
+  bot_id?: string | null
+  model_id?: string | null
+  channel?: AutomationChannel
+  cli_agent?: string | null
+  enabled?: boolean
+  status?: AutomationStatus
+  action?: AutomationAction
+}
+
+export interface AutomationRunNowResponse {
+  automation: AutomationRecord
+  run: AutomationRunRecord
+}

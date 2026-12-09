@@ -1,8 +1,10 @@
 import logging
+import os
 import shutil
 import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from typing import Any
@@ -20,6 +22,14 @@ from app.agents.local_cli import (
     resolve_effective_default_agent,
     stream_local_cli_chat,
     update_local_agents_config,
+)
+from app.automations import (
+    AutomationConflictError,
+    AutomationNotFoundError,
+    AutomationScheduler,
+    AutomationStore,
+    AutomationValidationError,
+    parse_natural_language_automation,
 )
 from app.bots import (
     BotAlreadyExistsError,
@@ -97,6 +107,15 @@ from app.tools.owner_ask import (
 )
 from app.tools.validation import run_with_validation
 from app.tools.workspace import resolve_sandbox_path
+from app.schemas.automations import (
+    AutomationCreateRequest,
+    AutomationListResponse,
+    AutomationParseNLRequest,
+    AutomationParseNLResponse,
+    AutomationPatchRequest,
+    AutomationRecord,
+    AutomationRunNowResponse,
+)
 from app.schemas.bots import (
     BotCreateRequest,
     BotListResponse,
@@ -187,7 +206,24 @@ logger = logging.getLogger(__name__)
 
 # FastAPI 入口：把 Skybot 暴露成 HTTP 接口，同时托管最小 Web UI。
 
-app = FastAPI(title="Skybot Agent")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    if os.environ.get("SKYBOT_DISABLE_SCHEDULER") != "1":
+        try:
+            automation_scheduler.start()
+        except Exception as exc:
+            logger.warning(f"[AutomationScheduler] 启动失败：{exc}")
+    try:
+        yield
+    finally:
+        try:
+            automation_scheduler.stop(timeout=2.0)
+        except Exception as exc:
+            logger.warning(f"[AutomationScheduler] 停止失败：{exc}")
+
+
+app = FastAPI(title="Skybot Agent", lifespan=_lifespan)
 
 # 会话管理器：按 session_id 隔离记忆。
 # 之前用全局单例 skybot=Skybot()，所有请求共享一份记忆（串台）。
@@ -212,6 +248,203 @@ proposal_store = BotProposalStore()
 # B2-4：自定义收藏表情 & 录屏/聊天附件本地持久化仓库
 custom_emoji_store = CustomEmojiStore()
 attachment_store = AttachmentStore()
+
+# B3-2：自动化引擎双边界存储 + 轻量本机时钟调度器
+automation_store = AutomationStore(project_store=project_store, bot_store=bot_store)
+
+
+def _execute_automation_turn(record: dict[str, Any]) -> tuple[bool, str]:
+    """执行单次自动化任务，续接其专属持久化会话，并严守互不自动回落铁律。"""
+    sid = str(record.get("session_id") or record.get("id") or "auto-default")
+    bot_id = str(record.get("bot_id") or "default")
+    project_id = str(record["project_id"]).strip() if record.get("project_id") else None
+    auto_name = str(record.get("name") or sid)
+
+    try:
+        sessions.set_session_meta(
+            sid,
+            bot_id=bot_id,
+            project_id=project_id,
+            title=f"自动化 · {auto_name}",
+        )
+    except ValueError:
+        sid = f"auto-{uuid.uuid4().hex[:8]}"
+        sessions.set_session_meta(
+            sid,
+            bot_id=bot_id,
+            project_id=project_id,
+            title=f"自动化 · {auto_name}",
+        )
+
+    skybot = sessions.get_session(sid, bot_id=bot_id, project_id=project_id)
+
+    bot_rec = None
+    try:
+        bot_rec = bot_store.get_bot(bot_id)
+    except Exception:
+        bot_rec = None
+
+    workspace_root = None
+    if project_id:
+        try:
+            proj = project_store.get_project(project_id)
+            if proj and proj.get("workspace_path"):
+                workspace_root = str(proj["workspace_path"]).strip() or None
+        except Exception:
+            workspace_root = None
+    if not workspace_root and bot_rec and bot_rec.get("write_scope"):
+        workspace_root = str(bot_rec["write_scope"]).strip() or None
+
+    perm = "accept_edits"
+    if bot_rec and bot_rec.get("permission_mode") and bot_rec["permission_mode"] != "same_as_chat":
+        perm = str(bot_rec["permission_mode"])
+
+    base_prompt = None
+    try:
+        base_prompt = bot_store.build_bot_system_prompt(bot_id)
+    except Exception:
+        base_prompt = None
+
+    eff_context = _merge_project_context(
+        project_id,
+        {"automation_id": record.get("id"), "automation_name": auto_name},
+    )
+
+    req_channel = str(record.get("channel") or "default")
+    bot_cli = str(bot_rec["cli_agent"]).strip() if (bot_rec and bot_rec.get("cli_agent")) else None
+    rec_cli = str(record["cli_agent"]).strip() if record.get("cli_agent") else None
+    bot_default_model = bot_rec.get("default_model") if bot_rec else None
+    req_model = str(record["model_id"]).strip() if record.get("model_id") else None
+
+    cli_agent_id: str | None = None
+    if req_channel == "local_cli":
+        cli_agent_id = rec_cli or bot_cli or resolve_effective_default_agent()
+        if not cli_agent_id:
+            return False, "当前自动化已指定「本机订阅账号」通道，但未检测到可用 CLI 代理，按防误扣费铁律不会自动回落到 API。"
+    elif req_channel == "api":
+        cli_agent_id = None
+    else:
+        if bot_cli:
+            cli_agent_id = bot_cli
+        else:
+            local_data = detect_local_agents()
+            ready_count = int(local_data.get("ready_count") or 0)
+            default_ch = quota_settings.get_default_channel(local_ready_count=ready_count)
+            bot_prov = str(bot_rec.get("provider") or "any") if bot_rec else "any"
+            if default_ch == "local_cli" and bot_prov == "any":
+                cli_agent_id = _effective_cli_agent_from(local_data) or resolve_effective_default_agent()
+                if not cli_agent_id:
+                    return False, "当前全局默认通道为「本机订阅账号」，但未检测到可用 CLI 代理，不会自动回落到 API。"
+
+    prompt_text = str(record.get("prompt") or "").strip() or auto_name
+
+    if cli_agent_id:
+        eff_prompt = _attach_proactive_guide(base_prompt, is_cli=True, explicit_override=False, bot_id=bot_id)
+        eff_model = req_model or (bot_default_model if cli_agent_id == bot_cli else None)
+
+        def _save_auto_cli(ans: str) -> None:
+            skybot.memory.add_user(prompt_text)
+            skybot.memory.add_assistant(ans)
+
+        stream = stream_local_cli_chat(
+            agent_id=cli_agent_id,
+            question=prompt_text,
+            history=skybot.memory.get_messages(),
+            system_prompt=eff_prompt,
+            user_context=eff_context,
+            bot_id=bot_id,
+            workspace_root=workspace_root,
+            permission_mode=perm,
+            model_id=eff_model,
+            approval_manager=approval_manager,
+            session_id=sid,
+            project_id=project_id,
+            on_complete=_save_auto_cli,
+        )
+        answer = ""
+        err_msg = ""
+        try:
+            for ev in stream:
+                if ev.get("type") == "done":
+                    answer = str(ev.get("answer") or "")
+                elif ev.get("type") == "error":
+                    err_msg = str(ev.get("message") or "本地 CLI 执行失败")
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        if err_msg and not answer:
+            return False, err_msg
+        return True, answer or "已完成定时任务"
+
+    # API 通道：同样严守防误扣费铁律
+    try:
+        profile = _resolve_profile(
+            req_model,
+            bot_id=bot_id,
+            ignore_bot_default_model=(req_channel == "api" and bool(bot_cli)),
+        )
+    except HTTPException as exc:
+        return False, str(exc.detail)
+
+    if not (profile.api_key or "").strip() or not (profile.base_url or "").strip():
+        if not req_model:
+            locked_prov = (
+                str(bot_rec.get("provider"))
+                if bot_rec and bot_rec.get("provider") not in (None, "", "any")
+                else None
+            )
+            fallback_profile = next(
+                (
+                    cand
+                    for cand in models.registry().values()
+                    if (cand.api_key or "").strip()
+                    and (cand.base_url or "").strip()
+                    and (not locked_prov or cand.provider == locked_prov)
+                ),
+                None,
+            )
+            if fallback_profile is not None:
+                profile = fallback_profile
+
+    if not (profile.api_key or "").strip() or not (profile.base_url or "").strip():
+        return False, "当前自动化需走「API 按量通道」，但服务端尚未配置可用 API 密钥，不会自动回落到本机订阅。"
+
+    api_prompt = _attach_proactive_guide(base_prompt, is_cli=False, explicit_override=False, bot_id=bot_id)
+    stream = skybot.stream_chat(
+        question=prompt_text,
+        user_context=eff_context,
+        profile=profile,
+        system_prompt=api_prompt,
+        bot_id=bot_id,
+        workspace_root=workspace_root,
+        permission_mode=perm,
+        approval_manager=approval_manager,
+        session_id=sid,
+        project_id=project_id,
+    )
+    answer = ""
+    err_msg = ""
+    try:
+        for ev in stream:
+            if ev.get("type") == "done":
+                answer = str(ev.get("answer") or "")
+            elif ev.get("type") == "error":
+                err_msg = str(ev.get("message") or "模型执行失败")
+    finally:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
+    if err_msg and not answer:
+        return False, err_msg
+    return True, answer or "已完成定时任务"
+
+
+automation_scheduler = AutomationScheduler(
+    automation_store,
+    _execute_automation_turn,
+    inbox_store=inbox_store,
+)
 
 
 def _resolve_bot_name(bot_id: str | None) -> str | None:
@@ -2701,6 +2934,119 @@ def api_usage_export_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="skybot-usage.csv"'},
     )
+
+
+# ---------- B3-2：自动化引擎接口（Automations） ----------
+
+
+@app.get("/api/automations", response_model=AutomationListResponse)
+def list_automations_api(
+    status: str | None = None,
+    project_id: str | None = None,
+    include_archived: bool = True,
+):
+    items, counts = automation_store.list_automations(
+        status=status,
+        project_id=project_id,
+        include_archived=include_archived,
+        running_ids=automation_scheduler.get_running_ids(),
+    )
+    return {"automations": items, "counts": counts}
+
+
+@app.post("/api/automations/parse-nl", response_model=AutomationParseNLResponse)
+def parse_automation_nl_api(request: AutomationParseNLRequest):
+    bots = bot_store.list_bots()
+    projects = project_store.list_projects()
+    try:
+        return parse_natural_language_automation(
+            request.text,
+            bots=bots,
+            projects=projects,
+            default_project_id=request.project_id,
+            default_bot_id=request.bot_id,
+        )
+    except AutomationValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/automations", response_model=AutomationRecord, status_code=201)
+def create_automation_api(request: AutomationCreateRequest):
+    try:
+        created = automation_store.create_automation(request.model_dump())
+    except VaultBoundaryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except AutomationValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        sessions.set_session_meta(
+            created["session_id"],
+            bot_id=created.get("bot_id"),
+            project_id=created.get("project_id"),
+            title=f"自动化 · {created['name']}",
+        )
+    except Exception:
+        pass
+    return created
+
+
+@app.patch("/api/automations/{automation_id}", response_model=AutomationRecord)
+def update_automation_api(automation_id: str, request: AutomationPatchRequest):
+    patch = request.model_dump(exclude_unset=True)
+    try:
+        updated = automation_store.update_automation(
+            automation_id,
+            patch,
+            running_ids=automation_scheduler.get_running_ids(),
+        )
+    except AutomationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except VaultBoundaryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except AutomationValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    # 若通过手动恢复/重置清空了失败，顺带解除关联的收件箱待办
+    if patch.get("action") in ("resume", "restore", "reset_failures") and updated.get("inbox_item_id"):
+        try:
+            inbox_store.append_timeline_entry(
+                str(updated["inbox_item_id"]),
+                actor="owner",
+                actor_name="主人",
+                text=f"已在自动化面板中恢复「{updated['name']}」。",
+                status_after="done",
+            )
+            updated = automation_store.update_automation(
+                automation_id,
+                {"inbox_item_id": None},
+                running_ids=automation_scheduler.get_running_ids(),
+            )
+        except Exception:
+            pass
+    return updated
+
+
+@app.delete("/api/automations/{automation_id}")
+def delete_automation_api(automation_id: str):
+    if automation_id in automation_scheduler.get_running_ids():
+        raise HTTPException(status_code=409, detail="该自动化正在执行中，请等待本轮完成后再删除")
+    deleted = automation_store.delete_automation(automation_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"自动化 {automation_id!r} 不存在")
+    return {"deleted": True, "id": automation_id}
+
+
+@app.post("/api/automations/{automation_id}/run-now", response_model=AutomationRunNowResponse)
+async def run_automation_now_api(automation_id: str):
+    try:
+        updated, run_entry = await run_in_threadpool(automation_scheduler.run_now, automation_id)
+    except AutomationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except AutomationConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except VaultBoundaryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"automation": updated, "run": run_entry}
 
 
 # ---------- 树苗阶段 #1：高危操作审批接口（Human-in-the-Loop） ----------

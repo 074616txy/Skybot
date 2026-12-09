@@ -272,6 +272,57 @@ class SessionManager:
             )
         return self.get_session_detail(session_id)
 
+    def set_session_meta(
+        self,
+        session_id: str,
+        *,
+        bot_id: str | None = None,
+        project_id: str | None = None,
+        title: str | None = None,
+    ) -> None:
+        """同步会话元信息（供自动化引擎等持久会话初始化可读标题与归属）。"""
+        self.store.validate_session_id(session_id)
+        if bot_id is not None:
+            self._session_bots[session_id] = bot_id
+        self._session_projects[session_id] = project_id
+        if title is not None:
+            self._session_titles[session_id] = title
+
+        detail = self.store.load_detail(session_id)
+        if detail is None:
+            self.store.save(
+                session_id,
+                [],
+                bot_id=self._session_bots.get(session_id),
+                project_id=self._session_projects.get(session_id),
+                title=self._session_titles.get(session_id),
+                session_kind="chat",
+                archived=False,
+            )
+        else:
+            cur_title = detail.get("title")
+            cur_bot = detail.get("bot_id")
+            cur_proj = detail.get("project_id")
+            if (
+                (title is not None and cur_title != title)
+                or (bot_id is not None and cur_bot != bot_id)
+                or cur_proj != project_id
+            ):
+                self.store.save(
+                    session_id,
+                    detail.get("messages") or [],
+                    bot_id=bot_id if bot_id is not None else cur_bot,
+                    project_id=project_id,
+                    title=title if title is not None else cur_title,
+                    session_kind=detail.get("session_kind") or "chat",
+                    inbox_item_id=detail.get("inbox_item_id"),
+                    parent_session_id=detail.get("parent_session_id"),
+                    forked_from_message_id=detail.get("forked_from_message_id"),
+                    worktree_path=detail.get("worktree_path"),
+                    worktree_branch=detail.get("worktree_branch"),
+                    archived=bool(detail.get("archived")),
+                )
+
     def get_session_detail(self, session_id: str) -> dict:
         """获取单个会话的历史消息（供前端刷新回放）；不存在时返回空消息结构。"""
         self.store.validate_session_id(session_id)

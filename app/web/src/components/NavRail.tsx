@@ -17,13 +17,13 @@ const CORE_NAV: { view: ActiveView; icon: React.ReactNode; label: string }[] = [
   { view: 'map',    icon: <Map           size={18} strokeWidth={1.75} />, label: '团队地图' },
 ]
 
-const WHEEL_ITEMS = [
+const WHEEL_ITEMS: { view?: ActiveView; icon: React.ReactNode; label: string }[] = [
   { icon: <Terminal size={16} strokeWidth={1.75} />, label: '终端' },
   { icon: <FileCode size={16} strokeWidth={1.75} />, label: '代码片段' },
   { icon: <Sparkles size={16} strokeWidth={1.75} />, label: '提示词库' },
   { icon: <Database size={16} strokeWidth={1.75} />, label: '数据源' },
   { icon: <Globe    size={16} strokeWidth={1.75} />, label: '网页收藏' },
-  { icon: <Workflow size={16} strokeWidth={1.75} />, label: '工作流' },
+  { view: 'note', icon: <Workflow size={16} strokeWidth={1.75} />, label: '自动化' },
 ]
 
 type TooltipState = { label: string; y: number } | null
@@ -129,18 +129,26 @@ export function PlacesRail({
                 WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 14%, black 86%, transparent)',
               }}
             >
-              {WHEEL_ITEMS.map((item, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  aria-label={item.label}
-                  onMouseEnter={e => showTooltip(e, item.label)}
-                  onMouseLeave={hideTooltip}
-                  className="w-9 h-9 flex-shrink-0 snap-start flex items-center justify-center rounded-full text-zinc-500 hover:text-zinc-100 hover:bg-[#222222] transition-colors"
-                >
-                  {item.icon}
-                </button>
-              ))}
+              {WHEEL_ITEMS.map((item, i) => {
+                const isWheelActive = Boolean(item.view && activeView === item.view)
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={item.label}
+                    onClick={() => { if (item.view) setActiveView(item.view) }}
+                    onMouseEnter={e => showTooltip(e, item.label)}
+                    onMouseLeave={hideTooltip}
+                    className={`w-9 h-9 flex-shrink-0 snap-start flex items-center justify-center rounded-full transition-colors ${
+                      isWheelActive
+                        ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/40'
+                        : 'text-zinc-500 hover:text-zinc-100 hover:bg-[#222222]'
+                    }`}
+                  >
+                    {item.icon}
+                  </button>
+                )
+              })}
             </div>
           </div>
 

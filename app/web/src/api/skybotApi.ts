@@ -1,5 +1,11 @@
 import type {
   ApprovalScope,
+  AutomationCreatePayload,
+  AutomationListResponse,
+  AutomationParseNLResponse,
+  AutomationPatchPayload,
+  AutomationRecord,
+  AutomationRunNowResponse,
   BotCreatePayload,
   BotProposalPayload,
   BotProposalResolveRequest,
@@ -1063,4 +1069,74 @@ export async function streamChat(
     if (terminal) void reader.cancel().catch(() => {})
     reader.releaseLock()
   }
+}
+
+// ── B3-2: Automations Engine API ────────────────────────────────────────
+
+export async function fetchAutomations(params?: {
+  status?: string
+  project_id?: string
+  include_archived?: boolean
+}): Promise<AutomationListResponse> {
+  if (USE_MOCK) {
+    return {
+      automations: [],
+      counts: { total: 0, needs_attention: 0, active: 0, paused: 0, archived: 0 },
+    }
+  }
+  const qs = new URLSearchParams()
+  if (params?.status) qs.set('status', params.status)
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  if (params?.include_archived === false) qs.set('include_archived', 'false')
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await fetch(`/api/automations${suffix}`)
+  return parseJsonOrThrow<AutomationListResponse>(res)
+}
+
+export async function parseAutomationNL(payload: {
+  text: string
+  project_id?: string | null
+  bot_id?: string | null
+}): Promise<AutomationParseNLResponse> {
+  const res = await fetch('/api/automations/parse-nl', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<AutomationParseNLResponse>(res)
+}
+
+export async function createAutomationApi(payload: AutomationCreatePayload): Promise<AutomationRecord> {
+  const res = await fetch('/api/automations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<AutomationRecord>(res)
+}
+
+export async function updateAutomationApi(
+  automationId: string,
+  payload: AutomationPatchPayload,
+): Promise<AutomationRecord> {
+  const res = await fetch(`/api/automations/${encodeURIComponent(automationId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<AutomationRecord>(res)
+}
+
+export async function deleteAutomationApi(automationId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/automations/${encodeURIComponent(automationId)}`, {
+    method: 'DELETE',
+  })
+  return parseJsonOrThrow<{ deleted: boolean; id: string }>(res)
+}
+
+export async function runAutomationNowApi(automationId: string): Promise<AutomationRunNowResponse> {
+  const res = await fetch(`/api/automations/${encodeURIComponent(automationId)}/run-now`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow<AutomationRunNowResponse>(res)
 }
