@@ -136,3 +136,61 @@ PUT /api/p1/studio/projects/alpha/bots/sky/memory/topics/经历 首次写入和 
 1. 收到 409 保留本地草稿和编辑前快照，GET 同一详情或正文。重复创建时先确认已有资源身份。
 2. 对照旧快照、本地修改和最新值合并，重叠修改请用户确认。latest_etag 为 null 且确认正文仍缺失时，可选择按首次创建处理。
 3. 用重读所得 etag 作为 expected_etag 提交合并后的完整 PUT，保存响应新版本。再次冲突则重复重读，禁止直接换版本覆盖。
+
+## WO-04 · POST /chat/stream
+
+同一路径接收 JSON。workspace_mode 缺省或 null 保持 P0 的路由行为、旧字段和 SSE，包括按 project_id 推断工程模式。显式 flow 或 studio 才启用以下规则。mode 仍表示 single/group，不用于选择空间。仅此流检查会话双向归属，非流式 /chat 不接入 P1 历史。
+
+### 三种请求
+
+Flow 必须指定个人 Bot。project_id 可缺省、null 或空串，非空（包括空白）返回 400 invalid_value。
+
+```json
+{"workspace_mode":"flow","bot_id":"sky","session_id":"flow-sky-01","question":"整理今天的想法"}
+```
+
+Studio 指定本项目 Bot。项目必须存在，目录须通过服务端围栏。
+
+```json
+{"workspace_mode":"studio","project_id":"alpha","bot_id":"dev","session_id":"alpha-dev-01","question":"列出项目文件"}
+```
+
+Studio 省略 bot_id 或传 null 时，只使用 alpha 当前的 default_manager_bot。未设置返回 422。显式空串或纯空白 Bot ID 不触发回退。
+
+```json
+{"workspace_mode":"studio","project_id":"alpha","session_id":"alpha-manager-01","question":"总结当前任务"}
+```
+
+- 各空间严格读取本域 bot.json、SOUL.md 和 MEMORY.md。允许空正文，不跨域查找。model_id 优先于 Bot 的 default_model，再取服务端默认档，必须与 Bot 绑定的 provider 相符。仅 API 通道，channel_override 可省略、null 或 api。
+- **禁止覆盖**。system_prompt、worktree_mode（含 main）、worktree_path、worktree_branch、write_scope、cli_agent_override 的任何非 null 值，以及 channel_override 为 local_cli，均返回 400 invalid_value。格式或枚举本身非法时先返回 422。user_context 只提供本轮背景，不能指定文件根、权限或工具。P1 不接旧 CLI、编排、知识库、MCP、共享审批授权或引导队列。
+- 每段会话分配独立 session_id，建议使用字母数字开头的短 UUID。缺省沿用 default，容易与既有会话冲突。同一 ID 的流串行处理，绑定数据根、空间、项目和有效 Bot，重启后保持。旧 P0 和 P1 不能互用 ID。切换项目、Bot、默认管理者或空间应换新 ID。中断后原绑定保留，已完成的历史可继续使用。
+
+### 权限和工具
+
+Flow 没有外部工程目录，只允许 local_calculate。Studio 以项目为上限，Bot 和请求只能收紧，取表中最靠上的有效档。same_as_chat 或未指定的请求继承，Bot 未存权限按 ask。服务端同时检查声明和实际调用。所有档都禁止 ws_write_file 和 ws_run_command，写入和命令留待 P2 审批。
+
+| Studio 项目档 | 请求或 Bot 对应值 | 此档生效时可以执行 |
+| --- | --- | --- |
+| own | own（仅请求） | local_calculate，工程读取需要审批，本流无审批通道 |
+| ask | ask | local_calculate，工程读取同样拒绝 |
+| accept-edits | accept_edits | local_calculate、ws_list_files、ws_read_file |
+| auto | auto_approve | 同上，仅允许工程内只读操作 |
+| full-access | full_access | 同上，仍禁止写与命令 |
+
+请求也接受左列拼写。读取仅限本项目规范根内相对路径，拒绝越界、链接和敏感路径。
+
+### 前端分流
+
+先判断 HTTP 状态和 Content-Type。显式 P1 开流前失败返回顶层 JSON，例如 `{"code":"ownership_error","message":"Invalid ownership or reference."}`，没有 detail。此时不启动 SSE 解析。无法识别模式的损坏请求体仍走原框架校验。
+
+| HTTP | code | 处理建议 |
+| --- | --- | --- |
+| 400 | invalid_value | 移除冲突字段、Flow 的项目或不兼容模型 |
+| 400 | unsafe_path | 检查 ID、项目根存在性、允许根、存储重叠和路径链接 |
+| 403 | ownership_error | 会话冲突请换 ID，归属错误、悬空管理者或存储权限枚举损坏请检查项目 |
+| 404 | not_found | 检查项目、指定 Bot 及两份文档是否存在 |
+| 422 | invalid_request | 修正类型、枚举、必填项或补齐默认管理者 |
+| 500 | internal_error | 服务端预检异常，保留输入 |
+| 503 | storage_not_configured | 检查 SKYBOT_P1_DATA_ROOT 和 SKYBOT_P1_WORKSPACE_BASE，Flow 同样需要有效配置 |
+
+HTTP 200 且 text/event-stream 时按 UTF-8 空行切帧，读取 event 和 data JSON。按 run_id、有效 bot_id 关联 status、delta 和 trace。工具拒绝表现为 trace.item.type 为 error，本轮仍可能继续。done 才确认成功。顶层 SSE error 表示本轮失败，展示 message，保留已显示片段，结束加载，不再等待 done，HTTP 状态不会改写。连接提前结束也不能当作成功，重试前先确认是否已收到完整结果。

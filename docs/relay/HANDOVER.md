@@ -2,9 +2,9 @@
 
 项目根目录为 D:\Develop\UnSky-Agent\skybot-agent。
 
-- 当前工单为 WO-03：P1-B 双空间 REST CRUD 与前端契约
-- 上一工单 WO-02 已验收结单
-- 当前状态为「WO-03 阶段二已交付，待验收」
+- 当前工单为 WO-04：P1-C /chat/stream 接入 workspace_mode
+- 上一工单 WO-03 已验收结单
+- 当前状态为「WO-04 阶段二已交付，待验收」
 
 ## 排队顺序
 
@@ -222,6 +222,8 @@ Pydantic 字段如下，+ 表示展平，? 表示可为 null，字段均必传�
 
 Skyron 转达架构评审【放行】，准予阶段二施工，返工 0/2 轮。限第三节六文件，main 仅在静态挂载前导入并挂载一次。实现 30 操作，根配置取 SKYBOT_P1_DATA_ROOT、SKYBOT_P1_WORKSPACE_BASE，缺失或非法工作区根须实测 503 和配置指引。局部统一错误，422 顶层 invalid_request 无 detail。紫璃契约覆盖配置、全表、字段枚举、示例、错误与 409 合并。核对 OpenAPI 和 main AST，按 API、存储、Provider 顺序离线隔离复验并记录结果。保护既有改动，不触碰真实数据、凭证、旧业务、旧测试、依赖或前端，不提交推送。
 
+架构验收【通过 · 结单】。30 个 REST 操作与 OpenAPI 及 docs/p1-api-contract.md 对齐，main AST 核对确认既有路由不变。API 19、存储 41、Provider 37 通过，普通 symlink 因 Windows 权限跳过，junction 已验证。范围受控。
+
 ### 六、交付记录
 
 新增 app/p1_router.py、app/schemas/p1.py、tests/test_p1_api.py、docs/p1-api-contract.md。app/main.py 仅在 /ui/static 前导入和挂载一次，更新本页。git status -s 如下，skybot-api-layer.txt 为施工前已有，未修改。
@@ -247,3 +249,82 @@ Windows 离线禁用 dotenv、第三方 pytest 插件自动加载、缓存和字
 | .venv\Scripts\python -m pytest -q tests/test_llm_provider.py | 37 | 0 | 0 | 0 | 3.11s |
 
 普通 symlink 因 Windows 创建权限跳过，junction 已实测。未启动主应用、运行旧路由或全量测试、前端联调、真实 Provider 请求或 POSIX 验证。未匹配路径和方法仍由框架处理。部署需预建允许根，旧测试挂账及 WO-04 流式接入仍待后续处理。未提交推送。
+
+## WO-04 · P1-C /chat/stream 接入 workspace_mode
+
+### 一、现有 /chat/stream 与 Agent 上下文现状
+
+依 docs/project-brief.md 的「单助手台前、团队幕后」，本单只接单条流的空间上下文。app/schemas/chat.py 的 ChatRequest 已有可空 Literal workspace_mode，mode 另表单聊/群聊。app/main.py:4413 起先 sessions.get_session，再推断模式、解析旧项目和 worktree，分 CLI/API。_resolve_system_prompt 允许请求覆盖，_resolve_permission_mode 读旧 permission_level，均不能直接用于显式 P1。
+
+app/core/session_manager.py:get_session 只按 session_id 缓存，app/memory/session_store.py 按同名 JSON 恢复，load_detail 会读消息。app/agents/skybot.py:239–346 将人设、用户背景、历史拼入 messages，默认加载计算器、知识库、MCP 和附加工具。:624–750 先做硬拦截、审批，再尝试 turn_tool_executor，最后 _execute_tool 调 app/tools/workspace.py:execute_workspace_tool。只改提示词或工具列表无法隔离执行。
+
+### 二、双空间请求语义、隔离与错误设计
+
+- 在 get_session 前按原始 workspace_mode 分支。缺省/null 除拒绝已绑定 P1 的会话外，原样走 P0，包括 default、project_id 推断、覆盖参数、CLI/API、SSE 及原校验错误。仅显式 P1 调用可覆盖的惰性工厂，调用 p1_router.get_store(get_data_root(), get_workspace_base())，不把 Store 直接挂到共用入口。沿用默认根和多根规则。
+- Flow 拒绝任何非空 project_id（含空白），空串归 None，必填非空 bot_id。用 Space(None) 和 Ref 逐一 read Kind.BOT、SOUL、MEMORY，即 bot.json、SOUL.md、MEMORY.md。workspace_root=None，权限 own，仅 local_calculate。
+- Studio 要求合法非空 project_id。先读 Space(pid) 的 Kind.PROJECT，沿用 SpaceStore._parents/_validate 的归属、管理者引用及项目权限枚举校验。取 validate_workspace(Path(workspace_root), store.workspace_base, data_root=store.data_root) 的规范结果，另拒绝与独立会话目录相互包含。bot_id 缺省/null 才取本项目 default_manager_bot，管理者为空或显式空白 ID 均拒绝。只在该 Space 读同样三文件，任何缺失不初始化、不查个人、其他项目或旧库。
+- 每轮冻结空间、有效 ID、三份 Snapshot.value、根和权限。按角色、SOUL、MEMORY 分段形成 system_prompt，空文档保留标题，用户背景独立。模型按 model_id、Bot.default_model、服务端默认顺序解析 API 档并校验 provider 匹配，禁止 CLI 回落。拒绝人设覆盖、worktree、write_scope、local_cli 和 CLI 指定项。绕开旧项目注入、Git、共享 steer、审批授权、编排工具、收件箱及旧项目审计写入。
+- Studio 以项目 permission_mode 为上限，Bot 和请求仅可收紧，same_as_chat 继承，Bot 缺档按 ask。统一到 own < ask < accept_edits < auto_approve < full_access（映射 accept-edits、auto、full-access）。新建每请求 Skybot，将根、模式、有效权限及 ID 显式传到 stream_chat、_run_stream_tool_call 和 _execute_tool。P1 跳过 _load_tools 和临时执行器，定义和分发共用白名单。Studio 仅计算器及 ws_list_files、ws_read_file，暂禁写和命令。沿用 core/approvals.py 两道检查，own/ask 对读取也需审批，本单无独立审批通道，拒绝并返回 trace，其他档才开放读。执行前复验工作区及 resolve_sandbox_path，拒绝链接、越界和敏感路径。禁止修改全局工具表、缓存 Agent 或进程 cwd。
+- 会话拟在 sessions.store.base_dir 下独立子目录按安全 ID 摘要存归属和历史，独立于 P1 配置，P0 仅查绑定及加锁。沿用 validate_session_id，按文件系统别名归一锁键，拒绝路径链接。两分支共享每 ID 进程内锁及跨进程文件锁，预检至响应关闭全程持有，异常、断连、未开始迭代也释放。同 ID 等待后重验。先只查归属索引、旧 JSON 是否存在和 LRU 占用，旧记录无标记一律 P0，拒绝 P1 接管。已有 P1 先比模式、项目、显式 Bot 和规范 P1 数据根，管理者解析后再核有效 Bot，缺损或冲突拒绝。全部预检通过才原子绑定 (data_root, mode, project_id, effective_bot_id) 并加载隔离历史。请求内 SessionMemory 仅成功 done 发出前原子保存完整轮次，失败保留绑定和旧历史。其他端点不接入该历史，范围限本流。
+
+开流前按 p1_router.P1Route 的顶层 code/message（无 detail）返回。流专用 APIRoute 仅对显式非 null 模式转换校验异常，P0 原样抛回。
+
+| HTTP | code | 条件 |
+| --- | --- | --- |
+| 422 | invalid_request | 非法 workspace_mode、类型或枚举、缺必填 ID、空 ID、无默认管理者 |
+| 400 | invalid_value | Flow 带项目、冲突覆盖项或不兼容模型 |
+| 400 | unsafe_path | 非法键、工作区不存在或越界、链接、与存储重叠 |
+| 403 | ownership_error | 双向跨空间、跨项目或换 Bot 复用会话，元数据错属、损坏、非法存储权限、管理者悬空引用 |
+| 404 | not_found | 项目、直接查找的 Bot 或任一文档缺失，外域同名也不探测 |
+| 503 | storage_not_configured | 允许根未配置且默认不可用、配置非法或存储初始化失败，含 Flow |
+| 500 | internal_error | 其他内部故障，隐藏路径及敏感信息 |
+
+返回 StreamingResponse 后保持 _sse 的 UTF-8 event/data、响应头、run_id 和有效 bot_id，沿用 status/delta/trace/done。工具拒绝走 trace，Provider 或保存失败终止为 error，保留已发片段，不补 done、不改 HTTP。沿用线程池取事件及 finally 关闭上游。
+
+### 三、拟建/拟改文件清单与最小改动点
+
+- app/main.py 仅流入口局部路由包装、分支和响应清理。app/schemas/chat.py 复用现有字段，仅补流专用组合校验，保持 /chat 不变。
+- 新增 app/stream_context.py 负责惰性工厂、预检和不可变上下文，app/stream_session.py 封装上述归属锁和历史。app/agents/skybot.py 仅流式路径增加可选策略及执行前检查，默认逻辑不变。
+- 新增 tests/test_p1_chat_stream.py。阶段二补 docs/p1-api-contract.md 供紫璃使用，含请求示例、会话冲突、权限限制、错误和 SSE。沿用现有公开接口，无需改 space_paths.py、space_store.py、p1_router.py、旧测试或依赖。
+
+### 四、阶段二离线验证与必测负面反例
+
+1. 禁用 dotenv、外网和启动副作用，导入前隔离全部存储构造，独立 FastAPI 挂同一流路由，dependency_overrides 注入 tmp_path 工厂和会话目录，Mock Provider。旧库、MCP、CLI 设误调用即失败的桩。缺省/null 对比 P0 入参、旧项目推断、CLI/API、校验和逐帧 SSE，断言 P1 工厂零调用。
+2. Flow、Studio 显式及默认管理者分别跑通。个人和两项目放同名 Bot 与不同哨兵，核 Provider 实收角色、SOUL/MEMORY、历史、模型、工具和事件 ID。真实调用计算器与临时工程读文件，捕获执行端根和权限，验证各档、别名、降权及无审批拒绝。
+3. 逐行覆盖上表，逐个删除三文件、伪造归属、篡改权限、穿越、junction、根重叠、默认根缺失。断言 JSON 非 SSE、无历史加载或写入、无 Provider 调用。伪造未声明工具、越界读、写、命令、MCP 和请求提权，检查外部哨兵不变。
+4. 覆盖旧磁盘和仅缓存会话、重启恢复、P0 双向冲突、Flow/Studio 互换、跨项目、换 Bot、默认管理者变化、并发抢占同 ID 与异 ID 交错。验证断连、上游异常、保存失败的终帧、无残轮及锁释放。仅离线验证，不修旧测试。
+
+### 五、评审记录
+
+Skyron 转达架构评审【放行】，准予阶段二施工，返工 0/2 轮。限第三节及本页八文件，完整落实双空间、P0 兼容、工具与会话隔离。跨进程锁从预检持有至响应关闭，Windows 实测客户端断连、上游异常、未迭代关闭，断言立即释放、同 ID 可复用且临时目录无句柄占用。紫璃契约补三例、禁用字段及 400、各档只读工具行为、P2 审批边界和 HTTP/SSE 分流。临时根 Mock 离线按流、API、存储、Provider 顺序验证，修复后按序复验，记录差异、计数耗时及限制。禁止越界、触碰真实数据和凭证、提交推送。
+
+### 六、交付记录
+
+新增 app/stream_context.py（流入口、惰性配置、空间预检与只读工具策略）、app/stream_session.py（跨进程锁、归属、独立历史及响应清理）、tests/test_p1_chat_stream.py。app/main.py 仅调整流注册，app/schemas/chat.py 补流专用组合校验，app/agents/skybot.py 在流式工具声明和执行处应用策略。补 docs/p1-api-contract.md 三例及联调边界，更新本页。git status -s 如下，skybot-api-layer.txt 为施工前已有，未改。
+
+```text
+ M app/agents/skybot.py
+ M app/main.py
+ M app/schemas/chat.py
+ M docs/p1-api-contract.md
+ M docs/relay/HANDOVER.md
+?? app/stream_context.py
+?? app/stream_session.py
+?? skybot-api-layer.txt
+?? tests/test_p1_chat_stream.py
+```
+
+Windows，两轮均按下表从上至下执行，禁用 dotenv、自动加载 pytest 插件、缓存及字节码。首轮流测试缺 CLI 后处理替身，HTTP 读取迭代器提前释放，API 挂载断言发现多一次 include_router。补桩并持有迭代器至主动断连，改用原 app.post 注册并局部设置校验，补阻塞读取、根重叠、默认配置及损坏绑定等测试。计数顺序为通过 / 跳过 / 失败，均无收集或执行错误。
+
+| 命令 | 首轮 | 耗时 | 最终复验 | 耗时 |
+| --- | --- | ---: | --- | ---: |
+| .venv\Scripts\python -m pytest -q tests/test_p1_chat_stream.py | 60 / 0 / 2 | 122.58s | 68 / 0 / 0 | 35.65s |
+| .venv\Scripts\python -m pytest -q tests/test_p1_api.py | 18 / 0 / 1 | 19.11s | 19 / 0 / 0 | 5.83s |
+| .venv\Scripts\python -m pytest -q tests/test_space_store.py | 41 / 1 / 0 | 11.14s | 41 / 1 / 0 | 8.68s |
+| .venv\Scripts\python -m pytest -q tests/test_llm_provider.py | 37 / 0 / 0 | 23.27s | 37 / 0 / 0 | 25.43s |
+
+独立 FastAPI、临时根和 Mock Provider。AST 提取原 P0 处理函数，隔离旧依赖，缺省/null 在 API 与 CLI 桩下逐字节 SSE 一致，未调用 P1 存储工厂。静态核对移除流注册差异后 main AST 与 HEAD 一致，Skybot.chat 不变。三段新增 JSON 均可解析。双空间实测同名 Bot 上下文、管理者回退、跨域拒绝、并发、权限及临时工程读工具，Windows junction 已覆盖，存储套件普通 symlink 跳过。
+
+Uvicorn 仅监听 127.0.0.1，HTTPX 收到 delta 后断开，正常出片与阻塞读取两种场景均在 1 秒断言窗口内释放。另测上游异常、保存失败和响应未迭代直接 aclose。持有时独立 Python 进程非阻塞抢锁失败，关闭后进程内和独立进程均可立即取锁，同 ID 重发成功，无残轮，临时会话目录可直接删除。阻塞中的同步 Provider 要等本次 next 返回才能关闭生成器，断连后旧线程无权保存历史。
+
+未启动主应用、访问真实数据或上游、前端联调、跑全量及 POSIX 测试，未验证多服务实例实流或恶意并发替换文件。会话锁限本流协作方，P1 历史未接旧会话管理。Studio 写入和命令待 P2，own/ask 缺审批通道时拒绝工程读。旧测试挂账不动，未提交推送。

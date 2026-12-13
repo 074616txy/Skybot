@@ -4409,7 +4409,6 @@ def _next_event(stream):
         return _STREAM_END
 
 
-@app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
     """流式聊天：同一套 ChatRequest，事件流回传 status / delta / trace / done / error。
 
@@ -4883,8 +4882,10 @@ def chat_stream(request: ChatRequest):
     )
 
 
+from app.stream_context import install_stream
 from app.p1_router import router as p1_router
 
+install_stream(app, app.post("/chat/stream"), sessions, chat_stream, _sse)
 app.include_router(p1_router)
 
 # ---------- 最小 Web UI ----------

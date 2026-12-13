@@ -179,9 +179,13 @@ class Skybot:
         *,
         workspace_mode: str | None = None,
         permission_mode: str | None = None,
+        stream_policy=None,
     ) -> ToolOutcome:
+        if stream_policy is not None:
+            if not stream_policy.allows(name, arguments, workspace_root, workspace_mode, permission_mode):
+                return ToolOutcome(False, "当前空间不允许此工具或路径。")
         # 优先交给上层扩展工具（例如 P2 群聊编排挂载的 local_handoff）
-        if callable(self._extra_tool_executor):
+        if stream_policy is None and callable(self._extra_tool_executor):
             custom = self._extra_tool_executor(name, arguments)
             if custom is not None:
                 return custom
@@ -303,6 +307,7 @@ class Skybot:
         user_git_commit: str | None = None,
         turn_config: dict | None = None,
         workspace_mode: str | None = None,
+        stream_policy=None,
     ):
         """流式对话：生成器，逐个 yield 事件字典。
 
@@ -328,7 +333,7 @@ class Skybot:
           3. 客户端断开时（GeneratorExit），finally 里关闭上游流，不把请求白白跑完。
         """
         messages = self._build_messages(question, user_context, system_prompt, is_steer=is_steer)
-        tools = list(self._load_tools())
+        tools = stream_policy.tools() if stream_policy is not None else list(self._load_tools())
         eff_ws_mode = (
             workspace_mode
             if workspace_mode in ("flow", "studio")
@@ -338,7 +343,9 @@ class Skybot:
             (workspace_mode == "flow")
             or (normalize_permission_level(permission_mode) == "own")
         )
-        if workspace_root:
+        if stream_policy is not None:
+            turn_tools = turn_tool_executor = approval_manager = steer_consumer = None
+        elif workspace_root:
             tools += list(
                 WORKSPACE_READONLY_TOOL_DEFINITIONS if readonly_ws else WORKSPACE_TOOL_DEFINITIONS
             )
@@ -445,6 +452,7 @@ class Skybot:
                         project_id=project_id,
                         turn_tool_executor=turn_tool_executor,
                         workspace_mode=workspace_mode,
+                        stream_policy=stream_policy,
                     )
 
                 # 工具回合结束、进入下一轮模型前注入中途引导指令
@@ -585,6 +593,7 @@ class Skybot:
         project_id: str | None = None,
         turn_tool_executor=None,
         workspace_mode: str | None = None,
+        stream_policy=None,
     ):
         """执行一个已拼好的工具调用：yield trace 事件，并把结果回喂给模型。
 
@@ -594,6 +603,9 @@ class Skybot:
         """
         meta = meta or {}
         tool_name = slot.name
+        if stream_policy is not None:
+            # The legacy audit sink is keyed only by project, outside P1 storage.
+            project_id = None
         state["emitted"] = True
         try:
             tool_args = json.loads(slot.raw_arguments or "{}")
@@ -746,6 +758,7 @@ class Skybot:
                 workspace_root=workspace_root,
                 workspace_mode=workspace_mode,
                 permission_mode=permission_mode,
+                stream_policy=stream_policy,
             )
         duration_ms = int(round((time.perf_counter() - started) * 1000))
         _record_project_tool_audit(

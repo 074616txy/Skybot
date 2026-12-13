@@ -62,6 +62,24 @@ class ChatRequest(BaseModel):
     worktree_path: Optional[str] = None
     worktree_branch: Optional[str] = None
 
+    def check_stream_space(self):
+        """Only invoked by explicit managed streams. /chat keeps its existing schema."""
+        if (self.channel_override == "local_cli" or any(value is not None for value in (
+            self.system_prompt, self.write_scope, self.cli_agent_override,
+            self.worktree_mode, self.worktree_branch, self.worktree_path,
+        ))):
+            raise ValueError("managed fields cannot be overridden")
+        if self.workspace_mode == "flow" and self.project_id:
+            raise ValueError("flow has no project")
+        if ((self.workspace_mode == "studio" and not (self.project_id or "").strip())
+                or (self.workspace_mode == "flow" and self.bot_id is None)
+                or (self.bot_id is not None and not self.bot_id.strip())):
+            raise MissingStreamId()
+
+
+class MissingStreamId(ValueError):
+    """A conditional required field was missing or empty."""
+
 
 # 单条工具调用轨迹。客户端靠它看到 agent 本轮"调用哪个工具、传什么参数、拿回什么结果"。
 # type 用 Literal 限定为三种，pydantic 会校验非法值。
