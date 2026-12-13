@@ -121,9 +121,13 @@ interface BotStoreState {
   createProjectBot: (projectId: string, payload: Omit<BotCreatePayload, 'scope' | 'project_id'>) => Promise<BotRecord>
   updateProjectBot: (projectId: string, botId: string, patch: BotUpdatePayload) => Promise<BotRecord>
   deleteProjectBot: (projectId: string, botId: string) => Promise<void>
-  loadBotDocs: (botId: string, force?: boolean) => Promise<void>
-  saveSoul: (botId: string, content: string) => Promise<DocCache>
-  saveMemory: (botId: string, content: string) => Promise<DocCache>
+  loadBotDocs: (botId: string, force?: boolean, projectId?: string | null) => Promise<void>
+  saveSoul: (botId: string, content: string, projectId?: string | null) => Promise<DocCache>
+  saveMemory: (botId: string, content: string, projectId?: string | null) => Promise<DocCache>
+}
+
+export function botDocCacheKey(botId: string, projectId?: string | null): string {
+  return projectId ? `${projectId}:${botId}` : botId
 }
 
 export const useBotStore = create<BotStoreState>((set, get) => ({
@@ -200,29 +204,35 @@ export const useBotStore = create<BotStoreState>((set, get) => ({
     set(s => ({ projectBotsByProject: { ...s.projectBotsByProject, [projectId]: bots } }))
   },
 
-  loadBotDocs: async (botId, force = false) => {
+  loadBotDocs: async (botId, force = false, projectId = null) => {
     const state = get()
-    if (!force && state.soulByBot[botId] && state.memoryByBot[botId]) return
-    const [soul, mem] = await Promise.all([fetchBotSoul(botId), fetchBotMemory(botId)])
+    const key = botDocCacheKey(botId, projectId)
+    if (!force && state.soulByBot[key] && state.memoryByBot[key]) return
+    const opts = projectId ? { scope: 'project' as const, projectId } : undefined
+    const [soul, mem] = await Promise.all([fetchBotSoul(botId, opts), fetchBotMemory(botId, opts)])
     set(s => ({
-      soulByBot: { ...s.soulByBot, [botId]: { content: soul.content, version: soul.version } },
-      memoryByBot: { ...s.memoryByBot, [botId]: { content: mem.content, version: mem.version } },
+      soulByBot: { ...s.soulByBot, [key]: { content: soul.content, version: soul.version } },
+      memoryByBot: { ...s.memoryByBot, [key]: { content: mem.content, version: mem.version } },
     }))
   },
 
-  saveSoul: async (botId, content) => {
-    const expected = get().soulByBot[botId]?.version
-    const saved = await saveBotSoul(botId, content, expected)
+  saveSoul: async (botId, content, projectId = null) => {
+    const key = botDocCacheKey(botId, projectId)
+    const expected = get().soulByBot[key]?.version
+    const opts = projectId ? { scope: 'project' as const, projectId } : undefined
+    const saved = await saveBotSoul(botId, content, expected, opts)
     const entry = { content: saved.content, version: saved.version }
-    set(s => ({ soulByBot: { ...s.soulByBot, [botId]: entry } }))
+    set(s => ({ soulByBot: { ...s.soulByBot, [key]: entry } }))
     return entry
   },
 
-  saveMemory: async (botId, content) => {
-    const expected = get().memoryByBot[botId]?.version
-    const saved = await saveBotMemory(botId, content, expected)
+  saveMemory: async (botId, content, projectId = null) => {
+    const key = botDocCacheKey(botId, projectId)
+    const expected = get().memoryByBot[key]?.version
+    const opts = projectId ? { scope: 'project' as const, projectId } : undefined
+    const saved = await saveBotMemory(botId, content, expected, opts)
     const entry = { content: saved.content, version: saved.version }
-    set(s => ({ memoryByBot: { ...s.memoryByBot, [botId]: entry } }))
+    set(s => ({ memoryByBot: { ...s.memoryByBot, [key]: entry } }))
     return entry
   },
 }))

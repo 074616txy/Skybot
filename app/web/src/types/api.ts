@@ -1480,3 +1480,167 @@ export interface MessageSearchResponse {
   total: number
   groups: MessageSearchGroup[]
 }
+
+// ── DS-2: Studio Engineering Cabin, Team Bootstrap & Monitor ────────────
+
+export type EngineeringRoleKey = 'pm' | 'frontend' | 'backend' | 'qa'
+
+export interface EngineeringRoleRecommendation {
+  engineering_role: EngineeringRoleKey | string
+  label: string
+  default_bot_id: string
+  default_bot_name: string
+  default_role_title: string
+  default_color: string
+  is_leader: boolean
+  mapped_role: string
+  soul_summary: string
+  top_pick?: RecommendedModelItem | AvailableModelItem | null
+  recommendation: ModelRecommendationResponse
+}
+
+export interface TeamRecommendationResponse {
+  mode: 'batch'
+  roles: string[]
+  default_channel: QuotaChannel
+  items: EngineeringRoleRecommendation[]
+}
+
+export interface ProjectTeamMemberInput {
+  id?: string | null
+  name: string
+  role?: string
+  engineering_role?: string | null
+  theme_color?: string
+  is_leader?: boolean
+  cli_agent?: string | null
+  model_id?: string | null
+  provider?: string
+  soul?: string | null
+}
+
+export interface ProjectBootstrapPmResponse {
+  created: boolean
+  pm_bot: BotRecord
+  bots: BotRecord[]
+}
+
+export interface ProjectBootstrapTeamResponse {
+  created_bots: BotRecord[]
+  bots: BotRecord[]
+  group?: GroupSummary | null
+}
+
+export type MonitorDiffFileStatus = 'added' | 'modified' | 'deleted'
+
+export interface MonitorDiffFile {
+  path: string
+  status: MonitorDiffFileStatus
+  insertions: number
+  deletions: number
+  diff: string
+  truncated: boolean
+}
+
+export interface MonitorDiffResponse {
+  project_id: string
+  is_git_repo: boolean
+  workspace_path?: string | null
+  branch?: string | null
+  summary: {
+    added: number
+    modified: number
+    deleted: number
+    insertions: number
+    deletions: number
+  }
+  files: MonitorDiffFile[]
+  note?: string | null
+}
+
+export interface MonitorRevertResponse {
+  project_id: string
+  reverted: boolean
+  path: string
+  action: 'restored' | 'removed_untracked'
+}
+
+export type MonitorTaskStatus =
+  | 'planned'
+  | 'in-progress'
+  | 'waiting'
+  | 'needs-you'
+  | 'done'
+  | 'canceled'
+
+export interface MonitorTaskDispatch {
+  id: string
+  bot_id?: string | null
+  bot_name?: string | null
+  title: string
+  status: MonitorTaskStatus
+  depends_on: string[]
+  blocked_count: number
+  detail: string
+  updated_at: string
+}
+
+export interface MonitorTaskRun {
+  run_id: string
+  source: 'goal' | 'run' | 'inbox'
+  kind: string
+  title: string
+  status: MonitorTaskStatus
+  bot_id?: string | null
+  session_id?: string | null
+  group_id?: string | null
+  created_at: string
+  updated_at: string
+  dispatches: MonitorTaskDispatch[]
+}
+
+export interface MonitorTasksResponse {
+  project_id: string
+  summary: {
+    total: number
+    planned: number
+    'in-progress': number
+    waiting: number
+    'needs-you': number
+    done: number
+    canceled: number
+  }
+  runs: MonitorTaskRun[]
+}
+
+export type MonitorAuditCategory = 'shell' | 'file' | 'mcp' | 'handoff' | 'other'
+
+export interface MonitorAuditEvent {
+  id: string
+  timestamp: string
+  project_id: string
+  bot_id?: string | null
+  session_id?: string | null
+  group_id?: string | null
+  tool_name: string
+  category: MonitorAuditCategory
+  args: Record<string, unknown> | unknown
+  exit_code?: number | null
+  status: 'ok' | 'error' | 'rejected' | 'blocked'
+  duration_ms?: number | null
+  summary: string
+}
+
+export interface MonitorAuditResponse {
+  project_id: string
+  counts: {
+    all: number
+    shell: number
+    file: number
+    mcp: number
+    handoff: number
+    other: number
+  }
+  events: MonitorAuditEvent[]
+}
+

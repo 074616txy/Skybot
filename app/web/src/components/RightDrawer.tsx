@@ -17,6 +17,7 @@ import { useStore } from '../store'
 import { fetchProjectFiles, readProjectFileApi, type ProjectFileNode } from '../api/skybotApi'
 import {
   PERMISSION_ORDER,
+  botDocCacheKey,
   serializeMemoryMarkdown,
   toDrawerBot,
   useBotStore,
@@ -841,17 +842,29 @@ export function RightDrawer({
   const [modalOpen, setModalOpen] = useState(false)
   const [resizeHover, setResizeHover] = useState(false)
 
-  const botRecords = useBotStore(s => s.bots)
+  const personalBotRecords = useBotStore(s => s.bots)
+  const projectBotsByProject = useBotStore(s => s.projectBotsByProject)
   const soulByBot = useBotStore(s => s.soulByBot)
   const memoryByBot = useBotStore(s => s.memoryByBot)
   const loadBotDocs = useBotStore(s => s.loadBotDocs)
   const updateBotRecord = useBotStore(s => s.updateBot)
+  const updateProjectBotRecord = useBotStore(s => s.updateProjectBot)
   const saveSoul = useBotStore(s => s.saveSoul)
   const saveMemory = useBotStore(s => s.saveMemory)
   const deleteBotRecord = useBotStore(s => s.deleteBot)
+  const deleteProjectBotRecord = useBotStore(s => s.deleteProjectBot)
   const controllers = useChatStreamStore(s => s.controllers)
   const loadModels = useChatStreamStore(s => s.loadModels)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
+  const workspaceMode = useStore(s => s.workspaceMode)
+  const studioProjectId = useStore(s => s.studioProjectId)
+
+  const scopedProjectId = workspaceMode === 'studio' ? (studioProjectId ?? activeProjectId ?? null) : null
+  const scopedProjectBots = scopedProjectId ? (projectBotsByProject[scopedProjectId] ?? []) : []
+  const botRecords = scopedProjectId
+    ? [...scopedProjectBots, ...personalBotRecords.filter(b => !scopedProjectBots.some(pb => pb.id === b.id))]
+    : personalBotRecords
 
   // sync props
   const prevTab = useRef(initialTab); const prevBotId = useRef(initialBotId)
@@ -860,10 +873,12 @@ export function RightDrawer({
 
   const bots: DrawerBot[] = botRecords.length > 0
     ? botRecords.map(rec => {
+        const recProjId = rec.scope === 'project' ? (rec.project_id ?? scopedProjectId ?? null) : null
+        const docKey = botDocCacheKey(rec.id, recProjId)
         const base = toDrawerBot(
           rec,
-          soulByBot[rec.id]?.content ?? '',
-          memoryByBot[rec.id]?.content ?? '',
+          soulByBot[docKey]?.content ?? '',
+          memoryByBot[docKey]?.content ?? '',
           !!controllers[rec.id],
         )
         const extra = localExtras[rec.id]
@@ -872,16 +887,20 @@ export function RightDrawer({
     : [FALLBACK_DRAWER_BOT]
 
   const bot = bots.find(b => b.id === activeBotId) ?? bots[0]
+  const activeBotRec = botRecords.find(r => r.id === bot.id)
+  const activeBotProjId = activeBotRec?.scope === 'project' ? (activeBotRec.project_id ?? scopedProjectId ?? null) : null
 
   useEffect(() => {
     if (!open || !bot.id || botRecords.length === 0) return
-    void loadBotDocs(bot.id)
+    void loadBotDocs(bot.id, false, activeBotProjId)
     void loadModels(bot.id)
-  }, [open, bot.id, botRecords.length, loadBotDocs, loadModels])
+  }, [activeBotProjId, open, bot.id, botRecords.length, loadBotDocs, loadModels])
 
   function switchBot(id: string) { setActiveBotId(id); setInSettings(false) }
 
   function updateBot(id: string, patch: Partial<DrawerBot>) {
+    const targetRec = botRecords.find(r => r.id === id)
+    const targetProjId = targetRec?.scope === 'project' ? (targetRec.project_id ?? scopedProjectId ?? null) : null
     if ('connectors' in patch || 'avatarUrl' in patch) {
       setLocalExtras(prev => ({
         ...prev,
@@ -894,11 +913,11 @@ export function RightDrawer({
     }
 
     if (typeof patch.soulContent === 'string') {
-      void saveSoul(id, patch.soulContent).catch(() => { void loadBotDocs(id, true) })
+      void saveSoul(id, patch.soulContent, targetProjId).catch(() => { void loadBotDocs(id, true, targetProjId) })
     }
     if (patch.memories) {
       const md = serializeMemoryMarkdown(patch.memories)
-      void saveMemory(id, md).catch(() => { void loadBotDocs(id, true) })
+      void saveMemory(id, md, targetProjId).catch(() => { void loadBotDocs(id, true, targetProjId) })
     }
 
     const metaPatch: BotUpdatePayload = {}
@@ -917,7 +936,10 @@ export function RightDrawer({
     }
 
     if (Object.keys(metaPatch).length > 0) {
-      void updateBotRecord(id, metaPatch).then(() => {
+      const req = targetProjId
+        ? updateProjectBotRecord(targetProjId, id, metaPatch)
+        : updateBotRecord(id, metaPatch)
+      void req.then(() => {
         if (
           metaPatch.provider !== undefined
           || metaPatch.cli_agent !== undefined
@@ -930,7 +952,10 @@ export function RightDrawer({
   }
 
   function handleDeleteBot(id: string) {
-    void deleteBotRecord(id).then(() => {
+    const targetRec = botRecords.find(r => r.id === id)
+    const targetProjId = targetRec?.scope === 'project' ? (targetRec.project_id ?? scopedProjectId ?? null) : null
+    const req = targetProjId ? deleteProjectBotRecord(targetProjId, id) : deleteBotRecord(id)
+    void req.then(() => {
       const remaining = useBotStore.getState().bots
       const fallbackId = remaining[0]?.id ?? DEFAULT_BOT_ID
       setActiveBotId(fallbackId)

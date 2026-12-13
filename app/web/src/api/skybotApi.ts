@@ -40,9 +40,16 @@ import type {
   ModelFeedbackResponse,
   ModelRecommendationResponse,
   ModelsResponse,
+  MonitorAuditResponse,
+  MonitorDiffResponse,
+  MonitorRevertResponse,
+  MonitorTasksResponse,
   PluginsOverviewResponse,
+  ProjectBootstrapPmResponse,
+  ProjectBootstrapTeamResponse,
   ProjectCreatePayload,
   ProjectRecord,
+  ProjectTeamMemberInput,
   ProjectUpdatePayload,
   ProjectWorktreesResponse,
   QueueActionType,
@@ -78,6 +85,7 @@ import type {
   SkillCreatePayload,
   SkillPatchPayload,
   SkillRecord,
+  TeamRecommendationResponse,
   UploadedAttachmentItem,
   UsageCallsResponse,
   UsageFilterParams,
@@ -1405,4 +1413,81 @@ export async function searchMessagesApi(
   const qs = new URLSearchParams({ q, limit: String(limit) })
   const res = await fetch(`/api/search/messages?${qs.toString()}`, { signal })
   return parseJsonOrThrow<MessageSearchResponse>(res)
+}
+
+// ── DS-2: Studio Engineering Cabin, Team Bootstrap & Monitor APIs ───────
+
+export async function fetchTeamRecommendations(params?: {
+  roles?: string[]
+  channel?: QuotaChannel | 'all'
+  limit?: number
+}): Promise<TeamRecommendationResponse> {
+  if (USE_MOCK) {
+    return { mode: 'batch', roles: params?.roles ?? ['pm', 'frontend', 'backend', 'qa'], default_channel: 'local_cli', items: [] }
+  }
+  const qs = new URLSearchParams()
+  qs.set('roles', (params?.roles?.length ? params.roles : ['pm', 'frontend', 'backend', 'qa']).join(','))
+  if (params?.channel) qs.set('channel', params.channel)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const res = await fetch(`/api/models/recommend?${qs.toString()}`)
+  return parseJsonOrThrow<TeamRecommendationResponse>(res)
+}
+
+export async function bootstrapProjectPmApi(projectId: string): Promise<ProjectBootstrapPmResponse> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/bootstrap-pm`, {
+    method: 'POST',
+  })
+  return parseJsonOrThrow<ProjectBootstrapPmResponse>(res)
+}
+
+export async function bootstrapProjectTeamApi(
+  projectId: string,
+  payload: { members: ProjectTeamMemberInput[]; create_group?: boolean; group_name?: string | null },
+): Promise<ProjectBootstrapTeamResponse> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/bootstrap-team`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<ProjectBootstrapTeamResponse>(res)
+}
+
+export async function fetchProjectMonitorDiff(
+  projectId: string,
+  worktreePath?: string | null,
+): Promise<MonitorDiffResponse> {
+  const qs = new URLSearchParams()
+  if (worktreePath) qs.set('worktree_path', worktreePath)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/diff${suffix}`)
+  return parseJsonOrThrow<MonitorDiffResponse>(res)
+}
+
+export async function revertProjectMonitorFile(
+  projectId: string,
+  payload: { path: string; worktree_path?: string | null },
+): Promise<MonitorRevertResponse> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/revert-file`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonOrThrow<MonitorRevertResponse>(res)
+}
+
+export async function fetchProjectMonitorTasks(projectId: string): Promise<MonitorTasksResponse> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/tasks`)
+  return parseJsonOrThrow<MonitorTasksResponse>(res)
+}
+
+export async function fetchProjectMonitorAudit(
+  projectId: string,
+  params?: { category?: string; limit?: number },
+): Promise<MonitorAuditResponse> {
+  const qs = new URLSearchParams()
+  if (params?.category && params.category !== 'all') qs.set('category', params.category)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/audit${suffix}`)
+  return parseJsonOrThrow<MonitorAuditResponse>(res)
 }

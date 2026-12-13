@@ -62,3 +62,28 @@ class ProjectCloneRequest(BaseModel):
     parent_dir: Optional[str] = Field(default=None, max_length=512)
     name: Optional[str] = Field(default=None, max_length=64)
 
+
+class ProjectTeamMemberInput(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=64)
+    role: str = Field(default="工程助手", max_length=80)
+    engineering_role: Optional[str] = Field(default=None, max_length=32)
+    theme_color: str = Field(default="#10B981", max_length=24)
+    is_leader: bool = False
+    cli_agent: Optional[str] = Field(default=None, max_length=32)
+    model_id: Optional[str] = Field(default=None, max_length=120)
+    provider: str = Field(default="any", max_length=32)
+    soul: Optional[str] = Field(default=None, max_length=4000)
+
+
+class ProjectBootstrapTeamRequest(BaseModel):
+    members: list[ProjectTeamMemberInput] = Field(default_factory=list)
+    create_group: bool = True
+    group_name: Optional[str] = Field(default=None, max_length=64)
+
+
+class MonitorRevertRequest(BaseModel):
+    path: str = Field(..., min_length=1, max_length=512)
+    worktree_path: Optional[str] = Field(default=None, max_length=512)
+
+

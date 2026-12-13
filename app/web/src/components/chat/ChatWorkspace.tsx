@@ -7,6 +7,7 @@ import { WelcomeEmptyState } from './WelcomeEmptyState'
 import { ForkSessionModal, RollbackSessionModal } from './SessionOpsModals'
 import { GoalSpecPanel } from './GoalSpecPanel'
 import { SplitRightPaneView } from './SplitRightPaneView'
+import { StudioLaunchCard } from './StudioLaunchCard'
 import { GroupModal } from '../GroupModal'
 import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID, estimateLocalContextMetrics, type StreamPhase } from '../../stores/chatStreamStore'
@@ -19,9 +20,11 @@ import {
   fetchGoals,
   fetchLocalAgents,
   fetchPluginsOverview,
+  fetchProjectFiles,
   postModelFeedback,
   syncGoalFromChatApi,
   updateGoalApi,
+  type ProjectFileNode,
 } from '../../api/skybotApi'
 import type {
   GoalPatchPayload,
@@ -62,7 +65,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const lastSyncedGoalMsgIdRef = useRef<string | null>(null)
 
   const bots = useBotStore(s => s.bots)
+  const projectBotsByProject = useBotStore(s => s.projectBotsByProject)
   const loadBots = useBotStore(s => s.loadBots)
+  const loadProjectBots = useBotStore(s => s.loadProjectBots)
 
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
   const activeSessionId = useChatStreamStore(s => s.activeSessionId)
@@ -152,13 +157,18 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
   const [defaultCliAgent, setDefaultCliAgent] = useState<string | null>(null)
   const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([])
   const [composerDraft, setComposerDraft] = useState<{ id: number; text: string } | null>(null)
+  const [composerAppend, setComposerAppend] = useState<{ id: number; text: string } | null>(null)
+  const [projectFiles, setProjectFiles] = useState<string[]>([])
   const draftSeqRef = useRef(0)
+  const appendSeqRef = useRef(0)
 
   const setActiveView = useStore(s => s.setActiveView)
   const openSettings = useStore(s => s.openSettings)
   const openInboxItem = useStore(s => s.openInboxItem)
   const pendingComposerDraft = useStore(s => s.pendingComposerDraft)
   const clearComposerDraft = useStore(s => s.clearComposerDraft)
+  const pendingComposerAppend = useStore(s => s.pendingComposerAppend)
+  const clearComposerAppend = useStore(s => s.clearComposerAppend)
   const splitLayout = useStore(s => s.splitLayout)
   const setSplitLayout = useStore(s => s.setSplitLayout)
   const toggleSplitScreen = useStore(s => s.toggleSplitScreen)
@@ -182,6 +192,42 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     setComposerDraft({ id: draftSeqRef.current, text: pendingComposerDraft.text })
     clearComposerDraft()
   }, [clearComposerDraft, pendingComposerDraft])
+
+  useEffect(() => {
+    if (!pendingComposerAppend) return
+    appendSeqRef.current += 1
+    setComposerAppend({ id: appendSeqRef.current, text: pendingComposerAppend.text })
+    clearComposerAppend()
+  }, [clearComposerAppend, pendingComposerAppend])
+
+  const effectiveProjectId = isGroup
+    ? (groups.find(g => g.id === activeGroupId)?.project_id ?? activeProjectId)
+    : activeProjectId
+
+  useEffect(() => {
+    if (workspaceMode !== 'studio' || !effectiveProjectId) {
+      setProjectFiles([])
+      return
+    }
+    void loadProjectBots(effectiveProjectId)
+    let active = true
+    function flattenTree(nodes: ProjectFileNode[], acc: string[] = []): string[] {
+      for (const n of nodes) {
+        if (acc.length >= 160) break
+        if (!n.is_dir) acc.push(n.path)
+        else if (n.children?.length) flattenTree(n.children, acc)
+      }
+      return acc
+    }
+    void fetchProjectFiles(effectiveProjectId, 4)
+      .then(res => {
+        if (active) setProjectFiles(flattenTree(res.nodes ?? []))
+      })
+      .catch(() => {
+        if (active) setProjectFiles([])
+      })
+    return () => { active = false }
+  }, [effectiveProjectId, loadProjectBots, workspaceMode])
 
   useEffect(() => {
     let active = true
@@ -221,10 +267,17 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       )
   const groupProject = activeGroup?.project_id ? projects.find(p => p.id === activeGroup.project_id) : undefined
   const bannerProject = isGroup ? groupProject : activeProject
-  const enabledBotRecords = bots.filter(b => b.enabled)
+  const scopedProjectBots = effectiveProjectId ? (projectBotsByProject[effectiveProjectId] ?? []) : []
+  const allAvailableBots = [
+    ...scopedProjectBots,
+    ...bots.filter(b => !scopedProjectBots.some(pb => pb.id === b.id)),
+  ]
+  const enabledBotRecords = (workspaceMode === 'studio' && scopedProjectBots.length > 0 && isGroup)
+    ? scopedProjectBots.filter(b => b.enabled)
+    : allAvailableBots.filter(b => b.enabled)
   const groupMemberRecords = activeGroup?.member_ids?.length
     ? activeGroup.member_ids
-        .map(mid => enabledBotRecords.find(b => b.id === mid))
+        .map(mid => allAvailableBots.find(b => b.enabled && b.id === mid))
         .filter((b): b is NonNullable<typeof b> => !!b)
     : enabledBotRecords
   const groupLeaderRecord =
@@ -240,11 +293,15 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     isLeader: b.id === effectiveGroupLeaderId,
   }))
 
-  const singleBotRecord = bots.find(b => b.id === selectedBotId) ?? bots[0]
+  const singleBotRecord =
+    (activeProjectId ? scopedProjectBots.find(b => b.id === selectedBotId) : undefined)
+    ?? bots.find(b => b.id === selectedBotId)
+    ?? (workspaceMode === 'studio' && activeProjectId ? scopedProjectBots[0] : undefined)
+    ?? bots[0]
   // 群聊待命时灵动岛常规焦点锁定为当前群主（Leader），运行中自动跟随当前发言 Bot
   const activeGroupBotRecord =
     (groupRunning && groupActiveBotId
-      ? bots.find(b => b.id === groupActiveBotId)
+      ? allAvailableBots.find(b => b.id === groupActiveBotId)
       : undefined)
     ?? groupLeaderRecord
     ?? singleBotRecord
@@ -275,7 +332,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
     : (phase === 'idle' || phase === 'error')
       ? topInProgress?.bot_id
       : undefined
-  const outpostBotRecord = outpostBotId ? bots.find(b => b.id === outpostBotId) : undefined
+  const outpostBotRecord = outpostBotId ? allAvailableBots.find(b => b.id === outpostBotId) : undefined
   const avatarBot: TeamBot = outpostBotRecord ? toTeamBot(outpostBotRecord, false) : bot
 
   // 启动时加载真实 Bot、会话与群聊列表
@@ -969,6 +1026,9 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         liveMessages={messages}
         chatMode={chatMode}
         bot={bot}
+        projectBots={scopedProjectBots.map(b => toTeamBot(b, running && displayBotRecord?.id === b.id))}
+        isStudioGroup={workspaceMode === 'studio' && isGroup}
+        studioLeaderBot={groupLeaderRecord ? toTeamBot(groupLeaderRecord) : undefined}
         groupName={activeGroup?.name}
         groupMembers={groupMembers}
         onManageGroupMembers={isGroup && activeGroup ? () => setEditMembersOpen(true) : undefined}
@@ -1000,7 +1060,19 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
           setActiveView('chat')
         }}
         welcomeNode={isGroup ? undefined : (
-          <WelcomeEmptyState
+          workspaceMode === 'studio' && activeProject ? (
+            <StudioLaunchCard
+              project={activeProject}
+              bot={bot}
+              currentModelLabel={effectiveModelId || singleBotRecord?.default_model || '默认模型'}
+              channelLabel={(sessionOverride?.channel ?? (singleBotRecord?.cli_agent ? 'local_cli' : 'api')) === 'local_cli' ? '本机订阅账号' : 'API 按量通道'}
+              permissionLevel={activeProject.permission_level ?? studioPermissionLevel}
+              onFillInput={handleFillComposer}
+              onDirectSend={text => { void sendMessage(text) }}
+              onOpenGroupChat={gid => { openGroupChat(gid) }}
+            />
+          ) : (
+            <WelcomeEmptyState
             bot={bot}
             botRecord={singleBotRecord}
             activeProject={activeProject}
@@ -1028,6 +1100,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
               setActiveView('chat')
             }}
           />
+          )
         )}
       />
       <ChatComposer
@@ -1061,8 +1134,14 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         }}
         permissionMode={permissionMode}
         onPermissionModeChange={setPermissionMode}
-        mentionBots={isGroup ? groupMembers : undefined}
+        mentionBots={
+          isGroup
+            ? groupMembers
+            : (workspaceMode === 'studio' && activeProjectId ? scopedProjectBots.map(b => toTeamBot(b)) : undefined)
+        }
+        mentionFiles={workspaceMode === 'studio' && effectiveProjectId ? projectFiles : undefined}
         draftRequest={isGroup ? null : composerDraft}
+        appendRequest={composerAppend}
         queueState={isGroup ? undefined : sessionQueueState}
         sentHistory={isGroup ? undefined : sentHistory}
         onEnqueue={isGroup ? undefined : ((content, mode) => { void enqueueMessage(content, mode) })}
@@ -1148,6 +1227,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       <GroupModal
         open={editMembersOpen && !!activeGroup}
         mode="edit"
+        projectId={activeGroup?.project_id ?? (workspaceMode === 'studio' ? activeProjectId : null)}
         initialName={activeGroup?.name ?? ''}
         initialMemberIds={activeGroup?.member_ids ?? []}
         initialLeaderId={effectiveGroupLeaderId}

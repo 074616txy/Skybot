@@ -9,11 +9,13 @@ import {
   type RefObject,
 } from 'react'
 import {
+  AtSign,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CornerDownLeft,
   Crown,
+  FileCode,
   Folder,
   FolderOpen,
   GitBranch,
@@ -24,6 +26,7 @@ import {
   MessageSquarePlus,
   PanelLeftClose,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   UserPlus,
@@ -34,7 +37,7 @@ import { DEFAULT_GROUP_ID, DEFAULT_PROJECT_ID, useChatStreamStore } from '../sto
 import { PROVIDER_OPTIONS, toTeamBot, useBotStore } from '../stores/botStore'
 import { useInboxStore } from '../stores/inboxStore'
 import { useStore } from '../store'
-import { fetchLocalAgents, fetchProjectDefaults, pickLocalFolderApi } from '../api/skybotApi'
+import { fetchLocalAgents, fetchProjectDefaults, fetchProjectFiles, pickLocalFolderApi, type ProjectFileNode } from '../api/skybotApi'
 import { GroupModal } from './GroupModal'
 import { CloneProjectModal, CreateProjectModal } from './ProjectModals'
 import { DeleteSessionWorktreeModal } from './chat/SessionOpsModals'
@@ -293,6 +296,12 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const [deletingSession, setDeletingSession] = useState(false)
   const [deleteSessionErr, setDeleteSessionErr] = useState<string | null>(null)
 
+  // DS-2 Studio 左栏：项目目录树、群聊与专属 Bot 资产状态
+  const [projectTree, setProjectTree] = useState<ProjectFileNode[]>([])
+  const [projectTreeLoading, setProjectTreeLoading] = useState(false)
+  const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({})
+  const [treeExpandedOpen, setTreeExpandedOpen] = useState(true)
+
   // 创建助手表单状态
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
@@ -350,6 +359,8 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const studioProjectId = useStore(s => s.studioProjectId)
   const setStudioProjectId = useStore(s => s.setStudioProjectId)
   const enterStudioForProject = useStore(s => s.enterStudioForProject)
+  const appendComposerSnippet = useStore(s => s.appendComposerSnippet)
+  const setSplitRightPane = useStore(s => s.setSplitRightPane)
 
   useEffect(() => {
     if (!loaded) void loadBots()
@@ -379,9 +390,31 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       if (studioProjectId && projects.some(p => p.id === studioProjectId)) {
         setSelectedProjectId(studioProjectId)
         void loadProjectBots(studioProjectId)
+      } else if (!studioProjectId) {
+        setSelectedProjectId(null)
       }
     }
   }, [loadProjectBots, projects, studioProjectId, workspaceMode])
+
+  useEffect(() => {
+    if (workspaceMode !== 'studio' || !selectedProjectId) {
+      setProjectTree([])
+      return
+    }
+    let active = true
+    setProjectTreeLoading(true)
+    void fetchProjectFiles(selectedProjectId, 4)
+      .then(res => {
+        if (active) setProjectTree(res.nodes ?? [])
+      })
+      .catch(() => {
+        if (active) setProjectTree([])
+      })
+      .finally(() => {
+        if (active) setProjectTreeLoading(false)
+      })
+    return () => { active = false }
+  }, [selectedProjectId, workspaceMode])
 
   useEffect(() => {
     if (!creatingBot) return
@@ -450,9 +483,83 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const selectedProjectBots = useMemo(() => {
     if (!selectedProject) return enabledBots
     const projList = (projectBotsByProject[selectedProject.id] ?? []).filter(b => b.enabled)
-    const projIds = new Set(projList.map(b => b.id))
-    return [...projList, ...enabledBots.filter(b => !projIds.has(b.id))]
+    return projList
   }, [enabledBots, projectBotsByProject, selectedProject])
+
+  function reloadSelectedProjectTree() {
+    if (!selectedProjectId) return
+    setProjectTreeLoading(true)
+    void fetchProjectFiles(selectedProjectId, 4)
+      .then(res => setProjectTree(res.nodes ?? []))
+      .catch(() => setProjectTree([]))
+      .finally(() => setProjectTreeLoading(false))
+  }
+
+  function renderStudioTreeNodes(nodes: ProjectFileNode[], depth = 0): React.ReactNode {
+    if (!selectedProject) return null
+    const q = searchQuery.trim().toLowerCase()
+    const out: React.ReactNode[] = []
+    for (const node of nodes) {
+      if (node.is_dir) {
+        const isOpen = q ? true : !!expandedDirs[node.path]
+        const childNodes = node.children ? renderStudioTreeNodes(node.children, depth + 1) : null
+        if (q && (!childNodes || (Array.isArray(childNodes) && childNodes.length === 0)) && !node.name.toLowerCase().includes(q)) {
+          continue
+        }
+        out.push(
+          <div key={node.path}>
+            <button
+              type="button"
+              onClick={() => setExpandedDirs(prev => ({ ...prev, [node.path]: !isOpen }))}
+              style={{ paddingLeft: `${8 + depth * 12}px` }}
+              className="w-full pr-2 py-1 rounded-md hover:bg-[#191B20] text-left flex items-center gap-1.5 text-[11.5px] text-zinc-300 cursor-pointer"
+            >
+              {isOpen ? <ChevronDown size={11} className="text-zinc-500 shrink-0" /> : <ChevronRight size={11} className="text-zinc-500 shrink-0" />}
+              <Folder size={12} className="text-cyan-400/80 shrink-0" />
+              <span className="truncate font-mono">{node.name}</span>
+            </button>
+            {isOpen && node.children && node.children.length > 0 && renderStudioTreeNodes(node.children, depth + 1)}
+          </div>
+        )
+      } else {
+        if (q && !node.path.toLowerCase().includes(q)) continue
+        out.push(
+          <div
+            key={node.path}
+            style={{ paddingLeft: `${20 + depth * 12}px` }}
+            className="group/tree pr-1.5 py-1 rounded-md hover:bg-[#191B20] flex items-center gap-1.5 text-[11px]"
+          >
+            <button
+              type="button"
+              title={`在分屏预览 ${node.path}`}
+              onClick={() => {
+                setSplitRightPane({ kind: 'file', projectId: selectedProject.id, filePath: node.path })
+                setActiveView('chat')
+              }}
+              className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100 cursor-pointer"
+            >
+              <FileCode size={11} className="text-zinc-500 shrink-0" />
+              <span className="truncate font-mono">{node.name}</span>
+            </button>
+            <button
+              type="button"
+              data-file-tree-mention={node.path}
+              title={`@引用 ${node.path}`}
+              onClick={() => {
+                appendComposerSnippet(`@${node.path} `)
+                setActiveView('chat')
+              }}
+              className="px-1.5 py-0.5 rounded bg-[#14161B] border border-[#262626] hover:border-cyan-500/50 text-[10px] text-cyan-300 opacity-75 group-hover/tree:opacity-100 shrink-0 cursor-pointer inline-flex items-center gap-0.5"
+            >
+              <AtSign size={9.5} />
+              <span>引用</span>
+            </button>
+          </div>
+        )
+      }
+    }
+    return out
+  }
 
   const studioCrossSpaceAlerts = useMemo(
     () => inboxItems.filter(it => it.status === 'needs_you' && !!it.project_id),
@@ -2050,6 +2157,120 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
               {streamEntries.map(renderStreamEntry)}
             </>
           )}
+          {workspaceMode === 'studio' && activeTab === 'projects' && selectedProject && (
+            <div data-studio-left-assets="true" className="mt-2 pt-2 border-t border-[#222228] flex flex-col gap-2">
+              {/* 项目专属群聊快捷入口 */}
+              <div data-studio-project-groups="true" className="rounded-xl bg-[#111216] border border-[#23252C] p-2 flex flex-col gap-1">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-medium text-zinc-400">
+                    项目群聊（{groups.filter(g => g.project_id === selectedProject.id).length}）
+                  </span>
+                  <button
+                    type="button"
+                    data-studio-new-group="true"
+                    onClick={() => setCreateGroupOpen(true)}
+                    className="text-[10.5px] text-cyan-300 hover:text-cyan-200 cursor-pointer"
+                  >
+                    + 新建项目群聊
+                  </button>
+                </div>
+                {groups.filter(g => g.project_id === selectedProject.id).slice(0, 4).map(g => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => { openGroupChat(g.id); setActiveView('chat') }}
+                    className={`w-full px-2 py-1 rounded-lg flex items-center gap-1.5 text-left text-[11.5px] cursor-pointer transition-colors ${
+                      chatMode === 'group' && activeGroupId === g.id
+                        ? 'bg-cyan-500/15 text-cyan-200'
+                        : 'text-zinc-300 hover:bg-[#191B20]'
+                    }`}
+                  >
+                    <Hash size={11.5} className="text-cyan-400 shrink-0" />
+                    <span className="truncate flex-1">{g.name}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* 项目专属 Bot 列表（与个人 Flow 空间物理隔离） */}
+              <div data-studio-project-bots="true" className="rounded-xl bg-[#111216] border border-[#23252C] p-2 flex flex-col gap-1">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-medium text-zinc-400">
+                    项目专属 Bot（{selectedProjectBots.length}）
+                  </span>
+                  <button
+                    type="button"
+                    data-studio-new-bot="true"
+                    onClick={() => setCreatingBot(true)}
+                    className="text-[10.5px] text-[#10B981] hover:text-[#34D399] cursor-pointer"
+                  >
+                    + 新建项目 Bot
+                  </button>
+                </div>
+                {selectedProjectBots.length === 0 ? (
+                  <div className="px-1.5 py-1 text-[10.5px] text-zinc-500">
+                    进入右侧启动卡自动预置 PM，或点击右上角 + 新建
+                  </div>
+                ) : (
+                  selectedProjectBots.map(b => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      data-studio-project-bot={b.id}
+                      onClick={() => handleStartProjectSingle(b.id, selectedProject.id)}
+                      className={`w-full px-2 py-1 rounded-lg flex items-center gap-2 text-left text-[11.5px] cursor-pointer transition-colors ${
+                        chatMode === 'single' && selectedBotId === b.id && activeProjectId === selectedProject.id
+                          ? 'bg-[#10B981]/15 text-[#6EE7B7]'
+                          : 'text-zinc-300 hover:bg-[#191B20]'
+                      }`}
+                    >
+                      <BotAvatar color={b.theme_color} size={16} />
+                      <span className="truncate flex-1">{b.name}</span>
+                      {(b.is_leader || b.id === 'pm') && (
+                        <span className="px-1 rounded bg-cyan-500/15 text-cyan-300 text-[9.5px] font-mono shrink-0">
+                          PM
+                        </span>
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+
+              {/* 项目工作区目录树（支持点击预览与 @引用） */}
+              <div data-studio-file-tree="true" className="rounded-xl bg-[#111216] border border-[#23252C] p-2 flex flex-col gap-1">
+                <div className="flex items-center justify-between px-1">
+                  <button
+                    type="button"
+                    onClick={() => setTreeExpandedOpen(v => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                  >
+                    {treeExpandedOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                    <span>项目目录树</span>
+                  </button>
+                  <button
+                    type="button"
+                    title="刷新目录树"
+                    onClick={reloadSelectedProjectTree}
+                    className="p-0.5 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                  >
+                    <RefreshCw size={10.5} className={projectTreeLoading ? 'animate-spin text-cyan-400' : ''} />
+                  </button>
+                </div>
+                {treeExpandedOpen && (
+                  <div className="max-h-56 overflow-y-auto flex flex-col gap-0.5 [&::-webkit-scrollbar]:hidden">
+                    {!selectedProject.workspace_path ? (
+                      <div className="px-1.5 py-1 text-[10.5px] text-zinc-500">未绑定本地目录</div>
+                    ) : projectTree.length === 0 ? (
+                      <div className="px-1.5 py-1 text-[10.5px] text-zinc-500">
+                        {projectTreeLoading ? '正在扫描目录…' : '目录为空'}
+                      </div>
+                    ) : (
+                      renderStudioTreeNodes(projectTree)
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2057,6 +2278,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       <GroupModal
         open={createGroupOpen}
         mode="create"
+        projectId={workspaceMode === 'studio' && activeTab === 'projects' && selectedProject ? selectedProject.id : null}
         onClose={() => setCreateGroupOpen(false)}
         onSubmit={async ({ name, memberIds, leaderId }) => {
           const targetProjectId = selectedProject?.id ?? DEFAULT_PROJECT_ID
@@ -2068,6 +2290,7 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
       <GroupModal
         open={!!editingGroup}
         mode="edit"
+        projectId={editingGroup?.project_id ?? null}
         initialName={editingGroup?.name ?? ''}
         initialMemberIds={editingGroup?.member_ids ?? []}
         initialLeaderId={editingGroup?.leader_id ?? null}

@@ -791,7 +791,7 @@ export function ChatComposer({
   onModelChange, onSessionOverrideChange, onResetSessionOverride, onOpenModelSettings,
   modelsLoading, modelsError, onRetryModels,
   permissionMode, onPermissionModeChange,
-  mentionBots, placeholder, draftRequest,
+  mentionBots, mentionFiles, placeholder, draftRequest, appendRequest,
   queueState, sentHistory,
   onEnqueue, onSteerQueueItem, onJumpQueueItem, onRecallQueueItem, onMoveQueueItem, onResumeQueue, onDiscardQueue,
   projectIsGitRepo, boundWorktreeBranch, boundWorktreePath, worktrees, worktreeChoice, onWorktreeChoiceChange,
@@ -825,8 +825,10 @@ export function ChatComposer({
   permissionMode: PermissionMode
   onPermissionModeChange: (mode: PermissionMode) => void
   mentionBots?: TeamBot[]
+  mentionFiles?: string[]
   placeholder?: string
   draftRequest?: { id: number; text: string } | null
+  appendRequest?: { id: number; text: string } | null
   queueState?: SessionQueueState
   sentHistory?: string[]
   onEnqueue?: (content: string, mode?: QueueMode) => void
@@ -857,6 +859,7 @@ export function ChatComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const attachFileInputRef = useRef<HTMLInputElement>(null)
   const lastDraftIdRef = useRef(0)
+  const lastAppendIdRef = useRef(0)
   const mediaStreamRef = useRef<MediaStream | null>(null)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const recordChunksRef = useRef<Blob[]>([])
@@ -906,18 +909,50 @@ export function ChatComposer({
     })
   }, [draftRequest])
 
-  // P2：输入末尾为 @xxx 时弹出群成员候选列表
-  const mentionMatch = mentionBots?.length ? input.match(/(?:^|\s)@([^\s@]*)$/) : null
+  useEffect(() => {
+    if (!appendRequest || appendRequest.id === lastAppendIdRef.current) return
+    lastAppendIdRef.current = appendRequest.id
+    const snippet = appendRequest.text
+    if (!snippet) return
+    setHistoryIdx(-1)
+    setInput(prev => {
+      if (!prev) return snippet
+      const needsSpace = !/\s$/.test(prev) && !/^\s/.test(snippet)
+      return `${prev}${needsSpace ? ' ' : ''}${snippet}`
+    })
+    requestAnimationFrame(() => {
+      autoGrow()
+      const el = textareaRef.current
+      if (el) {
+        el.focus()
+        const len = el.value.length
+        el.setSelectionRange(len, len)
+      }
+    })
+  }, [appendRequest])
+
+  // P2 + DS-2：输入末尾为 @xxx 时弹出群成员与项目文件候选列表
+  const hasMentionSources = !!(mentionBots?.length || mentionFiles?.length)
+  const mentionMatch = hasMentionSources ? input.match(/(?:^|\s)@([^\s@]*)$/) : null
   const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null
   const mentionCandidates = mentionQuery !== null && mentionBots
     ? mentionBots.filter(b =>
         b.name.toLowerCase().includes(mentionQuery) || b.id.toLowerCase().includes(mentionQuery)
       )
     : []
+  const mentionFileCandidates = mentionQuery !== null && mentionFiles
+    ? mentionFiles.filter(f => f.toLowerCase().includes(mentionQuery)).slice(0, 8)
+    : []
 
   function insertMention(bot: TeamBot) {
     setHistoryIdx(-1)
     setInput(prev => prev.replace(/@[^\s@]*$/, `@${bot.name} `))
+    textareaRef.current?.focus()
+  }
+
+  function insertFileMention(filePath: string) {
+    setHistoryIdx(-1)
+    setInput(prev => prev.replace(/@[^\s@]*$/, `@${filePath} `))
     textareaRef.current?.focus()
   }
 
@@ -1281,21 +1316,42 @@ export function ChatComposer({
             ))}
           </div>
         )}
-        {mentionCandidates.length > 0 && (
-          <div className="absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
-            <div className="px-2 py-1 text-[10.5px] text-zinc-500">选择要 @ 唤醒的 Bot</div>
-            {mentionCandidates.map(b => (
-              <button
-                key={b.id}
-                type="button"
-                onMouseDown={e => { e.preventDefault(); insertMention(b) }}
-                className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors"
-              >
-                <DotAvatar color={b.color} size={18} />
-                <span className="text-[12px] text-zinc-200 truncate">{b.name}</span>
-                <span className="text-[11px] text-zinc-500 ml-auto truncate">{b.role}</span>
-              </button>
-            ))}
+        {(mentionCandidates.length > 0 || mentionFileCandidates.length > 0) && (
+          <div className="absolute left-12 bottom-full mb-2 w-80 max-w-[90%] max-h-64 overflow-y-auto bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+            {mentionCandidates.length > 0 && (
+              <>
+                <div className="px-2 py-1 text-[10.5px] text-zinc-500">选择要 @ 唤醒的 Bot</div>
+                {mentionCandidates.map(b => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onMouseDown={e => { e.preventDefault(); insertMention(b) }}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors"
+                  >
+                    <DotAvatar color={b.color} size={18} />
+                    <span className="text-[12px] text-zinc-200 truncate">{b.name}</span>
+                    <span className="text-[11px] text-zinc-500 ml-auto truncate">{b.role}</span>
+                  </button>
+                ))}
+              </>
+            )}
+            {mentionFileCandidates.length > 0 && (
+              <>
+                <div className="px-2 py-1 text-[10.5px] text-zinc-500">项目工作区文件（@引用）</div>
+                {mentionFileCandidates.map(fp => (
+                  <button
+                    key={fp}
+                    type="button"
+                    data-mention-file-item={fp}
+                    onMouseDown={e => { e.preventDefault(); insertFileMention(fp) }}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors"
+                  >
+                    <FileCode size={13} className="text-cyan-400 shrink-0" />
+                    <span className="text-[11.5px] font-mono text-zinc-200 truncate">{fp}</span>
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
         <textarea
@@ -1312,6 +1368,7 @@ export function ChatComposer({
               e.key === 'ArrowUp'
               && isSingleChat
               && mentionCandidates.length === 0
+              && mentionFileCandidates.length === 0
               && sentHistory
               && sentHistory.length > 0
               && (historyIdx >= 0 || (!input && (e.currentTarget.selectionStart ?? 0) === 0))
@@ -1332,9 +1389,10 @@ export function ChatComposer({
               return
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              if (mentionCandidates.length > 0 && mentionQuery !== null) {
+              if ((mentionCandidates.length > 0 || mentionFileCandidates.length > 0) && mentionQuery !== null) {
                 e.preventDefault()
-                insertMention(mentionCandidates[0])
+                if (mentionCandidates.length > 0) insertMention(mentionCandidates[0])
+                else if (mentionFileCandidates.length > 0) insertFileMention(mentionFileCandidates[0])
                 return
               }
               if (running && isSingleChat && onEnqueue) {

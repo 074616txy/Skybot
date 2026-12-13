@@ -333,21 +333,32 @@ function LiveUserBubble({
   )
 }
 
-// ── Live Handoff Strip (P2 真实交接条) ────────────────────────────────────
+// ── Live Handoff Strip (P2 + DS-2 接力分割线) ─────────────────────────────
 function LiveHandoffStrip({ msg, bots }: { msg: LiveMessage; bots: TeamBot[] }) {
-  const fromName = bots.find(b => b.id === msg.fromBot)?.name ?? msg.fromBot ?? 'Bot'
-  const toName = bots.find(b => b.id === msg.toBot)?.name ?? msg.toBot ?? 'Bot'
+  const fromBot = bots.find(b => b.id === msg.fromBot)
+  const toBot = bots.find(b => b.id === msg.toBot)
+  const fromName = fromBot?.name ?? msg.fromBot ?? '项目管理 Bot'
+  const toName = toBot?.name ?? msg.toBot ?? '子 Bot'
   return (
-    <div className="flex items-center gap-2 py-1 px-2 select-none" aria-label="任务交接">
-      <div className="flex-1 h-px bg-[#262626]" />
-      <span className="text-[11px] text-zinc-400 whitespace-nowrap max-w-[80%] truncate" title={msg.reason || msg.task}>
-        <span className="text-zinc-200 font-medium">{fromName}</span>
-        <span className="mx-1.5 text-zinc-600">──</span>
-        交接任务：{msg.task || '协作接力'}
-        <span className="mx-1.5 text-zinc-600">──▶</span>
-        <span className="text-[#10B981] font-medium">{toName}</span>
-      </span>
-      <div className="flex-1 h-px bg-[#262626]" />
+    <div
+      data-studio-handoff-divider="true"
+      className="flex items-center gap-2.5 py-1.5 px-2 select-none"
+      aria-label="任务交接"
+    >
+      <div className="flex-1 h-px border-t border-dashed border-cyan-500/35" />
+      <div
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111318] border border-cyan-500/30 text-[11px] text-zinc-300 max-w-[85%]"
+        title={msg.reason || msg.task}
+      >
+        <DotAvatar color={fromBot?.color ?? '#06B6D4'} size={13} />
+        <span className="font-medium text-cyan-200 shrink-0">{fromName}</span>
+        <span className="text-zinc-500 shrink-0">→</span>
+        <span className="text-zinc-300 truncate">交接任务：{msg.task || '协作接力'}</span>
+        <span className="text-zinc-500 shrink-0">→</span>
+        <DotAvatar color={toBot?.color ?? '#10B981'} size={13} />
+        <span className="font-medium text-[#6EE7B7] shrink-0">{toName}</span>
+      </div>
+      <div className="flex-1 h-px border-t border-dashed border-cyan-500/35" />
     </div>
   )
 }
@@ -506,6 +517,9 @@ export function MessageStream({
   liveMessages,
   chatMode,
   bot,
+  projectBots,
+  isStudioGroup = false,
+  studioLeaderBot,
   groupName,
   groupMembers,
   onManageGroupMembers,
@@ -532,6 +546,9 @@ export function MessageStream({
   liveMessages: LiveMessage[]
   chatMode: 'single' | 'group'
   bot: TeamBot
+  projectBots?: TeamBot[]
+  isStudioGroup?: boolean
+  studioLeaderBot?: TeamBot
   groupName?: string
   groupMembers?: TeamBot[]
   onManageGroupMembers?: () => void
@@ -559,7 +576,13 @@ export function MessageStream({
   persistedList.forEach((m, idx) => { persistedIdxById[m.id] = idx })
   const lastPersistedBotId = [...persistedList].reverse().find(m => m.kind === 'bot')?.id
   const allBotRecords = useBotStore(s => s.bots)
-  const allBots = allBotRecords.map(b => toTeamBot(b))
+  const allBots = (() => {
+    const map = new Map<string, TeamBot>()
+    for (const b of allBotRecords) map.set(b.id, toTeamBot(b))
+    for (const pb of projectBots ?? []) map.set(pb.id, pb)
+    for (const gm of groupMembers ?? []) if (!map.has(gm.id)) map.set(gm.id, gm)
+    return Array.from(map.values())
+  })()
   const botColorMap: Record<string, string> = {}
   for (const b of allBots) botColorMap[b.id] = b.color
 
@@ -598,6 +621,32 @@ export function MessageStream({
   return (
     <div className={`flex-1 overflow-y-auto px-4 ${hasTopBanner ? 'pt-3' : 'pt-[76px]'} pb-6 [&::-webkit-scrollbar]:hidden`}>
       <div className="max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5">
+        {isStudioGroup && isGroup && studioLeaderBot && (
+          <div
+            data-studio-pm-pin="true"
+            className="rounded-xl bg-[#111318]/90 border border-cyan-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11.5px]"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <DotAvatar color={studioLeaderBot.color} size={18} />
+              <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-mono text-[10px] shrink-0">
+                PM 统筹
+              </span>
+              <span className="font-medium text-zinc-100 truncate">{studioLeaderBot.name}</span>
+              <span className="text-zinc-500 truncate hidden sm:inline">
+                · 未 @ 默认由 PM 先拆解接力，支持 @Bot名 / @文件路径
+              </span>
+            </div>
+            {onManageGroupMembers && (
+              <button
+                type="button"
+                onClick={onManageGroupMembers}
+                className="text-[11px] text-cyan-300 hover:underline shrink-0 cursor-pointer"
+              >
+                成员 ({groupMembers?.length ?? 0})
+              </button>
+            )}
+          </div>
+        )}
         {liveMessages.length > 0 ? (
           <>
             {liveMessages.map(msg => {

@@ -251,6 +251,8 @@ interface ChatStreamState {
 
   // 项目空间（由项目管理 Bot）
   projects: ProjectRecord[]
+  studioMonitorTick: number
+  bumpStudioMonitorTick: () => void
   loadProjects: () => Promise<ProjectRecord[]>
   createProject: (payload: ProjectCreatePayload) => Promise<ProjectRecord>
   deleteProject: (projectId: string) => Promise<void>
@@ -336,6 +338,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   modelsError: false,
   globalApiModels: [],
   sessionOverrideBySession: {},
+  studioMonitorTick: 0,
+  bumpStudioMonitorTick: () => set(s => ({ studioMonitorTick: s.studioMonitorTick + 1 })),
 
   setSessionOverride: (sessionId, patch) => set(s => {
     const prev = s.sessionOverrideBySession[sessionId] ?? {}
@@ -705,6 +709,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           const turnKey = e.turn_id ?? botId
           const msgId = ensureTurnBubble(turnKey, botId)
           patchTurnBubble(msgId, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] }))
+          get().bumpStudioMonitorTick()
         },
         onApprovalRequired: e => {
           const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID
@@ -731,6 +736,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
               }
             : s))
           void useInboxStore.getState().loadInbox()
+          get().bumpStudioMonitorTick()
         },
         onApprovalResolved: e => {
           set(s => ({
@@ -744,9 +750,11 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             },
           }))
           void useInboxStore.getState().loadInbox()
+          get().bumpStudioMonitorTick()
         },
         onInboxCreated: () => {
           void useInboxStore.getState().loadInbox()
+          get().bumpStudioMonitorTick()
         },
         onBotDone: e => {
           const msgId = ensureTurnBubble(e.turn_id, e.bot_id)
@@ -757,6 +765,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             isStreaming: false,
           }))
           markRelayDone(e.bot_id)
+          get().bumpStudioMonitorTick()
         },
         onHandoff: e => {
           const strip: LiveMessage = {
@@ -778,6 +787,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
               }
             : s))
           enqueueRelayTarget(e.to_bot, e.task)
+          get().bumpStudioMonitorTick()
         },
         onError: e => {
           const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID
@@ -790,11 +800,13 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           }))
           set(s => (s.groupController === ctrl ? { groupPhase: 'error' } : s))
           void useInboxStore.getState().loadInbox()
+          get().bumpStudioMonitorTick()
         },
         onDone: () => {
           finishRun(false)
           void get().loadGroups()
           void useInboxStore.getState().loadInbox()
+          get().bumpStudioMonitorTick()
         },
       },
       ctrl.signal,
@@ -1535,9 +1547,12 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           phase: { ...s.phase, [botId]: 'responding' },
           messages: updateMessage(s, m => ({ ...m, text: m.text + e.text })),
         })),
-        onTrace: e => updateRun(s => ({
-          messages: updateMessage(s, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] })),
-        })),
+        onTrace: e => {
+          updateRun(s => ({
+            messages: updateMessage(s, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] })),
+          }))
+          if (activeProjectId) get().bumpStudioMonitorTick()
+        },
         onApprovalRequired: e => {
           updateRun(s => {
             const card: LiveMessage = {
@@ -1684,11 +1699,13 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             void get().loadProjectWorktrees(activeProjectId)
           }
           void useInboxStore.getState().loadInbox()
+          if (activeProjectId) get().bumpStudioMonitorTick()
         },
         onError: e => {
           hadError = true
           finish({ error: { message: e.message, retryable: !!e.retryable } })
           void useInboxStore.getState().loadInbox()
+          if (activeProjectId) get().bumpStudioMonitorTick()
         },
       },
       ctrl.signal,

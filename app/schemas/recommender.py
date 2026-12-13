@@ -1,6 +1,6 @@
 """三层模型推荐引擎与轻量反馈接口 Schema（P0-2）。"""
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -51,6 +51,27 @@ class ModelRecommendationResponse(BaseModel):
     recommended: list[RecommendedModelItem] = []
     available_only: list[AvailableModelItem] = []
     excluded: list[ExcludedModelItem] = []
+
+
+class EngineeringRoleRecommendation(BaseModel):
+    engineering_role: str
+    label: str
+    default_bot_id: str
+    default_bot_name: str
+    default_role_title: str
+    default_color: str
+    is_leader: bool = False
+    mapped_role: str
+    soul_summary: str = ""
+    top_pick: Optional[dict[str, Any]] = None
+    recommendation: ModelRecommendationResponse
+
+
+class TeamRecommendationResponse(BaseModel):
+    mode: Literal["batch"] = "batch"
+    roles: list[str] = []
+    default_channel: ChannelType
+    items: list[EngineeringRoleRecommendation] = []
 
 
 class ModelFeedbackRequest(BaseModel):

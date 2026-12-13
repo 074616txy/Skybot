@@ -29,6 +29,7 @@ from app.bots.store import BotStore
 from app.core import models
 from app.groups.store import GroupStore
 from app.memory.session_memory import SessionMemory
+from app.projects.monitor import project_monitor_store
 from app.tools.owner_ask import (
     ASK_OWNER_TOOL_DEFINITION,
     ASK_OWNER_TOOL_NAME,
@@ -405,12 +406,46 @@ def stream_group_chat(
     turns_completed = 0
     handoffs_used = 0
     active_stream = None
+    dispatch_id_by_bot: dict[str, str] = {}
+    pending_deps_by_bot: dict[str, list[str]] = {}
+    had_needs_you = False
+    had_fatal_error = False
+
+    if eff_project_id:
+        try:
+            project_monitor_store.record_run_start(
+                str(eff_project_id),
+                run_id=run_id,
+                title=f"群聊 {group.get('name') or group_id} · {question[:48]}",
+                kind="group",
+                bot_id=group_leader["id"] if group_leader else None,
+                session_id=group_session_id,
+                group_id=group_id,
+            )
+        except Exception:
+            pass
 
     try:
         while queue:
             cur_bot, turn_question = queue.pop(0)
             bot_id = cur_bot["id"]
             turn_id = uuid.uuid4().hex[:8]
+            dispatch_id = f"{run_id}-{turn_id}"
+            dispatch_id_by_bot[bot_id] = dispatch_id
+            if eff_project_id:
+                try:
+                    project_monitor_store.upsert_dispatch(
+                        str(eff_project_id),
+                        run_id=run_id,
+                        dispatch_id=dispatch_id,
+                        bot_id=bot_id,
+                        bot_name=cur_bot.get("name") or bot_id,
+                        title=turn_question[:80],
+                        status="in-progress",
+                        depends_on=pending_deps_by_bot.get(bot_id),
+                    )
+                except Exception:
+                    pass
             cli_agent_id = str(cur_bot.get("cli_agent") or "").strip() or None
             eff_workspace = _resolve_turn_workspace_root(cur_bot, workspace_root)
             eff_perm = _resolve_turn_permission_mode(cur_bot, permission_mode)
@@ -730,6 +765,22 @@ def stream_group_chat(
 
             if turn_answer is not None:
                 turns_completed += 1
+                if eff_project_id:
+                    if turn_created_inbox:
+                        had_needs_you = True
+                    try:
+                        project_monitor_store.upsert_dispatch(
+                            str(eff_project_id),
+                            run_id=run_id,
+                            dispatch_id=dispatch_id,
+                            bot_id=bot_id,
+                            bot_name=cur_bot.get("name") or bot_id,
+                            title=turn_question[:80],
+                            status="needs-you" if turn_created_inbox else "done",
+                            detail=turn_answer[:160],
+                        )
+                    except Exception:
+                        pass
                 bot_record = {
                     "id": uuid.uuid4().hex[:10],
                     "kind": "bot",
@@ -740,6 +791,21 @@ def stream_group_chat(
                 }
                 group_store.append_messages(group_id, [bot_record])
                 rolling_history.append(bot_record)
+            elif eff_project_id:
+                had_fatal_error = True
+                try:
+                    project_monitor_store.upsert_dispatch(
+                        str(eff_project_id),
+                        run_id=run_id,
+                        dispatch_id=dispatch_id,
+                        bot_id=bot_id,
+                        bot_name=cur_bot.get("name") or bot_id,
+                        title=turn_question[:80],
+                        status="canceled",
+                        detail="未能返回有效结果",
+                    )
+                except Exception:
+                    pass
 
             # 按顺序派发本回合产生的 handoff（插到队首实现紧接式接力）
             if pending_handoffs:
@@ -748,6 +814,27 @@ def stream_group_chat(
                     if handoffs_used >= MAX_HANDOFF_DEPTH:
                         break
                     handoffs_used += 1
+                    if eff_project_id:
+                        to_bot_id = ho["to_bot"]
+                        from_dispatch = dispatch_id_by_bot.get(ho["from_bot"], dispatch_id)
+                        deps = list(pending_deps_by_bot.get(to_bot_id) or [])
+                        if from_dispatch not in deps:
+                            deps.append(from_dispatch)
+                        pending_deps_by_bot[to_bot_id] = deps
+                        try:
+                            project_monitor_store.record_audit_event(
+                                str(eff_project_id),
+                                tool_name="local_handoff",
+                                category="handoff",
+                                bot_id=ho["from_bot"],
+                                session_id=group_session_id,
+                                group_id=group_id,
+                                args={"to_bot": to_bot_id, "task": ho["task"]},
+                                status="ok",
+                                summary=ho["reason"] or ho["task"],
+                            )
+                        except Exception:
+                            pass
                     ho_record = {
                         "id": uuid.uuid4().hex[:10],
                         "kind": "handoff",
@@ -779,6 +866,17 @@ def stream_group_chat(
                 deduped_queue = [(b, q) for (b, q) in queue if not (b["id"] in handed_ids and q == question)]
                 queue = next_items + deduped_queue
 
+        if eff_project_id:
+            try:
+                final_status = "needs-you" if had_needs_you else ("canceled" if (had_fatal_error and turns_completed == 0) else "done")
+                project_monitor_store.record_run_finish(
+                    str(eff_project_id),
+                    run_id=run_id,
+                    status=final_status,
+                    detail=f"完成 {turns_completed} 轮，交接 {handoffs_used} 次",
+                )
+            except Exception:
+                pass
         yield {
             "type": "done",
             "turns": turns_completed,
@@ -786,6 +884,19 @@ def stream_group_chat(
             "run_id": run_id,
         }
     finally:
+        if eff_project_id:
+            try:
+                runs_data = project_monitor_store.get_project_tasks(str(eff_project_id))["runs"]
+                cur_run = next((r for r in runs_data if r.get("run_id") == run_id), None)
+                if cur_run and cur_run.get("status") == "in-progress":
+                    project_monitor_store.record_run_finish(
+                        str(eff_project_id),
+                        run_id=run_id,
+                        status="canceled",
+                        detail="群聊流提前终止",
+                    )
+            except Exception:
+                pass
         if active_stream is not None:
             close = getattr(active_stream, "close", None)
             if callable(close):

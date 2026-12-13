@@ -61,6 +61,9 @@ _ROLE_ALIASES: dict[str, RecommendationRole] = {
     "orchestrator": "orchestrator",
     "leader": "orchestrator",
     "planner": "orchestrator",
+    "pm": "orchestrator",
+    "项目管理": "orchestrator",
+    "项目经理": "orchestrator",
     "主脑": "orchestrator",
     "总控": "orchestrator",
     "规划": "orchestrator",
@@ -70,12 +73,19 @@ _ROLE_ALIASES: dict[str, RecommendationRole] = {
     "code": "coding",
     "dev": "coding",
     "developer": "coding",
+    "write_code": "coding",
     "写代码": "coding",
     "开发": "coding",
-    "前端": "coding",
+    "前端": "design",
+    "frontend": "design",
+    "ui前端": "design",
     "后端": "coding",
+    "backend": "coding",
+    "服务端": "coding",
     "工程": "coding",
-    "测试": "coding",
+    "测试": "analysis",
+    "qa": "analysis",
+    "测试验收": "analysis",
     "writing": "writing",
     "docs": "writing",
     "doc": "writing",
@@ -1339,6 +1349,120 @@ class ModelRecommender:
             "tag_source": tag.source,
             "tag_updated_at": tag.updated_at,
             "tag_stale": is_tag_stale(tag.updated_at),
+        }
+
+    def recommend_engineering_team(
+        self,
+        *,
+        roles: list[str] | None = None,
+        channel: Literal["all", "local_cli", "api"] = "all",
+        limit: int = 3,
+        local_agents_data: dict[str, Any] | None = None,
+        bot_store=None,
+        vault=None,
+        quota_settings=None,
+        ledger: usage_ledger_module.UsageLedger | None = None,
+    ) -> dict[str, Any]:
+        """DS-2 Studio 工程舱：一次返回 PM / UI前端 / 后端 / 测试 四个工程角色的推荐编队方案。"""
+        role_specs: dict[str, dict[str, Any]] = {
+            "pm": {
+                "label": "项目管理 PM",
+                "default_bot_id": "pm",
+                "default_bot_name": "项目经理 PM",
+                "default_role_title": "项目管理与架构统筹",
+                "default_color": "#06B6D4",
+                "is_leader": True,
+                "mapped_role": "orchestrator",
+                "require_tools": True,
+                "require_code": False,
+                "soul_summary": "负责拆解工程任务、维护目录围栏与任务依赖、协调前后端与测试交接并守住验收标准。",
+            },
+            "frontend": {
+                "label": "UI 前端",
+                "default_bot_id": "ui-frontend",
+                "default_bot_name": "前端工程师",
+                "default_role_title": "UI 架构与交互实现",
+                "default_color": "#A78BFA",
+                "is_leader": False,
+                "mapped_role": "design",
+                "require_tools": True,
+                "require_code": True,
+                "soul_summary": "负责界面组件架构、样式精修、状态管理与接口集成落地，先读源码再动手。",
+            },
+            "backend": {
+                "label": "后端工程",
+                "default_bot_id": "backend-dev",
+                "default_bot_name": "后端工程师",
+                "default_role_title": "服务接口与数据逻辑",
+                "default_color": "#10B981",
+                "is_leader": False,
+                "mapped_role": "coding",
+                "require_tools": True,
+                "require_code": True,
+                "soul_summary": "负责 FastAPI 接口、存储隔离、安全围栏与核心业务逻辑实现。",
+            },
+            "qa": {
+                "label": "测试验收",
+                "default_bot_id": "qa-tester",
+                "default_bot_name": "测试工程师",
+                "default_role_title": "边界测试与质量验收",
+                "default_color": "#F59E0B",
+                "is_leader": False,
+                "mapped_role": "analysis",
+                "require_tools": True,
+                "require_code": False,
+                "soul_summary": "负责离线回归测试、边界校验、Git diff 审计与安全红线核查。",
+            },
+        }
+        requested = [r.strip().lower() for r in (roles or ["pm", "frontend", "backend", "qa"]) if r.strip()]
+        valid_roles: list[str] = []
+        for r in requested:
+            if r in role_specs and r not in valid_roles:
+                valid_roles.append(r)
+        if not valid_roles:
+            valid_roles = ["pm", "frontend", "backend", "qa"]
+
+        shared_agents = local_agents_data if local_agents_data is not None else local_cli_module.detect_local_agents()
+        items: list[dict[str, Any]] = []
+        default_channel: Literal["local_cli", "api"] = "local_cli"
+
+        for eng_role in valid_roles:
+            spec = role_specs[eng_role]
+            rec = self.recommend(
+                role=spec["mapped_role"],
+                channel=channel,
+                require_tools=spec["require_tools"],
+                require_code=spec["require_code"],
+                limit=limit,
+                local_agents_data=shared_agents,
+                bot_store=bot_store,
+                vault=vault,
+                quota_settings=quota_settings,
+                ledger=ledger,
+            )
+            default_channel = rec["default_channel"]
+            top_pick = rec["recommended"][0] if rec["recommended"] else (rec["available_only"][0] if rec["available_only"] else None)
+            items.append(
+                {
+                    "engineering_role": eng_role,
+                    "label": spec["label"],
+                    "default_bot_id": spec["default_bot_id"],
+                    "default_bot_name": spec["default_bot_name"],
+                    "default_role_title": spec["default_role_title"],
+                    "default_color": spec["default_color"],
+                    "is_leader": spec["is_leader"],
+                    "mapped_role": spec["mapped_role"],
+                    "soul_summary": spec["soul_summary"],
+                    "top_pick": top_pick,
+                    "recommendation": rec,
+                }
+            )
+
+        return {
+            "mode": "batch",
+            "roles": valid_roles,
+            "default_channel": default_channel,
+            "items": items,
         }
 
 

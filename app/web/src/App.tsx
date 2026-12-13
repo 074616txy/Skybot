@@ -17,6 +17,8 @@ import { InboxPage } from './components/InboxPage'
 import { CommandPalette } from './components/CommandPalette'
 import { RightDrawer } from './components/RightDrawer'
 import { WorkspaceModeBar } from './components/WorkspaceModeBar'
+import { StudioEntryView } from './components/StudioEntryView'
+import { StudioMonitorPanel } from './components/StudioMonitorPanel'
 
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 420
@@ -25,6 +27,7 @@ const SIDEBAR_DEFAULT = 248
 const DRAWER_MIN = 280
 const DRAWER_MAX = 520
 const DRAWER_DEFAULT = 320
+const MONITOR_DEFAULT = 340
 
 function loadDrawerWidth(): number {
   try {
@@ -33,16 +36,37 @@ function loadDrawerWidth(): number {
   } catch { return DRAWER_DEFAULT }
 }
 
+function loadMonitorWidth(): number {
+  try {
+    const v = localStorage.getItem('skybot_studio_monitor_width')
+    return v ? Math.min(DRAWER_MAX, Math.max(DRAWER_MIN, parseInt(v, 10))) : MONITOR_DEFAULT
+  } catch { return MONITOR_DEFAULT }
+}
+
 export function App() {
   const activeView = useStore(s => s.activeView)
   const setActiveView = useStore(s => s.setActiveView)
   const enterStudioForProject = useStore(s => s.enterStudioForProject)
   const setWorkspaceMode = useStore(s => s.setWorkspaceMode)
+  const workspaceMode = useStore(s => s.workspaceMode)
+  const studioProjectId = useStore(s => s.studioProjectId)
+  const studioMonitorOpen = useStore(s => s.studioMonitorOpen)
+  const setStudioMonitorOpen = useStore(s => s.setStudioMonitorOpen)
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
+  const activeSessionId = useChatStreamStore(s => s.activeSessionId)
+  const activeProjectId = useChatStreamStore(s => s.activeProjectId)
+  const projects = useChatStreamStore(s => s.projects)
+  const sessions = useChatStreamStore(s => s.sessions)
   const chatMode = useChatStreamStore(s => s.chatMode)
   const openSingleChat = useChatStreamStore(s => s.openSingleChat)
   const openGroupChat = useChatStreamStore(s => s.openGroupChat)
   const loadInbox = useInboxStore(s => s.loadInbox)
+
+  const activeStudioProject = workspaceMode === 'studio'
+    ? (projects.find(p => p.id === (studioProjectId ?? '')) ?? null)
+    : null
+  const activeSessionMeta = sessions.find(s => s.session_id === activeSessionId)
+  const activeWorktreePath = activeProjectId === activeStudioProject?.id ? (activeSessionMeta?.worktree_path ?? null) : null
 
   // 全局收件箱启动加载 + 4 秒轻量轮询 + 切回前台即时刷新
   useEffect(() => {
@@ -111,6 +135,29 @@ export function App() {
   const drawerWidthRef = useRef(drawerWidth)
   useEffect(() => { drawerWidthRef.current = drawerWidth }, [drawerWidth])
 
+  const [monitorWidth, setMonitorWidth] = useState(loadMonitorWidth)
+  const [monitorResizing, setMonitorResizing] = useState(false)
+  const monitorWidthRef = useRef(monitorWidth)
+  useEffect(() => { monitorWidthRef.current = monitorWidth }, [monitorWidth])
+
+  function onMonitorResizeStart(e: React.MouseEvent) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = monitorWidth
+    setMonitorResizing(true)
+    function onMove(ev: MouseEvent) {
+      setMonitorWidth(Math.min(DRAWER_MAX, Math.max(DRAWER_MIN, startW - (ev.clientX - startX))))
+    }
+    function onUp() {
+      setMonitorResizing(false)
+      try { localStorage.setItem('skybot_studio_monitor_width', String(monitorWidthRef.current)) } catch {}
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }
+
   function onDrawerResizeStart(e: React.MouseEvent) {
     e.preventDefault()
     const startX = e.clientX
@@ -169,7 +216,7 @@ export function App() {
   }
 
   return (
-    <div className={`flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing ? 'select-none' : ''}`}>
+    <div className={`flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing || monitorResizing ? 'select-none' : ''}`}>
       <PlacesRail
         sidebarCollapsed={sidebarCollapsed}
         onExpandSidebar={() => setSidebarCollapsed(false)}
@@ -209,7 +256,11 @@ export function App() {
                 <PanelLeftOpen size={15} />
               </button>
             )}
-            {activeView === 'chat'    && <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />}
+            {activeView === 'chat' && (
+              workspaceMode === 'studio' && !activeStudioProject
+                ? <StudioEntryView />
+                : <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />
+            )}
             {activeView === 'inbox'   && <InboxPage onNavigateToSource={handleNavigateFromInbox} />}
             {activeView === 'map'     && <TeamMapPage />}
             {activeView === 'setting' && <SettingsPage />}
@@ -219,6 +270,17 @@ export function App() {
             {activeView !== 'chat' && activeView !== 'inbox' && activeView !== 'map' && activeView !== 'setting'
               && activeView !== 'files' && activeView !== 'idea' && activeView !== 'note' && <WipPage view={activeView} />}
           </div>
+
+          {workspaceMode === 'studio' && activeStudioProject && studioMonitorOpen && !drawerOpen && (
+            <StudioMonitorPanel
+              project={activeStudioProject}
+              worktreePath={activeWorktreePath}
+              width={monitorWidth}
+              resizing={monitorResizing}
+              onResizeStart={onMonitorResizeStart}
+              onClose={() => setStudioMonitorOpen(false)}
+            />
+          )}
 
           {/* ── 嵌入式可拖拽右抽屉 ──────────────────────────────────────── */}
           <RightDrawer

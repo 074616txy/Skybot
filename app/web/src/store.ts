@@ -30,6 +30,16 @@ const WORKSPACE_MODE_STORAGE_KEY = 'skybot.workspace_mode'
 const ISLAND_THEME_STORAGE_KEY = 'skybot.island_theme'
 const STUDIO_PERM_STORAGE_KEY = 'skybot.studio_permission_level'
 const STUDIO_PROJECT_STORAGE_KEY = 'skybot.studio_project_id'
+const STUDIO_MONITOR_OPEN_KEY = 'skybot.studio_monitor_open'
+const STUDIO_MONITOR_TAB_KEY = 'skybot.studio_monitor_tab'
+export type StudioMonitorTab = 'diff' | 'tasks' | 'audit'
+
+function loadStudioMonitorTab(): StudioMonitorTab {
+  try {
+    const v = localStorage.getItem(STUDIO_MONITOR_TAB_KEY)
+    return v === 'tasks' || v === 'audit' ? v : 'diff'
+  } catch { return 'diff' }
+}
 
 function loadWorkspaceMode(): WorkspaceMode {
   try {
@@ -97,6 +107,9 @@ interface AppState {
   pendingComposerDraft: { id: number; text: string } | null
   requestComposerDraft: (text: string) => void
   clearComposerDraft: () => void
+  pendingComposerAppend: { id: number; text: string } | null
+  appendComposerSnippet: (text: string) => void
+  clearComposerAppend: () => void
   commandPaletteOpen: boolean
   setCommandPaletteOpen: (open: boolean) => void
   toggleCommandPalette: () => void
@@ -114,6 +127,11 @@ interface AppState {
   studioProjectId: string | null
   setStudioProjectId: (projectId: string | null) => void
   enterStudioForProject: (projectId?: string | null) => void
+  studioMonitorOpen: boolean
+  setStudioMonitorOpen: (open: boolean) => void
+  toggleStudioMonitor: () => void
+  studioMonitorTab: StudioMonitorTab
+  setStudioMonitorTab: (tab: StudioMonitorTab) => void
 
   // Tabs
   tabs: Tab[]
@@ -192,6 +210,9 @@ export const useStore = create<AppState>((set, get) => ({
   pendingComposerDraft: null,
   requestComposerDraft: (text) => set(s => ({ pendingComposerDraft: { id: (s.pendingComposerDraft?.id ?? 0) + 1, text } })),
   clearComposerDraft: () => set({ pendingComposerDraft: null }),
+  pendingComposerAppend: null,
+  appendComposerSnippet: (text) => set(s => ({ pendingComposerAppend: { id: (s.pendingComposerAppend?.id ?? 0) + 1, text } })),
+  clearComposerAppend: () => set({ pendingComposerAppend: null }),
   commandPaletteOpen: false,
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   toggleCommandPalette: () => set(s => ({ commandPaletteOpen: !s.commandPaletteOpen })),
@@ -275,6 +296,21 @@ export const useStore = create<AppState>((set, get) => ({
       studioProjectId: projectId !== undefined ? projectId : s.studioProjectId,
       activeView: 'chat',
     }))
+  },
+  studioMonitorOpen: loadBool(STUDIO_MONITOR_OPEN_KEY, true),
+  setStudioMonitorOpen: (open) => {
+    try { localStorage.setItem(STUDIO_MONITOR_OPEN_KEY, String(open)) } catch {}
+    set({ studioMonitorOpen: open })
+  },
+  toggleStudioMonitor: () => set(s => {
+    const next = !s.studioMonitorOpen
+    try { localStorage.setItem(STUDIO_MONITOR_OPEN_KEY, String(next)) } catch {}
+    return { studioMonitorOpen: next }
+  }),
+  studioMonitorTab: loadStudioMonitorTab(),
+  setStudioMonitorTab: (tab) => {
+    try { localStorage.setItem(STUDIO_MONITOR_TAB_KEY, tab) } catch {}
+    set({ studioMonitorTab: tab })
   },
 
   tabs: [

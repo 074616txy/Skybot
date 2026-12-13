@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -83,6 +84,9 @@ from app.projects import (
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
     ProjectStore,
+    collect_project_diff,
+    project_monitor_store,
+    revert_project_file,
 )
 from app.projects.native import (
     build_project_file_tree,
@@ -185,8 +189,10 @@ from app.schemas.proposals import (
     TaskDispatchResponse,
 )
 from app.schemas.projects import (
+    MonitorRevertRequest,
     PickFolderRequest,
     PickFolderResponse,
+    ProjectBootstrapTeamRequest,
     ProjectCloneRequest,
     ProjectCreateNewRequest,
     ProjectCreateRequest,
@@ -232,6 +238,7 @@ from app.schemas.recommender import (
     ModelFeedbackRequest,
     ModelFeedbackResponse,
     ModelRecommendationResponse,
+    TeamRecommendationResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -2014,6 +2021,124 @@ def create_project_group(project_id: str, request: GroupCreateRequest):
         _handle_group_error(e)
 
 
+@app.post("/api/projects/{project_id}/bootstrap-pm")
+def bootstrap_project_pm(project_id: str):
+    """DS-2 工程舱初始化：幂等预置隔离的 项目经理 PM Bot（data/projects/{project_id}/bots/）。"""
+    proj = _require_project_record(project_id)
+    existing = bot_store.list_bots(scope="project", project_id=project_id)
+    if existing:
+        pm_bot = next((b for b in existing if b.get("id") == "pm" or b.get("is_leader")), existing[0])
+        return {"created": False, "pm_bot": pm_bot, "bots": existing}
+
+    pm_soul = (
+        f"# 项目经理 PM（{proj['name']}）\n\n"
+        f"你是项目「{proj['name']}」的工程主控与项目管理 Bot，直接向 Skyron 哥哥汇报。\n"
+        f"- 工作区目录围栏：`{proj.get('workspace_path') or '未绑定本地目录'}`，严禁越界读写或泄漏 `.env` 与任何密钥。\n"
+        "- 负责梳理代码架构、拆解任务依赖、推荐并协调前端/后端/测试子 Bot 交接执行。\n"
+        "- 在非 `full-access` 权限水位下尊重写入与命令审批门禁。\n"
+    )
+    pm_payload = {
+        "id": "pm",
+        "name": "项目经理 PM",
+        "role": "项目管理与架构统筹",
+        "theme_color": "#06B6D4",
+        "is_leader": True,
+        "scope": "project",
+        "project_id": project_id,
+        "avatar_style": "studio_badge",
+        "tagline": f"{proj['name']} · 工程总控与任务拆解",
+        "soul": pm_soul,
+    }
+    try:
+        pm_bot = bot_store.create_bot(pm_payload, scope="project", project_id=project_id)
+    except BotAlreadyExistsError:
+        existing = bot_store.list_bots(scope="project", project_id=project_id)
+        pm_bot = next((b for b in existing if b.get("id") == "pm"), existing[0])
+        return {"created": False, "pm_bot": pm_bot, "bots": existing}
+    except Exception as e:
+        _handle_bot_error(e)
+    return {"created": True, "pm_bot": pm_bot, "bots": bot_store.list_bots(scope="project", project_id=project_id)}
+
+
+@app.post("/api/projects/{project_id}/bootstrap-team")
+def bootstrap_project_team(project_id: str, request: ProjectBootstrapTeamRequest):
+    """DS-2 工程舱：按推荐方案一键批量创建项目隔离 Bot 并拉起工程研发群聊。"""
+    proj = _require_project_record(project_id)
+    created_bots: list[dict[str, Any]] = []
+    existing_bots = bot_store.list_bots(scope="project", project_id=project_id)
+    existing_ids = {b["id"] for b in existing_bots}
+
+    for member in request.members:
+        desired_id = (member.id or "").strip() or (
+            "pm"
+            if member.is_leader
+            else (member.engineering_role or "").strip()
+            or f"eng-{uuid.uuid4().hex[:6]}"
+        )
+        clean_id = re.sub(r"[^A-Za-z0-9_-]+", "-", desired_id).strip("-_").lower()[:36] or f"eng-{uuid.uuid4().hex[:6]}"
+        if clean_id in existing_ids:
+            continue
+        cli_agent = (member.cli_agent or "").strip() or None
+        provider = (member.provider or "any").strip() or "any"
+        if cli_agent:
+            provider = "any"
+        soul_text = (member.soul or "").strip() or (
+            f"# {member.name}（{proj['name']}）\n\n"
+            f"你是项目「{proj['name']}」中的「{member.role}」。\n"
+            f"- 目录围栏：`{proj.get('workspace_path') or '未绑定'}`，严守 `.env` 与密钥不读取不提交红线。\n"
+            "- 仅在本项目工作区内协作，及时汇报改动路径、验证方式与结果。\n"
+        )
+        payload = {
+            "id": clean_id,
+            "name": member.name.strip(),
+            "role": member.role.strip() or "工程助手",
+            "theme_color": member.theme_color or "#10B981",
+            "is_leader": bool(member.is_leader),
+            "cli_agent": cli_agent,
+            "provider": provider,
+            "default_model": (member.model_id or "").strip() or None,
+            "scope": "project",
+            "project_id": project_id,
+            "avatar_style": "studio_badge",
+            "tagline": f"{proj['name']} · {member.role.strip() or '工程助手'}",
+            "soul": soul_text,
+        }
+        try:
+            created = bot_store.create_bot(payload, scope="project", project_id=project_id)
+            created_bots.append(created)
+            existing_ids.add(created["id"])
+        except Exception as e:
+            _handle_bot_error(e)
+
+    all_bots = bot_store.list_bots(scope="project", project_id=project_id)
+    created_group: dict[str, Any] | None = None
+    if request.create_group and all_bots:
+        proj_groups = group_store.list_groups(project_id=project_id)
+        desired_group_name = (request.group_name or "").strip() or f"{proj['name']} · 研发群聊"
+        leader = next((b for b in all_bots if b.get("is_leader") or b.get("id") == "pm"), all_bots[0])
+        member_ids = [b["id"] for b in all_bots]
+        if proj_groups:
+            existing_grp = proj_groups[0]
+            try:
+                created_group = group_store.update_group(
+                    existing_grp["id"],
+                    {"member_ids": member_ids, "leader_id": leader["id"]},
+                )
+            except Exception:
+                created_group = existing_grp
+        else:
+            created_group = group_store.create_group(
+                {
+                    "name": desired_group_name,
+                    "member_ids": member_ids,
+                    "leader_id": leader["id"],
+                    "project_id": project_id,
+                }
+            )
+
+    return {"created_bots": created_bots, "bots": all_bots, "group": created_group}
+
+
 # ---------- P1：历史会话列表与回放接口 ----------
 
 
@@ -2519,6 +2644,82 @@ def create_project_worktree_api(project_id: str, request: WorktreeCreateRequest 
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ---------- DS-2：Studio 工程舱右栏三监控面接口 ----------
+
+
+@app.get("/api/projects/{project_id}/monitor/diff")
+async def get_project_monitor_diff(project_id: str, worktree_path: str | None = None):
+    """改动 & Diff：扫描项目 Git 工作区的新建/修改/删除文件及 Diff（严守 .env 屏蔽红线）。"""
+    ws = _get_project_workspace_or_404(project_id)
+    if not ws:
+        return {
+            "project_id": project_id,
+            "is_git_repo": False,
+            "workspace_path": None,
+            "branch": None,
+            "summary": {"added": 0, "modified": 0, "deleted": 0, "insertions": 0, "deletions": 0},
+            "files": [],
+            "note": "该项目尚未绑定本地工作目录",
+        }
+    try:
+        data = await run_in_threadpool(collect_project_diff, ws, worktree_path=worktree_path)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"project_id": project_id, **data}
+
+
+@app.post("/api/projects/{project_id}/monitor/revert-file")
+async def post_project_monitor_revert_file(project_id: str, request: MonitorRevertRequest):
+    """单文件一键回滚（受路径沙箱与 .env 安全红线保护）。"""
+    ws = _get_project_workspace_or_404(project_id)
+    if not ws:
+        raise HTTPException(status_code=400, detail="该项目尚未绑定本地工作目录")
+    try:
+        res = await run_in_threadpool(
+            revert_project_file,
+            ws,
+            request.path,
+            worktree_path=request.worktree_path,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"project_id": project_id, **res}
+
+
+@app.get("/api/projects/{project_id}/monitor/tasks")
+async def get_project_monitor_tasks(project_id: str):
+    """任务树：聚合项目 Run → Task → Dispatch 拓扑与六态实时状态。"""
+    _require_project_record(project_id)
+    try:
+        return await run_in_threadpool(
+            project_monitor_store.get_project_tasks,
+            project_id,
+            goal_store=goal_store,
+            inbox_store=inbox_store,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/projects/{project_id}/monitor/audit")
+async def get_project_monitor_audit(project_id: str, category: str | None = None, limit: int = 80):
+    """工具审计：返回当前项目脱敏后的 Shell / 文件 / MCP / 交接调用时间线。"""
+    _require_project_record(project_id)
+    try:
+        return await run_in_threadpool(
+            project_monitor_store.get_project_audit,
+            project_id,
+            category=category,
+            limit=limit,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 # ---------- B2-4：自定义收藏表情 & 录屏/聊天附件持久化接口 ----------
 
 
@@ -2605,6 +2806,82 @@ def delete_project_worktree_api(project_id: str, path: str, force: bool = False)
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------- DS-2：Studio 工程舱右栏三监控面接口 ----------
+
+
+@app.get("/api/projects/{project_id}/monitor/diff")
+async def get_project_monitor_diff(project_id: str, worktree_path: str | None = None):
+    """改动 & Diff：扫描项目 Git 工作区的新建/修改/删除文件及 Diff（严守 .env 屏蔽红线）。"""
+    ws = _get_project_workspace_or_404(project_id)
+    if not ws:
+        return {
+            "project_id": project_id,
+            "is_git_repo": False,
+            "workspace_path": None,
+            "branch": None,
+            "summary": {"added": 0, "modified": 0, "deleted": 0, "insertions": 0, "deletions": 0},
+            "files": [],
+            "note": "该项目尚未绑定本地工作目录",
+        }
+    try:
+        data = await run_in_threadpool(collect_project_diff, ws, worktree_path=worktree_path)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"project_id": project_id, **data}
+
+
+@app.post("/api/projects/{project_id}/monitor/revert-file")
+async def post_project_monitor_revert_file(project_id: str, request: MonitorRevertRequest):
+    """单文件一键回滚（受路径沙箱与 .env 安全红线保护）。"""
+    ws = _get_project_workspace_or_404(project_id)
+    if not ws:
+        raise HTTPException(status_code=400, detail="该项目尚未绑定本地工作目录")
+    try:
+        res = await run_in_threadpool(
+            revert_project_file,
+            ws,
+            request.path,
+            worktree_path=request.worktree_path,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"project_id": project_id, **res}
+
+
+@app.get("/api/projects/{project_id}/monitor/tasks")
+async def get_project_monitor_tasks(project_id: str):
+    """任务树：聚合项目 Run → Task → Dispatch 拓扑与六态实时状态。"""
+    _require_project_record(project_id)
+    try:
+        return await run_in_threadpool(
+            project_monitor_store.get_project_tasks,
+            project_id,
+            goal_store=goal_store,
+            inbox_store=inbox_store,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/projects/{project_id}/monitor/audit")
+async def get_project_monitor_audit(project_id: str, category: str | None = None, limit: int = 80):
+    """工具审计：返回当前项目脱敏后的 Shell / 文件 / MCP / 交接调用时间线。"""
+    _require_project_record(project_id)
+    try:
+        return await run_in_threadpool(
+            project_monitor_store.get_project_audit,
+            project_id,
+            category=category,
+            limit=limit,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ---------- B2-4：自定义收藏表情 & 录屏/聊天附件持久化接口 ----------
@@ -3141,9 +3418,10 @@ async def test_vault_key(key_id: str):
 # ---------- P0-2：三层模型推荐引擎与轻量反馈接口 ----------
 
 
-@app.get("/api/models/recommend", response_model=ModelRecommendationResponse)
+@app.get("/api/models/recommend", response_model=ModelRecommendationResponse | TeamRecommendationResponse)
 async def recommend_models(
     role: str = "general",
+    roles: str | None = None,
     bot_id: str | None = None,
     channel: str = "all",
     require_tools: bool = False,
@@ -3151,8 +3429,21 @@ async def recommend_models(
     min_context: int = 0,
     limit: int = 3,
 ):
-    """零额外 token、毫秒级输出带可解释理由的模型推荐（支持角色过滤与健康度剔除）。"""
+    """零额外 token、毫秒级输出带可解释理由的模型推荐；传入 roles=pm,frontend,backend,qa 时返回批量工程编队推荐。"""
     clean_channel = channel if channel in ("all", "local_cli", "api") else "all"
+    if roles and roles.strip():
+        role_list = [part.strip() for part in roles.split(",") if part.strip()]
+        return await run_in_threadpool(
+            lambda: model_recommender.recommend_engineering_team(
+                roles=role_list,
+                channel=clean_channel,  # type: ignore[arg-type]
+                limit=limit,
+                local_agents_data=detect_local_agents(),
+                bot_store=bot_store,
+                vault=secrets_vault,
+                quota_settings=quota_settings,
+            )
+        )
     return await run_in_threadpool(
         lambda: model_recommender.recommend(
             role=role,
@@ -3161,6 +3452,28 @@ async def recommend_models(
             require_tools=require_tools,
             require_code=require_code,
             min_context=max(0, min_context),
+            limit=limit,
+            local_agents_data=detect_local_agents(),
+            bot_store=bot_store,
+            vault=secrets_vault,
+            quota_settings=quota_settings,
+        )
+    )
+
+
+@app.get("/api/models/recommend/team", response_model=TeamRecommendationResponse)
+async def recommend_engineering_team(
+    roles: str = "pm,frontend,backend,qa",
+    channel: str = "all",
+    limit: int = 3,
+):
+    """DS-2 工程角色批量模型推荐便捷入口。"""
+    clean_channel = channel if channel in ("all", "local_cli", "api") else "all"
+    role_list = [part.strip() for part in roles.split(",") if part.strip()]
+    return await run_in_threadpool(
+        lambda: model_recommender.recommend_engineering_team(
+            roles=role_list,
+            channel=clean_channel,  # type: ignore[arg-type]
             limit=limit,
             local_agents_data=detect_local_agents(),
             bot_store=bot_store,
@@ -4209,8 +4522,32 @@ def chat_stream(request: ChatRequest):
 
         effective_cli_model = request.model_id or bot_default_model
         cli_started = time.perf_counter()
+        cli_mon_run_id = uuid.uuid4().hex[:12]
+        cli_mon_proj = request.project_id if eff_ws_mode == "studio" and request.project_id else None
+        if cli_mon_proj:
+            try:
+                project_monitor_store.record_run_start(
+                    cli_mon_proj,
+                    run_id=cli_mon_run_id,
+                    title=request.question[:72],
+                    kind="chat",
+                    bot_id=request.bot_id,
+                    session_id=request.session_id,
+                )
+                project_monitor_store.upsert_dispatch(
+                    cli_mon_proj,
+                    run_id=cli_mon_run_id,
+                    dispatch_id=f"{cli_mon_run_id}-cli",
+                    bot_id=request.bot_id,
+                    bot_name=bot_rec.get("name") if bot_rec else request.bot_id,
+                    title=request.question[:72],
+                    status="in-progress",
+                )
+            except Exception:
+                pass
 
         async def cli_events():
+            cli_mon_closed = False
             stream = stream_local_cli_chat(
                 agent_id=cli_agent_id,
                 question=request.question,
@@ -4245,6 +4582,22 @@ def chat_stream(request: ChatRequest):
                                 meta=cli_turn_meta,
                             )
                             event = {**event, "answer": cleaned_ans}
+                        if cli_mon_proj:
+                            cli_mon_closed = True
+                            fin_st = "needs-you" if cli_turn_meta["created"] else "done"
+                            try:
+                                project_monitor_store.upsert_dispatch(
+                                    cli_mon_proj,
+                                    run_id=cli_mon_run_id,
+                                    dispatch_id=f"{cli_mon_run_id}-cli",
+                                    bot_id=request.bot_id,
+                                    bot_name=bot_rec.get("name") if bot_rec else request.bot_id,
+                                    title=request.question[:72],
+                                    status=fin_st,
+                                )
+                                project_monitor_store.record_run_finish(cli_mon_proj, run_id=cli_mon_run_id, status=fin_st)
+                            except Exception:
+                                pass
                         for rec in cli_turn_meta["created"]:
                             yield _sse({
                                 "type": "inbox_created",
@@ -4275,6 +4628,21 @@ def chat_stream(request: ChatRequest):
                             request.session_id,
                             reason="上一轮执行出错，已自动暂停后续排队指令以防误消耗额度",
                         )
+                        if cli_mon_proj:
+                            cli_mon_closed = True
+                            try:
+                                project_monitor_store.upsert_dispatch(
+                                    cli_mon_proj,
+                                    run_id=cli_mon_run_id,
+                                    dispatch_id=f"{cli_mon_run_id}-cli",
+                                    bot_id=request.bot_id,
+                                    title=request.question[:72],
+                                    status="canceled",
+                                    detail=str(event.get("message") or "")[:160],
+                                )
+                                project_monitor_store.record_run_finish(cli_mon_proj, run_id=cli_mon_run_id, status="canceled")
+                            except Exception:
+                                pass
                     if event.get("type") in ("done", "error"):
                         _record_stream_inbox_event(
                             event,
@@ -4290,6 +4658,11 @@ def chat_stream(request: ChatRequest):
                         )
                     yield _sse(event).encode("utf-8")
             finally:
+                if cli_mon_proj and not cli_mon_closed:
+                    try:
+                        project_monitor_store.record_run_finish(cli_mon_proj, run_id=cli_mon_run_id, status="canceled")
+                    except Exception:
+                        pass
                 close = getattr(stream, "close", None)
                 if callable(close):
                     close()
@@ -4339,6 +4712,29 @@ def chat_stream(request: ChatRequest):
             )
 
     chat_started = time.perf_counter()
+    api_mon_run_id = uuid.uuid4().hex[:12]
+    api_mon_proj = request.project_id if eff_ws_mode == "studio" and request.project_id else None
+    if api_mon_proj:
+        try:
+            project_monitor_store.record_run_start(
+                api_mon_proj,
+                run_id=api_mon_run_id,
+                title=request.question[:72],
+                kind="chat",
+                bot_id=request.bot_id,
+                session_id=request.session_id,
+            )
+            project_monitor_store.upsert_dispatch(
+                api_mon_proj,
+                run_id=api_mon_run_id,
+                dispatch_id=f"{api_mon_run_id}-api",
+                bot_id=request.bot_id,
+                bot_name=bot_rec.get("name") if bot_rec else request.bot_id,
+                title=request.question[:72],
+                status="in-progress",
+            )
+        except Exception:
+            pass
     api_prompt = _attach_proactive_guide(
         effective_prompt,
         is_cli=False,
@@ -4362,6 +4758,7 @@ def chat_stream(request: ChatRequest):
         turn_tools, turn_executor = None, None
 
     async def events():
+        api_mon_closed = False
         # 每取一个事件就交给线程池执行，避免同步生成器卡住事件循环；
         # finally 里显式关闭 Agent 生成器：HTTP 客户端断开时把 GeneratorExit
         # 一路传给 Provider，再关闭上游模型流，不让请求在后台白跑。
@@ -4431,6 +4828,26 @@ def chat_stream(request: ChatRequest):
                         reason="上一轮执行出错，已自动暂停后续排队指令以防误消耗额度",
                     )
                 if event.get("type") in ("done", "error"):
+                    if api_mon_proj:
+                        api_mon_closed = True
+                        fin_st = (
+                            "canceled"
+                            if event.get("type") == "error"
+                            else ("needs-you" if created_items_out else "done")
+                        )
+                        try:
+                            project_monitor_store.upsert_dispatch(
+                                api_mon_proj,
+                                run_id=api_mon_run_id,
+                                dispatch_id=f"{api_mon_run_id}-api",
+                                bot_id=request.bot_id,
+                                bot_name=bot_rec.get("name") if bot_rec else request.bot_id,
+                                title=request.question[:72],
+                                status=fin_st,
+                            )
+                            project_monitor_store.record_run_finish(api_mon_proj, run_id=api_mon_run_id, status=fin_st)
+                        except Exception:
+                            pass
                     _record_stream_inbox_event(
                         event,
                         started_at=chat_started,
@@ -4445,6 +4862,11 @@ def chat_stream(request: ChatRequest):
                 # 中文会乱码，所以统一由 json.dumps(ensure_ascii=False) + 这里的编码处理。
                 yield _sse(event).encode("utf-8")
         finally:
+            if api_mon_proj and not api_mon_closed:
+                try:
+                    project_monitor_store.record_run_finish(api_mon_proj, run_id=api_mon_run_id, status="canceled")
+                except Exception:
+                    pass
             close = getattr(stream, "close", None)
             if callable(close):
                 close()

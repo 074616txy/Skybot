@@ -14368,7 +14368,7 @@ const createLucideIcon = (iconName, iconNode) => {
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1H = [
+const __iconNode$1N = [
   [
     "path",
     {
@@ -14377,7 +14377,75 @@ const __iconNode$1H = [
     }
   ]
 ];
-const Activity = createLucideIcon("activity", __iconNode$1H);
+const Activity = createLucideIcon("activity", __iconNode$1N);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1M = [
+  ["path", { d: "M12 22V8", key: "qkxhtm" }],
+  ["path", { d: "M5 12H2a10 10 0 0 0 20 0h-3", key: "1hv3nh" }],
+  ["circle", { cx: "12", cy: "5", r: "3", key: "rqqgnr" }]
+];
+const Anchor = createLucideIcon("anchor", __iconNode$1M);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1L = [
+  ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1", key: "1wp1u1" }],
+  ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8", key: "1s80jp" }],
+  ["path", { d: "M10 12h4", key: "a56b0p" }]
+];
+const Archive = createLucideIcon("archive", __iconNode$1L);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1K = [
+  ["path", { d: "M12 5v14", key: "s699le" }],
+  ["path", { d: "m19 12-7 7-7-7", key: "1idqje" }]
+];
+const ArrowDown = createLucideIcon("arrow-down", __iconNode$1K);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1J = [
+  ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
+  ["path", { d: "M19 12H5", key: "x3x0zl" }]
+];
+const ArrowLeft = createLucideIcon("arrow-left", __iconNode$1J);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1I = [
+  ["path", { d: "M5 12h14", key: "1ays0h" }],
+  ["path", { d: "m12 5 7 7-7 7", key: "xquz4c" }]
+];
+const ArrowRight = createLucideIcon("arrow-right", __iconNode$1I);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1H = [
+  ["path", { d: "M7 7h10v10", key: "1tivn9" }],
+  ["path", { d: "M7 17 17 7", key: "1vkiza" }]
+];
+const ArrowUpRight = createLucideIcon("arrow-up-right", __iconNode$1H);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14385,11 +14453,10 @@ const Activity = createLucideIcon("activity", __iconNode$1H);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1G = [
-  ["path", { d: "M12 22V8", key: "qkxhtm" }],
-  ["path", { d: "M5 12H2a10 10 0 0 0 20 0h-3", key: "1hv3nh" }],
-  ["circle", { cx: "12", cy: "5", r: "3", key: "rqqgnr" }]
+  ["path", { d: "m5 12 7-7 7 7", key: "hav0vg" }],
+  ["path", { d: "M12 19V5", key: "x0mq9r" }]
 ];
-const Anchor = createLucideIcon("anchor", __iconNode$1G);
+const ArrowUp = createLucideIcon("arrow-up", __iconNode$1G);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14397,11 +14464,10 @@ const Anchor = createLucideIcon("anchor", __iconNode$1G);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1F = [
-  ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1", key: "1wp1u1" }],
-  ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8", key: "1s80jp" }],
-  ["path", { d: "M10 12h4", key: "a56b0p" }]
+  ["circle", { cx: "12", cy: "12", r: "4", key: "4exip2" }],
+  ["path", { d: "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8", key: "7n84p3" }]
 ];
-const Archive = createLucideIcon("archive", __iconNode$1F);
+const AtSign = createLucideIcon("at-sign", __iconNode$1F);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14409,50 +14475,6 @@ const Archive = createLucideIcon("archive", __iconNode$1F);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1E = [
-  ["path", { d: "M12 5v14", key: "s699le" }],
-  ["path", { d: "m19 12-7 7-7-7", key: "1idqje" }]
-];
-const ArrowDown = createLucideIcon("arrow-down", __iconNode$1E);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1D = [
-  ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
-  ["path", { d: "M19 12H5", key: "x3x0zl" }]
-];
-const ArrowLeft = createLucideIcon("arrow-left", __iconNode$1D);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1C = [
-  ["path", { d: "M7 7h10v10", key: "1tivn9" }],
-  ["path", { d: "M7 17 17 7", key: "1vkiza" }]
-];
-const ArrowUpRight = createLucideIcon("arrow-up-right", __iconNode$1C);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1B = [
-  ["path", { d: "m5 12 7-7 7 7", key: "hav0vg" }],
-  ["path", { d: "M12 19V5", key: "x0mq9r" }]
-];
-const ArrowUp = createLucideIcon("arrow-up", __iconNode$1B);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1A = [
   ["rect", { width: "7", height: "7", x: "14", y: "3", rx: "1", key: "6d4xhi" }],
   [
     "path",
@@ -14462,14 +14484,14 @@ const __iconNode$1A = [
     }
   ]
 ];
-const Blocks = createLucideIcon("blocks", __iconNode$1A);
+const Blocks = createLucideIcon("blocks", __iconNode$1E);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1z = [
+const __iconNode$1D = [
   ["path", { d: "M12 21V7", key: "gj6g52" }],
   ["path", { d: "m16 12 2 2 4-4", key: "mdajum" }],
   [
@@ -14480,14 +14502,14 @@ const __iconNode$1z = [
     }
   ]
 ];
-const BookOpenCheck = createLucideIcon("book-open-check", __iconNode$1z);
+const BookOpenCheck = createLucideIcon("book-open-check", __iconNode$1D);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1y = [
+const __iconNode$1C = [
   ["path", { d: "M12 7v14", key: "1akyts" }],
   [
     "path",
@@ -14497,14 +14519,14 @@ const __iconNode$1y = [
     }
   ]
 ];
-const BookOpen = createLucideIcon("book-open", __iconNode$1y);
+const BookOpen = createLucideIcon("book-open", __iconNode$1C);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1x = [
+const __iconNode$1B = [
   [
     "path",
     {
@@ -14527,73 +14549,120 @@ const __iconNode$1x = [
   ["path", { d: "M6 18a4 4 0 0 1-1.967-.516", key: "2e4loj" }],
   ["path", { d: "M19.967 17.484A4 4 0 0 1 18 18", key: "159ez6" }]
 ];
-const Brain = createLucideIcon("brain", __iconNode$1x);
+const Brain = createLucideIcon("brain", __iconNode$1B);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1w = [
+const __iconNode$1A = [
   ["path", { d: "M8 2v4", key: "1cmpym" }],
   ["path", { d: "M16 2v4", key: "4m81vk" }],
   ["rect", { width: "18", height: "18", x: "3", y: "4", rx: "2", key: "1hopcy" }],
   ["path", { d: "M3 10h18", key: "8toen8" }]
 ];
-const Calendar = createLucideIcon("calendar", __iconNode$1w);
+const Calendar = createLucideIcon("calendar", __iconNode$1A);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1v = [
+const __iconNode$1z = [
   ["path", { d: "M3 3v16a2 2 0 0 0 2 2h16", key: "c24i48" }],
   ["path", { d: "M18 17V9", key: "2bz60n" }],
   ["path", { d: "M13 17V5", key: "1frdt8" }],
   ["path", { d: "M8 17v-3", key: "17ska0" }]
 ];
-const ChartColumn = createLucideIcon("chart-column", __iconNode$1v);
+const ChartColumn = createLucideIcon("chart-column", __iconNode$1z);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1u = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];
-const Check = createLucideIcon("check", __iconNode$1u);
+const __iconNode$1y = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];
+const Check = createLucideIcon("check", __iconNode$1y);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1t = [["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]];
-const ChevronDown = createLucideIcon("chevron-down", __iconNode$1t);
+const __iconNode$1x = [["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]];
+const ChevronDown = createLucideIcon("chevron-down", __iconNode$1x);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1s = [["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]];
-const ChevronLeft = createLucideIcon("chevron-left", __iconNode$1s);
+const __iconNode$1w = [["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]];
+const ChevronLeft = createLucideIcon("chevron-left", __iconNode$1w);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1r = [["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]];
-const ChevronRight = createLucideIcon("chevron-right", __iconNode$1r);
+const __iconNode$1v = [["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]];
+const ChevronRight = createLucideIcon("chevron-right", __iconNode$1v);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1q = [["path", { d: "m18 15-6-6-6 6", key: "153udz" }]];
-const ChevronUp = createLucideIcon("chevron-up", __iconNode$1q);
+const __iconNode$1u = [["path", { d: "m18 15-6-6-6 6", key: "153udz" }]];
+const ChevronUp = createLucideIcon("chevron-up", __iconNode$1u);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1t = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
+  ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16", key: "4dfq90" }]
+];
+const CircleAlert = createLucideIcon("circle-alert", __iconNode$1t);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1s = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
+];
+const CircleCheck = createLucideIcon("circle-check", __iconNode$1s);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1r = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["line", { x1: "10", x2: "10", y1: "15", y2: "9", key: "c1nkhi" }],
+  ["line", { x1: "14", x2: "14", y1: "15", y2: "9", key: "h65svq" }]
+];
+const CirclePause = createLucideIcon("circle-pause", __iconNode$1r);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1q = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["path", { d: "m15 9-6 6", key: "1uzhvr" }],
+  ["path", { d: "m9 9 6 6", key: "z0biqf" }]
+];
+const CircleX = createLucideIcon("circle-x", __iconNode$1q);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14601,53 +14670,6 @@ const ChevronUp = createLucideIcon("chevron-up", __iconNode$1q);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1p = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
-  ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16", key: "4dfq90" }]
-];
-const CircleAlert = createLucideIcon("circle-alert", __iconNode$1p);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1o = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }]
-];
-const CircleCheck = createLucideIcon("circle-check", __iconNode$1o);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1n = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["line", { x1: "10", x2: "10", y1: "15", y2: "9", key: "c1nkhi" }],
-  ["line", { x1: "14", x2: "14", y1: "15", y2: "9", key: "h65svq" }]
-];
-const CirclePause = createLucideIcon("circle-pause", __iconNode$1n);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1m = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["path", { d: "m15 9-6 6", key: "1uzhvr" }],
-  ["path", { d: "m9 9 6 6", key: "z0biqf" }]
-];
-const CircleX = createLucideIcon("circle-x", __iconNode$1m);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1l = [
   ["rect", { width: "8", height: "4", x: "8", y: "2", rx: "1", ry: "1", key: "tgr4d6" }],
   [
     "path",
@@ -14658,7 +14680,56 @@ const __iconNode$1l = [
   ],
   ["path", { d: "m9 14 2 2 4-4", key: "df797q" }]
 ];
-const ClipboardCheck = createLucideIcon("clipboard-check", __iconNode$1l);
+const ClipboardCheck = createLucideIcon("clipboard-check", __iconNode$1p);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1o = [
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["polyline", { points: "12 6 12 12 16 14", key: "68esgv" }]
+];
+const Clock = createLucideIcon("clock", __iconNode$1o);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1n = [
+  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242", key: "1pljnt" }],
+  ["path", { d: "M16 14v6", key: "1j4efv" }],
+  ["path", { d: "M8 14v6", key: "17c4r9" }],
+  ["path", { d: "M12 16v6", key: "c8a4gj" }]
+];
+const CloudRain = createLucideIcon("cloud-rain", __iconNode$1n);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1m = [
+  ["path", { d: "m18 16 4-4-4-4", key: "1inbqp" }],
+  ["path", { d: "m6 8-4 4 4 4", key: "15zrgr" }],
+  ["path", { d: "m14.5 4-5 16", key: "e7oirm" }]
+];
+const CodeXml = createLucideIcon("code-xml", __iconNode$1m);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1l = [
+  ["circle", { cx: "8", cy: "8", r: "6", key: "3yglwk" }],
+  ["path", { d: "M18.09 10.37A6 6 0 1 1 10.34 18", key: "t5s6rm" }],
+  ["path", { d: "M7 6h1v4", key: "1obek4" }],
+  ["path", { d: "m16.71 13.88.7.71-2.82 2.82", key: "1rbuyh" }]
+];
+const Coins = createLucideIcon("coins", __iconNode$1l);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14666,10 +14737,10 @@ const ClipboardCheck = createLucideIcon("clipboard-check", __iconNode$1l);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1k = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["polyline", { points: "12 6 12 12 16 14", key: "68esgv" }]
+  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
+  ["path", { d: "M12 3v18", key: "108xh3" }]
 ];
-const Clock = createLucideIcon("clock", __iconNode$1k);
+const Columns2 = createLucideIcon("columns-2", __iconNode$1k);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14677,55 +14748,6 @@ const Clock = createLucideIcon("clock", __iconNode$1k);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$1j = [
-  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242", key: "1pljnt" }],
-  ["path", { d: "M16 14v6", key: "1j4efv" }],
-  ["path", { d: "M8 14v6", key: "17c4r9" }],
-  ["path", { d: "M12 16v6", key: "c8a4gj" }]
-];
-const CloudRain = createLucideIcon("cloud-rain", __iconNode$1j);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1i = [
-  ["path", { d: "m18 16 4-4-4-4", key: "1inbqp" }],
-  ["path", { d: "m6 8-4 4 4 4", key: "15zrgr" }],
-  ["path", { d: "m14.5 4-5 16", key: "e7oirm" }]
-];
-const CodeXml = createLucideIcon("code-xml", __iconNode$1i);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1h = [
-  ["circle", { cx: "8", cy: "8", r: "6", key: "3yglwk" }],
-  ["path", { d: "M18.09 10.37A6 6 0 1 1 10.34 18", key: "t5s6rm" }],
-  ["path", { d: "M7 6h1v4", key: "1obek4" }],
-  ["path", { d: "m16.71 13.88.7.71-2.82 2.82", key: "1rbuyh" }]
-];
-const Coins = createLucideIcon("coins", __iconNode$1h);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1g = [
-  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M12 3v18", key: "108xh3" }]
-];
-const Columns2 = createLucideIcon("columns-2", __iconNode$1g);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$1f = [
   [
     "path",
     {
@@ -14735,47 +14757,47 @@ const __iconNode$1f = [
   ],
   ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }]
 ];
-const Compass = createLucideIcon("compass", __iconNode$1f);
+const Compass = createLucideIcon("compass", __iconNode$1j);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1e = [
+const __iconNode$1i = [
   ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2", key: "17jyea" }],
   ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2", key: "zix9uf" }]
 ];
-const Copy = createLucideIcon("copy", __iconNode$1e);
+const Copy = createLucideIcon("copy", __iconNode$1i);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1d = [
+const __iconNode$1h = [
   ["path", { d: "M20 4v7a4 4 0 0 1-4 4H4", key: "6o5b7l" }],
   ["path", { d: "m9 10-5 5 5 5", key: "1kshq7" }]
 ];
-const CornerDownLeft = createLucideIcon("corner-down-left", __iconNode$1d);
+const CornerDownLeft = createLucideIcon("corner-down-left", __iconNode$1h);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1c = [
+const __iconNode$1g = [
   ["path", { d: "m15 10 5 5-5 5", key: "qqa56n" }],
   ["path", { d: "M4 4v7a4 4 0 0 0 4 4h12", key: "z08zvw" }]
 ];
-const CornerDownRight = createLucideIcon("corner-down-right", __iconNode$1c);
+const CornerDownRight = createLucideIcon("corner-down-right", __iconNode$1g);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1b = [
+const __iconNode$1f = [
   ["path", { d: "M12 20v2", key: "1lh1kg" }],
   ["path", { d: "M12 2v2", key: "tus03m" }],
   ["path", { d: "M17 20v2", key: "1rnc9c" }],
@@ -14791,14 +14813,14 @@ const __iconNode$1b = [
   ["rect", { x: "4", y: "4", width: "16", height: "16", rx: "2", key: "1vbyd7" }],
   ["rect", { x: "8", y: "8", width: "8", height: "8", rx: "1", key: "z9xiuo" }]
 ];
-const Cpu = createLucideIcon("cpu", __iconNode$1b);
+const Cpu = createLucideIcon("cpu", __iconNode$1f);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$1a = [
+const __iconNode$1e = [
   [
     "path",
     {
@@ -14808,7 +14830,56 @@ const __iconNode$1a = [
   ],
   ["path", { d: "M5 21h14", key: "11awu3" }]
 ];
-const Crown = createLucideIcon("crown", __iconNode$1a);
+const Crown = createLucideIcon("crown", __iconNode$1e);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1d = [
+  ["ellipse", { cx: "12", cy: "5", rx: "9", ry: "3", key: "msslwz" }],
+  ["path", { d: "M3 5V19A9 3 0 0 0 21 19V5", key: "1wlel7" }],
+  ["path", { d: "M3 12A9 3 0 0 0 21 12", key: "mv7ke4" }]
+];
+const Database = createLucideIcon("database", __iconNode$1d);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1c = [
+  ["path", { d: "M12 15V3", key: "m9g1x1" }],
+  ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", key: "ih7n3h" }],
+  ["path", { d: "m7 10 5 5 5-5", key: "brsn70" }]
+];
+const Download = createLucideIcon("download", __iconNode$1c);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1b = [
+  ["circle", { cx: "12", cy: "12", r: "1", key: "41hilf" }],
+  ["circle", { cx: "19", cy: "12", r: "1", key: "1wjl8i" }],
+  ["circle", { cx: "5", cy: "12", r: "1", key: "1pcz8c" }]
+];
+const Ellipsis = createLucideIcon("ellipsis", __iconNode$1b);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$1a = [
+  ["path", { d: "M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4", key: "1pf5j1" }],
+  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
+  ["path", { d: "m5 12-3 3 3 3", key: "oke12k" }],
+  ["path", { d: "m9 18 3-3-3-3", key: "112psh" }]
+];
+const FileCode2 = createLucideIcon("file-code-2", __iconNode$1a);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14816,11 +14887,12 @@ const Crown = createLucideIcon("crown", __iconNode$1a);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$19 = [
-  ["ellipse", { cx: "12", cy: "5", rx: "9", ry: "3", key: "msslwz" }],
-  ["path", { d: "M3 5V19A9 3 0 0 0 21 19V5", key: "1wlel7" }],
-  ["path", { d: "M3 12A9 3 0 0 0 21 12", key: "mv7ke4" }]
+  ["path", { d: "M10 12.5 8 15l2 2.5", key: "1tg20x" }],
+  ["path", { d: "m14 12.5 2 2.5-2 2.5", key: "yinavb" }],
+  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
+  ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z", key: "1mlx9k" }]
 ];
-const Database = createLucideIcon("database", __iconNode$19);
+const FileCode = createLucideIcon("file-code", __iconNode$19);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14828,11 +14900,12 @@ const Database = createLucideIcon("database", __iconNode$19);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$18 = [
-  ["path", { d: "M12 15V3", key: "m9g1x1" }],
-  ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", key: "ih7n3h" }],
-  ["path", { d: "m7 10 5 5 5-5", key: "brsn70" }]
+  ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", key: "1rqfz7" }],
+  ["path", { d: "M9 10h6", key: "9gxzsh" }],
+  ["path", { d: "M12 13V7", key: "h0r20n" }],
+  ["path", { d: "M9 17h6", key: "r8uit2" }]
 ];
-const Download = createLucideIcon("download", __iconNode$18);
+const FileDiff = createLucideIcon("file-diff", __iconNode$18);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14840,11 +14913,13 @@ const Download = createLucideIcon("download", __iconNode$18);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$17 = [
-  ["circle", { cx: "12", cy: "12", r: "1", key: "41hilf" }],
-  ["circle", { cx: "19", cy: "12", r: "1", key: "1wjl8i" }],
-  ["circle", { cx: "5", cy: "12", r: "1", key: "1pcz8c" }]
+  ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", key: "1rqfz7" }],
+  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
+  ["path", { d: "M10 9H8", key: "b1mrlr" }],
+  ["path", { d: "M16 13H8", key: "t4e002" }],
+  ["path", { d: "M16 17H8", key: "z1uh3a" }]
 ];
-const Ellipsis = createLucideIcon("ellipsis", __iconNode$17);
+const FileText = createLucideIcon("file-text", __iconNode$17);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14852,46 +14927,6 @@ const Ellipsis = createLucideIcon("ellipsis", __iconNode$17);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$16 = [
-  ["path", { d: "M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4", key: "1pf5j1" }],
-  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
-  ["path", { d: "m5 12-3 3 3 3", key: "oke12k" }],
-  ["path", { d: "m9 18 3-3-3-3", key: "112psh" }]
-];
-const FileCode2 = createLucideIcon("file-code-2", __iconNode$16);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$15 = [
-  ["path", { d: "M10 12.5 8 15l2 2.5", key: "1tg20x" }],
-  ["path", { d: "m14 12.5 2 2.5-2 2.5", key: "yinavb" }],
-  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
-  ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z", key: "1mlx9k" }]
-];
-const FileCode = createLucideIcon("file-code", __iconNode$15);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$14 = [
-  ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", key: "1rqfz7" }],
-  ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
-  ["path", { d: "M10 9H8", key: "b1mrlr" }],
-  ["path", { d: "M16 13H8", key: "t4e002" }],
-  ["path", { d: "M16 17H8", key: "z1uh3a" }]
-];
-const FileText = createLucideIcon("file-text", __iconNode$14);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$13 = [
   [
     "path",
     {
@@ -14903,14 +14938,14 @@ const __iconNode$13 = [
   ["path", { d: "M18 19c-2.8 0-5-2.2-5-5v8", key: "pkpw2h" }],
   ["circle", { cx: "20", cy: "19", r: "2", key: "1obnsp" }]
 ];
-const FolderGit2 = createLucideIcon("folder-git-2", __iconNode$13);
+const FolderGit2 = createLucideIcon("folder-git-2", __iconNode$16);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$12 = [
+const __iconNode$15 = [
   [
     "path",
     {
@@ -14922,14 +14957,14 @@ const __iconNode$12 = [
   ["path", { d: "M12 10v2", key: "hh53o1" }],
   ["path", { d: "M16 10v6", key: "1d6xys" }]
 ];
-const FolderKanban = createLucideIcon("folder-kanban", __iconNode$12);
+const FolderKanban = createLucideIcon("folder-kanban", __iconNode$15);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$11 = [
+const __iconNode$14 = [
   [
     "path",
     {
@@ -14938,14 +14973,14 @@ const __iconNode$11 = [
     }
   ]
 ];
-const FolderOpen = createLucideIcon("folder-open", __iconNode$11);
+const FolderOpen = createLucideIcon("folder-open", __iconNode$14);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$10 = [
+const __iconNode$13 = [
   ["path", { d: "M12 10v6", key: "1bos4e" }],
   ["path", { d: "M9 13h6", key: "1uhe8q" }],
   [
@@ -14956,14 +14991,14 @@ const __iconNode$10 = [
     }
   ]
 ];
-const FolderPlus = createLucideIcon("folder-plus", __iconNode$10);
+const FolderPlus = createLucideIcon("folder-plus", __iconNode$13);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$$ = [
+const __iconNode$12 = [
   [
     "path",
     {
@@ -14972,14 +15007,14 @@ const __iconNode$$ = [
     }
   ]
 ];
-const Folder = createLucideIcon("folder", __iconNode$$);
+const Folder = createLucideIcon("folder", __iconNode$12);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$_ = [
+const __iconNode$11 = [
   [
     "path",
     {
@@ -14988,7 +15023,43 @@ const __iconNode$_ = [
     }
   ]
 ];
-const Funnel = createLucideIcon("funnel", __iconNode$_);
+const Funnel = createLucideIcon("funnel", __iconNode$11);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$10 = [
+  ["path", { d: "m12 14 4-4", key: "9kzdfg" }],
+  ["path", { d: "M3.34 19a10 10 0 1 1 17.32 0", key: "19p75a" }]
+];
+const Gauge = createLucideIcon("gauge", __iconNode$10);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$$ = [
+  ["line", { x1: "6", x2: "6", y1: "3", y2: "15", key: "17qcm7" }],
+  ["circle", { cx: "18", cy: "6", r: "3", key: "1h7g24" }],
+  ["circle", { cx: "6", cy: "18", r: "3", key: "fqmcym" }],
+  ["path", { d: "M18 9a9 9 0 0 1-9 9", key: "n2h4wq" }]
+];
+const GitBranch = createLucideIcon("git-branch", __iconNode$$);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$_ = [
+  ["circle", { cx: "18", cy: "18", r: "3", key: "1xkwt0" }],
+  ["circle", { cx: "6", cy: "6", r: "3", key: "1lh9wr" }],
+  ["path", { d: "M6 21V9a9 9 0 0 0 9 9", key: "7kw0sc" }]
+];
+const GitMerge = createLucideIcon("git-merge", __iconNode$_);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -14996,10 +15067,11 @@ const Funnel = createLucideIcon("funnel", __iconNode$_);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$Z = [
-  ["path", { d: "m12 14 4-4", key: "9kzdfg" }],
-  ["path", { d: "M3.34 19a10 10 0 1 1 17.32 0", key: "19p75a" }]
+  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+  ["path", { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20", key: "13o1zl" }],
+  ["path", { d: "M2 12h20", key: "9i4pu4" }]
 ];
-const Gauge = createLucideIcon("gauge", __iconNode$Z);
+const Globe = createLucideIcon("globe", __iconNode$Z);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15007,43 +15079,6 @@ const Gauge = createLucideIcon("gauge", __iconNode$Z);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$Y = [
-  ["line", { x1: "6", x2: "6", y1: "3", y2: "15", key: "17qcm7" }],
-  ["circle", { cx: "18", cy: "6", r: "3", key: "1h7g24" }],
-  ["circle", { cx: "6", cy: "18", r: "3", key: "fqmcym" }],
-  ["path", { d: "M18 9a9 9 0 0 1-9 9", key: "n2h4wq" }]
-];
-const GitBranch = createLucideIcon("git-branch", __iconNode$Y);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$X = [
-  ["circle", { cx: "18", cy: "18", r: "3", key: "1xkwt0" }],
-  ["circle", { cx: "6", cy: "6", r: "3", key: "1lh9wr" }],
-  ["path", { d: "M6 21V9a9 9 0 0 0 9 9", key: "7kw0sc" }]
-];
-const GitMerge = createLucideIcon("git-merge", __iconNode$X);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$W = [
-  ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
-  ["path", { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20", key: "13o1zl" }],
-  ["path", { d: "M2 12h20", key: "9i4pu4" }]
-];
-const Globe = createLucideIcon("globe", __iconNode$W);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$V = [
   ["circle", { cx: "9", cy: "12", r: "1", key: "1vctgf" }],
   ["circle", { cx: "9", cy: "5", r: "1", key: "hp0tcf" }],
   ["circle", { cx: "9", cy: "19", r: "1", key: "fkjjf6" }],
@@ -15051,39 +15086,39 @@ const __iconNode$V = [
   ["circle", { cx: "15", cy: "5", r: "1", key: "19l28e" }],
   ["circle", { cx: "15", cy: "19", r: "1", key: "f4zoj3" }]
 ];
-const GripVertical = createLucideIcon("grip-vertical", __iconNode$V);
+const GripVertical = createLucideIcon("grip-vertical", __iconNode$Y);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$U = [
+const __iconNode$X = [
   ["line", { x1: "4", x2: "20", y1: "9", y2: "9", key: "4lhtct" }],
   ["line", { x1: "4", x2: "20", y1: "15", y2: "15", key: "vyu0kd" }],
   ["line", { x1: "10", x2: "8", y1: "3", y2: "21", key: "1ggp8o" }],
   ["line", { x1: "16", x2: "14", y1: "3", y2: "21", key: "weycgp" }]
 ];
-const Hash = createLucideIcon("hash", __iconNode$U);
+const Hash = createLucideIcon("hash", __iconNode$X);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$T = [
+const __iconNode$W = [
   ["path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", key: "1357e3" }],
   ["path", { d: "M3 3v5h5", key: "1xhq8a" }],
   ["path", { d: "M12 7v5l4 2", key: "1fdv2h" }]
 ];
-const History = createLucideIcon("history", __iconNode$T);
+const History = createLucideIcon("history", __iconNode$W);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$S = [
+const __iconNode$V = [
   ["path", { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", key: "5wwlr5" }],
   [
     "path",
@@ -15093,14 +15128,14 @@ const __iconNode$S = [
     }
   ]
 ];
-const House = createLucideIcon("house", __iconNode$S);
+const House = createLucideIcon("house", __iconNode$V);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$R = [
+const __iconNode$U = [
   ["polyline", { points: "22 12 16 12 14 15 10 15 8 12 2 12", key: "o97t9d" }],
   [
     "path",
@@ -15110,14 +15145,14 @@ const __iconNode$R = [
     }
   ]
 ];
-const Inbox = createLucideIcon("inbox", __iconNode$R);
+const Inbox = createLucideIcon("inbox", __iconNode$U);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$Q = [
+const __iconNode$T = [
   [
     "path",
     {
@@ -15127,7 +15162,45 @@ const __iconNode$Q = [
   ],
   ["circle", { cx: "16.5", cy: "7.5", r: ".5", fill: "currentColor", key: "w0ekpg" }]
 ];
-const KeyRound = createLucideIcon("key-round", __iconNode$Q);
+const KeyRound = createLucideIcon("key-round", __iconNode$T);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$S = [
+  ["rect", { width: "7", height: "7", x: "3", y: "3", rx: "1", key: "1g98yp" }],
+  ["rect", { width: "7", height: "7", x: "14", y: "3", rx: "1", key: "6d4xhi" }],
+  ["rect", { width: "7", height: "7", x: "14", y: "14", rx: "1", key: "nxv5o0" }],
+  ["rect", { width: "7", height: "7", x: "3", y: "14", rx: "1", key: "1bb6yr" }]
+];
+const LayoutGrid = createLucideIcon("layout-grid", __iconNode$S);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$R = [
+  ["path", { d: "m16 6 4 14", key: "ji33uf" }],
+  ["path", { d: "M12 6v14", key: "1n7gus" }],
+  ["path", { d: "M8 8v12", key: "1gg7y9" }],
+  ["path", { d: "M4 4v16", key: "6qkkli" }]
+];
+const Library = createLucideIcon("library", __iconNode$R);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$Q = [
+  ["path", { d: "M9 17H7A5 5 0 0 1 7 7h2", key: "8i5ue5" }],
+  ["path", { d: "M15 7h2a5 5 0 1 1 0 10h-2", key: "1b9ql8" }],
+  ["line", { x1: "8", x2: "16", y1: "12", y2: "12", key: "1jonct" }]
+];
+const Link2 = createLucideIcon("link-2", __iconNode$Q);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15135,32 +15208,32 @@ const KeyRound = createLucideIcon("key-round", __iconNode$Q);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$P = [
-  ["path", { d: "m16 6 4 14", key: "ji33uf" }],
-  ["path", { d: "M12 6v14", key: "1n7gus" }],
-  ["path", { d: "M8 8v12", key: "1gg7y9" }],
-  ["path", { d: "M4 4v16", key: "6qkkli" }]
+  ["path", { d: "M21 12h-8", key: "1bmf0i" }],
+  ["path", { d: "M21 6H8", key: "1pqkrb" }],
+  ["path", { d: "M21 18h-8", key: "1tm79t" }],
+  ["path", { d: "M3 6v4c0 1.1.9 2 2 2h3", key: "1ywdgy" }],
+  ["path", { d: "M3 10v6c0 1.1.9 2 2 2h3", key: "2wc746" }]
 ];
-const Library = createLucideIcon("library", __iconNode$P);
+const ListTree = createLucideIcon("list-tree", __iconNode$P);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$O = [
-  ["path", { d: "M9 17H7A5 5 0 0 1 7 7h2", key: "8i5ue5" }],
-  ["path", { d: "M15 7h2a5 5 0 1 1 0 10h-2", key: "1b9ql8" }],
-  ["line", { x1: "8", x2: "16", y1: "12", y2: "12", key: "1jonct" }]
-];
-const Link2 = createLucideIcon("link-2", __iconNode$O);
+const __iconNode$O = [["path", { d: "M21 12a9 9 0 1 1-6.219-8.56", key: "13zald" }]];
+const LoaderCircle = createLucideIcon("loader-circle", __iconNode$O);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$N = [["path", { d: "M21 12a9 9 0 1 1-6.219-8.56", key: "13zald" }]];
-const LoaderCircle = createLucideIcon("loader-circle", __iconNode$N);
+const __iconNode$N = [
+  ["rect", { width: "18", height: "11", x: "3", y: "11", rx: "2", ry: "2", key: "1w4ew1" }],
+  ["path", { d: "M7 11V7a5 5 0 0 1 10 0v4", key: "fwvmzm" }]
+];
+const Lock = createLucideIcon("lock", __iconNode$N);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15168,17 +15241,6 @@ const LoaderCircle = createLucideIcon("loader-circle", __iconNode$N);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$M = [
-  ["rect", { width: "18", height: "11", x: "3", y: "11", rx: "2", ry: "2", key: "1w4ew1" }],
-  ["path", { d: "M7 11V7a5 5 0 0 1 10 0v4", key: "fwvmzm" }]
-];
-const Lock = createLucideIcon("lock", __iconNode$M);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$L = [
   [
     "path",
     {
@@ -15189,7 +15251,18 @@ const __iconNode$L = [
   ["path", { d: "M15 5.764v15", key: "1pn4in" }],
   ["path", { d: "M9 3.236v15", key: "1uimfh" }]
 ];
-const Map$1 = createLucideIcon("map", __iconNode$L);
+const Map$1 = createLucideIcon("map", __iconNode$M);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$L = [
+  ["path", { d: "m3 11 18-5v12L3 14v-3z", key: "n962bs" }],
+  ["path", { d: "M11.6 16.8a3 3 0 1 1-5.8-1.6", key: "1yl0tm" }]
+];
+const Megaphone = createLucideIcon("megaphone", __iconNode$L);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15197,10 +15270,9 @@ const Map$1 = createLucideIcon("map", __iconNode$L);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$K = [
-  ["path", { d: "m3 11 18-5v12L3 14v-3z", key: "n962bs" }],
-  ["path", { d: "M11.6 16.8a3 3 0 1 1-5.8-1.6", key: "1yl0tm" }]
+  ["path", { d: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z", key: "vv11sd" }]
 ];
-const Megaphone = createLucideIcon("megaphone", __iconNode$K);
+const MessageCircle = createLucideIcon("message-circle", __iconNode$K);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15208,9 +15280,11 @@ const Megaphone = createLucideIcon("megaphone", __iconNode$K);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$J = [
-  ["path", { d: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z", key: "vv11sd" }]
+  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }],
+  ["path", { d: "M12 7v6", key: "lw1j43" }],
+  ["path", { d: "M9 10h6", key: "9gxzsh" }]
 ];
-const MessageCircle = createLucideIcon("message-circle", __iconNode$J);
+const MessageSquarePlus = createLucideIcon("message-square-plus", __iconNode$J);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15219,10 +15293,10 @@ const MessageCircle = createLucideIcon("message-circle", __iconNode$J);
  */
 const __iconNode$I = [
   ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }],
-  ["path", { d: "M12 7v6", key: "lw1j43" }],
-  ["path", { d: "M9 10h6", key: "9gxzsh" }]
+  ["path", { d: "M8 12a2 2 0 0 0 2-2V8H8", key: "1jfesj" }],
+  ["path", { d: "M14 12a2 2 0 0 0 2-2V8h-2", key: "1dq9mh" }]
 ];
-const MessageSquarePlus = createLucideIcon("message-square-plus", __iconNode$I);
+const MessageSquareQuote = createLucideIcon("message-square-quote", __iconNode$I);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15230,11 +15304,9 @@ const MessageSquarePlus = createLucideIcon("message-square-plus", __iconNode$I);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$H = [
-  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }],
-  ["path", { d: "M8 12a2 2 0 0 0 2-2V8H8", key: "1jfesj" }],
-  ["path", { d: "M14 12a2 2 0 0 0 2-2V8h-2", key: "1dq9mh" }]
+  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }]
 ];
-const MessageSquareQuote = createLucideIcon("message-square-quote", __iconNode$H);
+const MessageSquare = createLucideIcon("message-square", __iconNode$H);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15242,9 +15314,9 @@ const MessageSquareQuote = createLucideIcon("message-square-quote", __iconNode$H
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$G = [
-  ["path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", key: "1lielz" }]
+  ["path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z", key: "a7tn18" }]
 ];
-const MessageSquare = createLucideIcon("message-square", __iconNode$G);
+const Moon = createLucideIcon("moon", __iconNode$G);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15252,16 +15324,6 @@ const MessageSquare = createLucideIcon("message-square", __iconNode$G);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$F = [
-  ["path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z", key: "a7tn18" }]
-];
-const Moon = createLucideIcon("moon", __iconNode$F);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$E = [
   [
     "path",
     {
@@ -15274,7 +15336,19 @@ const __iconNode$E = [
   ["circle", { cx: "6.5", cy: "12.5", r: ".5", fill: "currentColor", key: "qy21gx" }],
   ["circle", { cx: "8.5", cy: "7.5", r: ".5", fill: "currentColor", key: "fotxhn" }]
 ];
-const Palette = createLucideIcon("palette", __iconNode$E);
+const Palette = createLucideIcon("palette", __iconNode$F);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$E = [
+  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
+  ["path", { d: "M9 3v18", key: "fh3hqa" }],
+  ["path", { d: "m16 15-3-3 3-3", key: "14y99z" }]
+];
+const PanelLeftClose = createLucideIcon("panel-left-close", __iconNode$E);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15284,9 +15358,9 @@ const Palette = createLucideIcon("palette", __iconNode$E);
 const __iconNode$D = [
   ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
   ["path", { d: "M9 3v18", key: "fh3hqa" }],
-  ["path", { d: "m16 15-3-3 3-3", key: "14y99z" }]
+  ["path", { d: "m14 9 3 3-3 3", key: "8010ee" }]
 ];
-const PanelLeftClose = createLucideIcon("panel-left-close", __iconNode$D);
+const PanelLeftOpen = createLucideIcon("panel-left-open", __iconNode$D);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15295,10 +15369,10 @@ const PanelLeftClose = createLucideIcon("panel-left-close", __iconNode$D);
  */
 const __iconNode$C = [
   ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M9 3v18", key: "fh3hqa" }],
-  ["path", { d: "m14 9 3 3-3 3", key: "8010ee" }]
+  ["path", { d: "M15 3v18", key: "14nvp0" }],
+  ["path", { d: "m10 15-3-3 3-3", key: "1pgupc" }]
 ];
-const PanelLeftOpen = createLucideIcon("panel-left-open", __iconNode$C);
+const PanelRightOpen = createLucideIcon("panel-right-open", __iconNode$C);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15307,10 +15381,9 @@ const PanelLeftOpen = createLucideIcon("panel-left-open", __iconNode$C);
  */
 const __iconNode$B = [
   ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M15 3v18", key: "14nvp0" }],
-  ["path", { d: "m10 15-3-3 3-3", key: "1pgupc" }]
+  ["path", { d: "M15 3v18", key: "14nvp0" }]
 ];
-const PanelRightOpen = createLucideIcon("panel-right-open", __iconNode$B);
+const PanelRight = createLucideIcon("panel-right", __iconNode$B);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15318,17 +15391,6 @@ const PanelRightOpen = createLucideIcon("panel-right-open", __iconNode$B);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$A = [
-  ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", key: "afitv7" }],
-  ["path", { d: "M15 3v18", key: "14nvp0" }]
-];
-const PanelRight = createLucideIcon("panel-right", __iconNode$A);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$z = [
   [
     "path",
     {
@@ -15337,7 +15399,18 @@ const __iconNode$z = [
     }
   ]
 ];
-const Paperclip = createLucideIcon("paperclip", __iconNode$z);
+const Paperclip = createLucideIcon("paperclip", __iconNode$A);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$z = [
+  ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", key: "zuxfzm" }],
+  ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", key: "1okwgv" }]
+];
+const Pause = createLucideIcon("pause", __iconNode$z);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15345,17 +15418,6 @@ const Paperclip = createLucideIcon("paperclip", __iconNode$z);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$y = [
-  ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", key: "zuxfzm" }],
-  ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", key: "1okwgv" }]
-];
-const Pause = createLucideIcon("pause", __iconNode$y);
-/**
- * @license lucide-react v0.513.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */
-const __iconNode$x = [
   [
     "path",
     {
@@ -15365,15 +15427,28 @@ const __iconNode$x = [
   ],
   ["path", { d: "m15 5 4 4", key: "1mk7zo" }]
 ];
-const Pencil = createLucideIcon("pencil", __iconNode$x);
+const Pencil = createLucideIcon("pencil", __iconNode$y);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */
-const __iconNode$w = [["polygon", { points: "6 3 20 12 6 21 6 3", key: "1oa8hb" }]];
-const Play = createLucideIcon("play", __iconNode$w);
+const __iconNode$x = [["polygon", { points: "6 3 20 12 6 21 6 3", key: "1oa8hb" }]];
+const Play = createLucideIcon("play", __iconNode$x);
+/**
+ * @license lucide-react v0.513.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */
+const __iconNode$w = [
+  ["path", { d: "M12 22v-5", key: "1ega77" }],
+  ["path", { d: "M9 8V2", key: "14iosj" }],
+  ["path", { d: "M15 8V2", key: "18g5xt" }],
+  ["path", { d: "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z", key: "osxo6l" }]
+];
+const Plug = createLucideIcon("plug", __iconNode$w);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15381,12 +15456,10 @@ const Play = createLucideIcon("play", __iconNode$w);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$v = [
-  ["path", { d: "M12 22v-5", key: "1ega77" }],
-  ["path", { d: "M9 8V2", key: "14iosj" }],
-  ["path", { d: "M15 8V2", key: "18g5xt" }],
-  ["path", { d: "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z", key: "osxo6l" }]
+  ["path", { d: "M5 12h14", key: "1ays0h" }],
+  ["path", { d: "M12 5v14", key: "s699le" }]
 ];
-const Plug = createLucideIcon("plug", __iconNode$v);
+const Plus = createLucideIcon("plus", __iconNode$v);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15394,10 +15467,12 @@ const Plug = createLucideIcon("plug", __iconNode$v);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$u = [
-  ["path", { d: "M5 12h14", key: "1ays0h" }],
-  ["path", { d: "M12 5v14", key: "s699le" }]
+  ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
+  ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
+  ["path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", key: "3uifl3" }],
+  ["path", { d: "M8 16H3v5", key: "1cv678" }]
 ];
-const Plus = createLucideIcon("plus", __iconNode$u);
+const RefreshCw = createLucideIcon("refresh-cw", __iconNode$u);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15405,12 +15480,24 @@ const Plus = createLucideIcon("plus", __iconNode$u);
  * See the LICENSE file in the root directory of this source tree.
  */
 const __iconNode$t = [
-  ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
-  ["path", { d: "M21 3v5h-5", key: "1q7to0" }],
-  ["path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", key: "3uifl3" }],
-  ["path", { d: "M8 16H3v5", key: "1cv678" }]
+  [
+    "path",
+    {
+      d: "M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z",
+      key: "m3kijz"
+    }
+  ],
+  [
+    "path",
+    {
+      d: "m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z",
+      key: "1fmvmk"
+    }
+  ],
+  ["path", { d: "M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0", key: "1f8sc4" }],
+  ["path", { d: "M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5", key: "qeys4" }]
 ];
-const RefreshCw = createLucideIcon("refresh-cw", __iconNode$t);
+const Rocket = createLucideIcon("rocket", __iconNode$t);
 /**
  * @license lucide-react v0.513.0 - ISC
  *
@@ -15964,6 +16051,16 @@ const WORKSPACE_MODE_STORAGE_KEY = "skybot.workspace_mode";
 const ISLAND_THEME_STORAGE_KEY = "skybot.island_theme";
 const STUDIO_PERM_STORAGE_KEY = "skybot.studio_permission_level";
 const STUDIO_PROJECT_STORAGE_KEY = "skybot.studio_project_id";
+const STUDIO_MONITOR_OPEN_KEY = "skybot.studio_monitor_open";
+const STUDIO_MONITOR_TAB_KEY = "skybot.studio_monitor_tab";
+function loadStudioMonitorTab() {
+  try {
+    const v = localStorage.getItem(STUDIO_MONITOR_TAB_KEY);
+    return v === "tasks" || v === "audit" ? v : "diff";
+  } catch {
+    return "diff";
+  }
+}
 function loadWorkspaceMode() {
   try {
     return localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY) === "studio" ? "studio" : "flow";
@@ -16061,6 +16158,12 @@ const useStore = create((set, get) => ({
     return { pendingComposerDraft: { id: (((_a = s.pendingComposerDraft) == null ? void 0 : _a.id) ?? 0) + 1, text } };
   }),
   clearComposerDraft: () => set({ pendingComposerDraft: null }),
+  pendingComposerAppend: null,
+  appendComposerSnippet: (text) => set((s) => {
+    var _a;
+    return { pendingComposerAppend: { id: (((_a = s.pendingComposerAppend) == null ? void 0 : _a.id) ?? 0) + 1, text } };
+  }),
+  clearComposerAppend: () => set({ pendingComposerAppend: null }),
   commandPaletteOpen: false,
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   toggleCommandPalette: () => set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen })),
@@ -16153,6 +16256,30 @@ const useStore = create((set, get) => ({
       studioProjectId: projectId !== void 0 ? projectId : s.studioProjectId,
       activeView: "chat"
     }));
+  },
+  studioMonitorOpen: loadBool(STUDIO_MONITOR_OPEN_KEY, true),
+  setStudioMonitorOpen: (open) => {
+    try {
+      localStorage.setItem(STUDIO_MONITOR_OPEN_KEY, String(open));
+    } catch {
+    }
+    set({ studioMonitorOpen: open });
+  },
+  toggleStudioMonitor: () => set((s) => {
+    const next = !s.studioMonitorOpen;
+    try {
+      localStorage.setItem(STUDIO_MONITOR_OPEN_KEY, String(next));
+    } catch {
+    }
+    return { studioMonitorOpen: next };
+  }),
+  studioMonitorTab: loadStudioMonitorTab(),
+  setStudioMonitorTab: (tab) => {
+    try {
+      localStorage.setItem(STUDIO_MONITOR_TAB_KEY, tab);
+    } catch {
+    }
+    set({ studioMonitorTab: tab });
   },
   tabs: [
     { id: "t1", convId: "c1", label: "Q4 研究" },
@@ -16322,12 +16449,12 @@ async function deleteBotApi(botId, opts) {
   return parseJsonOrThrow(res);
 }
 async function fetchBotSoul(botId, opts) {
-  const url = `/bots/${encodeURIComponent(botId)}/soul${buildBotScopeQs(opts)}`;
+  const url = (opts == null ? void 0 : opts.scope) === "project" && opts.projectId ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/soul` : `/bots/${encodeURIComponent(botId)}/soul${buildBotScopeQs(opts)}`;
   const res = await fetch(url);
   return parseJsonOrThrow(res);
 }
 async function saveBotSoul(botId, content, expectedVersion, opts) {
-  const url = `/bots/${encodeURIComponent(botId)}/soul${buildBotScopeQs(opts)}`;
+  const url = (opts == null ? void 0 : opts.scope) === "project" && opts.projectId ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/soul` : `/bots/${encodeURIComponent(botId)}/soul${buildBotScopeQs(opts)}`;
   const res = await fetch(url, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -16336,12 +16463,12 @@ async function saveBotSoul(botId, content, expectedVersion, opts) {
   return parseJsonOrThrow(res);
 }
 async function fetchBotMemory(botId, opts) {
-  const url = `/bots/${encodeURIComponent(botId)}/memory${buildBotScopeQs(opts)}`;
+  const url = (opts == null ? void 0 : opts.scope) === "project" && opts.projectId ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/memory` : `/bots/${encodeURIComponent(botId)}/memory${buildBotScopeQs(opts)}`;
   const res = await fetch(url);
   return parseJsonOrThrow(res);
 }
 async function saveBotMemory(botId, content, expectedVersion, opts) {
-  const url = `/bots/${encodeURIComponent(botId)}/memory${buildBotScopeQs(opts)}`;
+  const url = (opts == null ? void 0 : opts.scope) === "project" && opts.projectId ? `/projects/${encodeURIComponent(opts.projectId)}/bots/${encodeURIComponent(botId)}/memory` : `/bots/${encodeURIComponent(botId)}/memory${buildBotScopeQs(opts)}`;
   const res = await fetch(url, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -17086,6 +17213,56 @@ async function searchMessagesApi(q, limit = 30, signal) {
   const res = await fetch(`/api/search/messages?${qs.toString()}`, { signal });
   return parseJsonOrThrow(res);
 }
+async function fetchTeamRecommendations(params) {
+  var _a;
+  const qs = new URLSearchParams();
+  qs.set("roles", (((_a = params == null ? void 0 : params.roles) == null ? void 0 : _a.length) ? params.roles : ["pm", "frontend", "backend", "qa"]).join(","));
+  if (params == null ? void 0 : params.channel) qs.set("channel", params.channel);
+  qs.set("limit", String(params.limit));
+  const res = await fetch(`/api/models/recommend?${qs.toString()}`);
+  return parseJsonOrThrow(res);
+}
+async function bootstrapProjectPmApi(projectId) {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/bootstrap-pm`, {
+    method: "POST"
+  });
+  return parseJsonOrThrow(res);
+}
+async function bootstrapProjectTeamApi(projectId, payload) {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/bootstrap-team`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
+async function fetchProjectMonitorDiff(projectId, worktreePath) {
+  const qs = new URLSearchParams();
+  if (worktreePath) qs.set("worktree_path", worktreePath);
+  const suffix2 = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/diff${suffix2}`);
+  return parseJsonOrThrow(res);
+}
+async function revertProjectMonitorFile(projectId, payload) {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/revert-file`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(res);
+}
+async function fetchProjectMonitorTasks(projectId) {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/tasks`);
+  return parseJsonOrThrow(res);
+}
+async function fetchProjectMonitorAudit(projectId, params) {
+  const qs = new URLSearchParams();
+  if ((params == null ? void 0 : params.category) && params.category !== "all") qs.set("category", params.category);
+  qs.set("limit", String(params.limit));
+  const suffix2 = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/monitor/audit${suffix2}`);
+  return parseJsonOrThrow(res);
+}
 const PERMISSION_ORDER = [
   "same_as_chat",
   "ask",
@@ -17163,6 +17340,9 @@ function toDrawerBot(bot, soulContent, memoryContent, running = false) {
     memories: parseMemoryMarkdown(memoryContent)
   };
 }
+function botDocCacheKey(botId, projectId) {
+  return projectId ? `${projectId}:${botId}` : botId;
+}
 const useBotStore = create((set, get) => ({
   bots: [],
   projectBotsByProject: {},
@@ -17228,29 +17408,35 @@ const useBotStore = create((set, get) => ({
     const bots = await fetchBots({ scope: "project", projectId });
     set((s) => ({ projectBotsByProject: { ...s.projectBotsByProject, [projectId]: bots } }));
   },
-  loadBotDocs: async (botId, force = false) => {
+  loadBotDocs: async (botId, force = false, projectId = null) => {
     const state = get();
-    if (!force && state.soulByBot[botId] && state.memoryByBot[botId]) return;
-    const [soul, mem] = await Promise.all([fetchBotSoul(botId), fetchBotMemory(botId)]);
+    const key = botDocCacheKey(botId, projectId);
+    if (!force && state.soulByBot[key] && state.memoryByBot[key]) return;
+    const opts = projectId ? { scope: "project", projectId } : void 0;
+    const [soul, mem] = await Promise.all([fetchBotSoul(botId, opts), fetchBotMemory(botId, opts)]);
     set((s) => ({
-      soulByBot: { ...s.soulByBot, [botId]: { content: soul.content, version: soul.version } },
-      memoryByBot: { ...s.memoryByBot, [botId]: { content: mem.content, version: mem.version } }
+      soulByBot: { ...s.soulByBot, [key]: { content: soul.content, version: soul.version } },
+      memoryByBot: { ...s.memoryByBot, [key]: { content: mem.content, version: mem.version } }
     }));
   },
-  saveSoul: async (botId, content) => {
+  saveSoul: async (botId, content, projectId = null) => {
     var _a;
-    const expected = (_a = get().soulByBot[botId]) == null ? void 0 : _a.version;
-    const saved = await saveBotSoul(botId, content, expected);
+    const key = botDocCacheKey(botId, projectId);
+    const expected = (_a = get().soulByBot[key]) == null ? void 0 : _a.version;
+    const opts = projectId ? { scope: "project", projectId } : void 0;
+    const saved = await saveBotSoul(botId, content, expected, opts);
     const entry = { content: saved.content, version: saved.version };
-    set((s) => ({ soulByBot: { ...s.soulByBot, [botId]: entry } }));
+    set((s) => ({ soulByBot: { ...s.soulByBot, [key]: entry } }));
     return entry;
   },
-  saveMemory: async (botId, content) => {
+  saveMemory: async (botId, content, projectId = null) => {
     var _a;
-    const expected = (_a = get().memoryByBot[botId]) == null ? void 0 : _a.version;
-    const saved = await saveBotMemory(botId, content, expected);
+    const key = botDocCacheKey(botId, projectId);
+    const expected = (_a = get().memoryByBot[key]) == null ? void 0 : _a.version;
+    const opts = projectId ? { scope: "project", projectId } : void 0;
+    const saved = await saveBotMemory(botId, content, expected, opts);
     const entry = { content: saved.content, version: saved.version };
-    set((s) => ({ memoryByBot: { ...s.memoryByBot, [botId]: entry } }));
+    set((s) => ({ memoryByBot: { ...s.memoryByBot, [key]: entry } }));
     return entry;
   }
 }));
@@ -17492,6 +17678,8 @@ const useChatStreamStore = create((set, get) => ({
   modelsError: false,
   globalApiModels: [],
   sessionOverrideBySession: {},
+  studioMonitorTick: 0,
+  bumpStudioMonitorTick: () => set((s) => ({ studioMonitorTick: s.studioMonitorTick + 1 })),
   setSessionOverride: (sessionId, patch) => set((s) => {
     const prev = s.sessionOverrideBySession[sessionId] ?? {};
     const merged = { ...prev, ...patch };
@@ -17811,6 +17999,7 @@ const useChatStreamStore = create((set, get) => ({
           const turnKey = e.turn_id ?? botId;
           const msgId = ensureTurnBubble(turnKey, botId);
           patchTurnBubble(msgId, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }));
+          get().bumpStudioMonitorTick();
         },
         onApprovalRequired: (e) => {
           const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID;
@@ -17835,6 +18024,7 @@ const useChatStreamStore = create((set, get) => ({
             }
           } : s);
           void useInboxStore.getState().loadInbox();
+          get().bumpStudioMonitorTick();
         },
         onApprovalResolved: (e) => {
           set((s) => ({
@@ -17846,9 +18036,11 @@ const useChatStreamStore = create((set, get) => ({
             }
           }));
           void useInboxStore.getState().loadInbox();
+          get().bumpStudioMonitorTick();
         },
         onInboxCreated: () => {
           void useInboxStore.getState().loadInbox();
+          get().bumpStudioMonitorTick();
         },
         onBotDone: (e) => {
           const msgId = ensureTurnBubble(e.turn_id, e.bot_id);
@@ -17862,6 +18054,7 @@ const useChatStreamStore = create((set, get) => ({
             };
           });
           markRelayDone(e.bot_id);
+          get().bumpStudioMonitorTick();
         },
         onHandoff: (e) => {
           const strip = {
@@ -17881,6 +18074,7 @@ const useChatStreamStore = create((set, get) => ({
             groupMessages: { ...s.groupMessages, [groupId]: [...s.groupMessages[groupId] ?? [], strip] }
           } : s);
           enqueueRelayTarget(e.to_bot, e.task);
+          get().bumpStudioMonitorTick();
         },
         onError: (e) => {
           const botId = e.bot_id ?? get().groupActiveBotId ?? DEFAULT_BOT_ID;
@@ -17893,11 +18087,13 @@ const useChatStreamStore = create((set, get) => ({
           }));
           set((s) => s.groupController === ctrl ? { groupPhase: "error" } : s);
           void useInboxStore.getState().loadInbox();
+          get().bumpStudioMonitorTick();
         },
         onDone: () => {
           finishRun(false);
           void get().loadGroups();
           void useInboxStore.getState().loadInbox();
+          get().bumpStudioMonitorTick();
         }
       },
       ctrl.signal
@@ -18566,9 +18762,12 @@ const useChatStreamStore = create((set, get) => ({
           phase: { ...s.phase, [botId]: "responding" },
           messages: updateMessage(s, (m) => ({ ...m, text: m.text + e.text }))
         })),
-        onTrace: (e) => updateRun((s) => ({
-          messages: updateMessage(s, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }))
-        })),
+        onTrace: (e) => {
+          updateRun((s) => ({
+            messages: updateMessage(s, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }))
+          }));
+          if (activeProjectId) get().bumpStudioMonitorTick();
+        },
         onApprovalRequired: (e) => {
           updateRun((s) => {
             const card = {
@@ -18711,11 +18910,13 @@ const useChatStreamStore = create((set, get) => ({
             void get().loadProjectWorktrees(activeProjectId);
           }
           void useInboxStore.getState().loadInbox();
+          if (activeProjectId) get().bumpStudioMonitorTick();
         },
         onError: (e) => {
           hadError = true;
           finish({ error: { message: e.message, retryable: !!e.retryable } });
           void useInboxStore.getState().loadInbox();
+          if (activeProjectId) get().bumpStudioMonitorTick();
         }
       },
       ctrl.signal
@@ -20825,14 +21026,18 @@ function GroupAvatarPreview({ selectedBots }) {
 function GroupModal({
   open,
   mode = "create",
+  projectId = null,
   initialName = "",
   initialMemberIds,
   initialLeaderId = null,
   onClose,
   onSubmit
 }) {
-  const bots = useBotStore((s) => s.bots);
+  const personalBots = useBotStore((s) => s.bots);
+  const projectBots = useBotStore((s) => projectId ? s.projectBotsByProject[projectId] : void 0);
   const loadBots = useBotStore((s) => s.loadBots);
+  const loadProjectBots = useBotStore((s) => s.loadProjectBots);
+  const bots = projectId ? projectBots ?? [] : personalBots;
   const [name, setName] = reactExports.useState(initialName);
   const [selectedIds, setSelectedIds] = reactExports.useState([]);
   const [leaderId, setLeaderId] = reactExports.useState(initialLeaderId);
@@ -20840,13 +21045,17 @@ function GroupModal({
   const [error, setError] = reactExports.useState(null);
   reactExports.useEffect(() => {
     if (!open) return;
-    if (bots.length === 0) void loadBots();
+    if (projectId) {
+      if (!projectBots || projectBots.length === 0) void loadProjectBots(projectId);
+    } else if (personalBots.length === 0) {
+      void loadBots();
+    }
     setName(initialName);
     setError(null);
     let nextIds = [];
     if (initialMemberIds && initialMemberIds.length > 0) {
       nextIds = initialMemberIds;
-    } else if (mode === "edit") {
+    } else if (mode === "edit" || projectId && mode === "create") {
       nextIds = bots.filter((b) => b.enabled).map((b) => b.id);
     }
     setSelectedIds(nextIds);
@@ -20859,7 +21068,7 @@ function GroupModal({
       });
       setLeaderId(globalLeader ?? nextIds[0] ?? null);
     }
-  }, [open, mode, initialName, initialMemberIds, initialLeaderId, bots, loadBots]);
+  }, [open, mode, projectId, initialName, initialMemberIds, initialLeaderId, bots, personalBots.length, projectBots, loadBots, loadProjectBots]);
   reactExports.useEffect(() => {
     if (!open) return;
     function onKeyDown(e) {
@@ -20991,7 +21200,7 @@ function GroupModal({
                   " 个"
                 ] })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] rounded-xl divide-y divide-[#262626] max-h-[268px] overflow-y-auto [&::-webkit-scrollbar]:hidden", children: bots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-8 text-center text-[12.5px] text-zinc-500", children: "暂无可选 Bot，请先在左侧「团队成员」创建 Bot" }) : bots.map((bot) => {
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#161616] border border-[#262626] rounded-xl divide-y divide-[#262626] max-h-[268px] overflow-y-auto [&::-webkit-scrollbar]:hidden", children: bots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-8 text-center text-[12.5px] text-zinc-500", children: projectId ? "当前项目暂无专属 Bot，请先在左栏「项目专属 Bot」新建或通过 PM 启动卡一键建队" : "暂无可选 Bot，请先在左侧「团队成员」创建 Bot" }) : bots.map((bot) => {
                 var _a;
                 const checked = selectedIds.includes(bot.id);
                 const isGroupLeader = checked && effectiveLeaderId === bot.id;
@@ -21823,6 +22032,10 @@ function SecondarySidebar({ onCollapse }) {
   const [pendingDeleteSession, setPendingDeleteSession] = reactExports.useState(null);
   const [deletingSession, setDeletingSession] = reactExports.useState(false);
   const [deleteSessionErr, setDeleteSessionErr] = reactExports.useState(null);
+  const [projectTree, setProjectTree] = reactExports.useState([]);
+  const [projectTreeLoading, setProjectTreeLoading] = reactExports.useState(false);
+  const [expandedDirs, setExpandedDirs] = reactExports.useState({});
+  const [treeExpandedOpen, setTreeExpandedOpen] = reactExports.useState(true);
   const [newName, setNewName] = reactExports.useState("");
   const [newRole, setNewRole] = reactExports.useState("");
   const [newProvider, setNewProvider] = reactExports.useState("any");
@@ -21875,6 +22088,8 @@ function SecondarySidebar({ onCollapse }) {
   const studioProjectId = useStore((s) => s.studioProjectId);
   const setStudioProjectId = useStore((s) => s.setStudioProjectId);
   const enterStudioForProject = useStore((s) => s.enterStudioForProject);
+  const appendComposerSnippet = useStore((s) => s.appendComposerSnippet);
+  const setSplitRightPane = useStore((s) => s.setSplitRightPane);
   reactExports.useEffect(() => {
     if (!loaded) void loadBots();
     void loadProjects();
@@ -21900,9 +22115,29 @@ function SecondarySidebar({ onCollapse }) {
       if (studioProjectId && projects.some((p) => p.id === studioProjectId)) {
         setSelectedProjectId(studioProjectId);
         void loadProjectBots(studioProjectId);
+      } else if (!studioProjectId) {
+        setSelectedProjectId(null);
       }
     }
   }, [loadProjectBots, projects, studioProjectId, workspaceMode]);
+  reactExports.useEffect(() => {
+    if (workspaceMode !== "studio" || !selectedProjectId) {
+      setProjectTree([]);
+      return;
+    }
+    let active = true;
+    setProjectTreeLoading(true);
+    void fetchProjectFiles(selectedProjectId, 4).then((res) => {
+      if (active) setProjectTree(res.nodes ?? []);
+    }).catch(() => {
+      if (active) setProjectTree([]);
+    }).finally(() => {
+      if (active) setProjectTreeLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedProjectId, workspaceMode]);
   reactExports.useEffect(() => {
     if (!creatingBot) return;
     void fetchLocalAgents().then((res) => setLocalAgents(res.agents.filter((a) => a.installed && a.chat_supported))).catch(() => {
@@ -21963,9 +22198,94 @@ function SecondarySidebar({ onCollapse }) {
   const selectedProjectBots = reactExports.useMemo(() => {
     if (!selectedProject) return enabledBots;
     const projList = (projectBotsByProject[selectedProject.id] ?? []).filter((b) => b.enabled);
-    const projIds = new Set(projList.map((b) => b.id));
-    return [...projList, ...enabledBots.filter((b) => !projIds.has(b.id))];
+    return projList;
   }, [enabledBots, projectBotsByProject, selectedProject]);
+  function reloadSelectedProjectTree() {
+    if (!selectedProjectId) return;
+    setProjectTreeLoading(true);
+    void fetchProjectFiles(selectedProjectId, 4).then((res) => setProjectTree(res.nodes ?? [])).catch(() => setProjectTree([])).finally(() => setProjectTreeLoading(false));
+  }
+  function renderStudioTreeNodes(nodes, depth = 0) {
+    if (!selectedProject) return null;
+    const q = searchQuery.trim().toLowerCase();
+    const out = [];
+    for (const node of nodes) {
+      if (node.is_dir) {
+        const isOpen = q ? true : !!expandedDirs[node.path];
+        const childNodes = node.children ? renderStudioTreeNodes(node.children, depth + 1) : null;
+        if (q && (!childNodes || Array.isArray(childNodes) && childNodes.length === 0) && !node.name.toLowerCase().includes(q)) {
+          continue;
+        }
+        out.push(
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => setExpandedDirs((prev) => ({ ...prev, [node.path]: !isOpen })),
+                style: { paddingLeft: `${8 + depth * 12}px` },
+                className: "w-full pr-2 py-1 rounded-md hover:bg-[#191B20] text-left flex items-center gap-1.5 text-[11.5px] text-zinc-300 cursor-pointer",
+                children: [
+                  isOpen ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, className: "text-zinc-500 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 11, className: "text-zinc-500 shrink-0" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 12, className: "text-cyan-400/80 shrink-0" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate font-mono", children: node.name })
+                ]
+              }
+            ),
+            isOpen && node.children && node.children.length > 0 && renderStudioTreeNodes(node.children, depth + 1)
+          ] }, node.path)
+        );
+      } else {
+        if (q && !node.path.toLowerCase().includes(q)) continue;
+        out.push(
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "div",
+            {
+              style: { paddingLeft: `${20 + depth * 12}px` },
+              className: "group/tree pr-1.5 py-1 rounded-md hover:bg-[#191B20] flex items-center gap-1.5 text-[11px]",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    title: `在分屏预览 ${node.path}`,
+                    onClick: () => {
+                      setSplitRightPane({ kind: "file", projectId: selectedProject.id, filePath: node.path });
+                      setActiveView("chat");
+                    },
+                    className: "flex-1 min-w-0 flex items-center gap-1.5 text-left text-zinc-300 hover:text-zinc-100 cursor-pointer",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(FileCode, { size: 11, className: "text-zinc-500 shrink-0" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate font-mono", children: node.name })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    "data-file-tree-mention": node.path,
+                    title: `@引用 ${node.path}`,
+                    onClick: () => {
+                      appendComposerSnippet(`@${node.path} `);
+                      setActiveView("chat");
+                    },
+                    className: "px-1.5 py-0.5 rounded bg-[#14161B] border border-[#262626] hover:border-cyan-500/50 text-[10px] text-cyan-300 opacity-75 group-hover/tree:opacity-100 shrink-0 cursor-pointer inline-flex items-center gap-0.5",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(AtSign, { size: 9.5 }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "引用" })
+                    ]
+                  }
+                )
+              ]
+            },
+            node.path
+          )
+        );
+      }
+    }
+    return out;
+  }
   const studioCrossSpaceAlerts = reactExports.useMemo(
     () => inboxItems.filter((it) => it.status === "needs_you" && !!it.project_id),
     [inboxItems]
@@ -23305,128 +23625,228 @@ function SecondarySidebar({ onCollapse }) {
           {
             "data-stream-list": "true",
             className: "flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2.5 pb-3 pt-1",
-            children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `flex flex-col gap-1 ${pageAnimClass}`, children: isProjectRootList ? projectCards.length === 0 ? searchQuery.trim() ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-400", children: "未找到匹配的项目" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setSearchQuery(""),
-                  className: "text-[11.5px] text-[#10B981] hover:underline cursor-pointer",
-                  children: "清空搜索"
-                }
-              )
-            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] text-center flex flex-col items-center gap-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-200", children: "还没有项目工作区" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "点击右上角 + 项目，选择本地目录或从 URL 克隆" })
-            ] }) : projectCards.map((card) => {
-              const { project } = card;
-              const isActiveProj = chatMode === "single" && activeProjectId === project.id || chatMode === "group" && groups.some((g) => g.id === activeGroupId && (g.project_id || DEFAULT_PROJECT_ID) === project.id);
-              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  "data-project-card": project.id,
-                  onClick: () => handleEnterProject(project.id),
-                  className: `w-full rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border text-left ${isActiveProj ? "bg-[#161616] border-[#262626] text-zinc-100" : "border-transparent hover:bg-[#141416] text-zinc-300"}`,
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0", children: project.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 15, className: "text-[#10B981]" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 15, className: "text-zinc-400" }) }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-100 truncate", children: project.name }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0 text-[10.5px] text-zinc-500", children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                            card.groupCount,
-                            " 群 · ",
-                            card.chatCount,
-                            " 聊"
-                          ] }),
-                          card.timeIso && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                            "· ",
-                            formatCompactTime(card.timeIso)
-                          ] }),
-                          /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 12, className: "text-zinc-500" })
-                        ] })
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-400 truncate mt-0.5", children: card.preview })
-                    ] })
-                  ]
-                },
-                project.id
-              );
-            }) : streamEntries.length === 0 && !(workspaceMode === "flow" && flowTab === "all" && studioCrossSpaceAlerts.length > 0) ? searchQuery.trim() ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-400", children: "未找到匹配的对话或助手" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setSearchQuery(""),
-                  className: "text-[11.5px] text-[#10B981] hover:underline cursor-pointer",
-                  children: "清空搜索"
-                }
-              )
-            ] }) : workspaceMode === "studio" && activeTab === "projects" && selectedProject ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] flex flex-col items-center text-center gap-2.5", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[13px] font-medium text-zinc-200", children: [
-                "「",
-                selectedProject.name,
-                "」还没有对话"
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "在当前项目下开启专属单聊或群聊，上下文会与个人主聊天自动隔离" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 pt-1", children: [
+            children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex flex-col gap-1 ${pageAnimClass}`, children: [
+              isProjectRootList ? projectCards.length === 0 ? searchQuery.trim() ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-400", children: "未找到匹配的项目" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "button",
                   {
                     type: "button",
-                    onClick: () => setPickingProjectBot(true),
-                    className: "px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 text-[11.5px] text-[#10B981] hover:bg-[#10B981]/25 transition-colors cursor-pointer",
-                    children: "选助手开始单聊"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => setCreateGroupOpen(true),
-                    className: "px-2.5 py-1 rounded-lg bg-[#1C1C20] border border-[#2A2A32] text-[11.5px] text-zinc-200 hover:border-zinc-500 transition-colors cursor-pointer",
-                    children: "建项目群聊"
+                    onClick: () => setSearchQuery(""),
+                    className: "text-[11.5px] text-[#10B981] hover:underline cursor-pointer",
+                    children: "清空搜索"
                   }
                 )
-              ] })
-            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-6 px-3 py-5 text-center text-[12px] text-zinc-500", children: workspaceMode === "studio" && activeTab === "projects" && projectSubTab === "groups" ? "暂无项目群聊，可进入具体项目或点击右上角 + 创建群聊" : workspaceMode === "studio" && activeTab === "projects" && projectSubTab === "chats" ? "暂无项目单聊，进入具体项目后可开启隔离单聊" : workspaceMode === "flow" && flowTab === "tasks" ? "暂无轻量事项会话，可在随行对话中让助手派活或新建定时任务" : "暂无消息，点击右上角 + 开始对话" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-              workspaceMode === "flow" && flowTab === "all" && studioCrossSpaceAlerts.map((alert) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  "data-studio-cross-space-tag": "true",
-                  onClick: () => {
-                    if (alert.project_id) enterStudioForProject(alert.project_id);
-                    if (alert.group_id) {
-                      openGroupChat(alert.group_id);
-                    } else {
-                      openSingleChat(alert.bot_id ?? void 0, alert.session_id ?? void 0, alert.project_id ?? null);
-                    }
-                    setActiveView("chat");
-                  },
-                  className: "w-full rounded-xl px-2.5 py-2 flex items-start gap-2 bg-[#1B160B] hover:bg-[#241D0E] border border-[#F59E0B]/40 text-left transition-colors cursor-pointer mb-1",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 shrink-0", children: [
-                          "[Studio · ",
-                          alert.project_name || alert.project_id,
-                          "]"
+              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] text-center flex flex-col items-center gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-200", children: "还没有项目工作区" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "点击右上角 + 项目，选择本地目录或从 URL 克隆" })
+              ] }) : projectCards.map((card) => {
+                const { project } = card;
+                const isActiveProj = chatMode === "single" && activeProjectId === project.id || chatMode === "group" && groups.some((g) => g.id === activeGroupId && (g.project_id || DEFAULT_PROJECT_ID) === project.id);
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    "data-project-card": project.id,
+                    onClick: () => handleEnterProject(project.id),
+                    className: `w-full rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border text-left ${isActiveProj ? "bg-[#161616] border-[#262626] text-zinc-100" : "border-transparent hover:bg-[#141416] text-zinc-300"}`,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0", children: project.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 15, className: "text-[#10B981]" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 15, className: "text-zinc-400" }) }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-100 truncate", children: project.name }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0 text-[10.5px] text-zinc-500", children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                              card.groupCount,
+                              " 群 · ",
+                              card.chatCount,
+                              " 聊"
+                            ] }),
+                            card.timeIso && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                              "· ",
+                              formatCompactTime(card.timeIso)
+                            ] }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 12, className: "text-zinc-500" })
+                          ] })
                         ] }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-[#FCD34D] truncate", children: alert.title })
-                      ] }),
-                      alert.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 truncate mt-0.5", children: alert.body })
-                    ] })
-                  ]
-                },
-                `cross:${alert.id}`
-              )),
-              streamEntries.map(renderStreamEntry)
-            ] }) }, pageKey)
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-400 truncate mt-0.5", children: card.preview })
+                      ] })
+                    ]
+                  },
+                  project.id
+                );
+              }) : streamEntries.length === 0 && !(workspaceMode === "flow" && flowTab === "all" && studioCrossSpaceAlerts.length > 0) ? searchQuery.trim() ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-400", children: "未找到匹配的对话或助手" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setSearchQuery(""),
+                    className: "text-[11.5px] text-[#10B981] hover:underline cursor-pointer",
+                    children: "清空搜索"
+                  }
+                )
+              ] }) : workspaceMode === "studio" && activeTab === "projects" && selectedProject ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 px-3.5 py-5 rounded-xl bg-[#141416] border border-[#242429] flex flex-col items-center text-center gap-2.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[13px] font-medium text-zinc-200", children: [
+                  "「",
+                  selectedProject.name,
+                  "」还没有对话"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "在当前项目下开启专属单聊或群聊，上下文会与个人主聊天自动隔离" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 pt-1", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => setPickingProjectBot(true),
+                      className: "px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 text-[11.5px] text-[#10B981] hover:bg-[#10B981]/25 transition-colors cursor-pointer",
+                      children: "选助手开始单聊"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => setCreateGroupOpen(true),
+                      className: "px-2.5 py-1 rounded-lg bg-[#1C1C20] border border-[#2A2A32] text-[11.5px] text-zinc-200 hover:border-zinc-500 transition-colors cursor-pointer",
+                      children: "建项目群聊"
+                    }
+                  )
+                ] })
+              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-6 px-3 py-5 text-center text-[12px] text-zinc-500", children: workspaceMode === "studio" && activeTab === "projects" && projectSubTab === "groups" ? "暂无项目群聊，可进入具体项目或点击右上角 + 创建群聊" : workspaceMode === "studio" && activeTab === "projects" && projectSubTab === "chats" ? "暂无项目单聊，进入具体项目后可开启隔离单聊" : workspaceMode === "flow" && flowTab === "tasks" ? "暂无轻量事项会话，可在随行对话中让助手派活或新建定时任务" : "暂无消息，点击右上角 + 开始对话" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                workspaceMode === "flow" && flowTab === "all" && studioCrossSpaceAlerts.map((alert) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    "data-studio-cross-space-tag": "true",
+                    onClick: () => {
+                      if (alert.project_id) enterStudioForProject(alert.project_id);
+                      if (alert.group_id) {
+                        openGroupChat(alert.group_id);
+                      } else {
+                        openSingleChat(alert.bot_id ?? void 0, alert.session_id ?? void 0, alert.project_id ?? null);
+                      }
+                      setActiveView("chat");
+                    },
+                    className: "w-full rounded-xl px-2.5 py-2 flex items-start gap-2 bg-[#1B160B] hover:bg-[#241D0E] border border-[#F59E0B]/40 text-left transition-colors cursor-pointer mb-1",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 shrink-0", children: [
+                            "[Studio · ",
+                            alert.project_name || alert.project_id,
+                            "]"
+                          ] }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-[#FCD34D] truncate", children: alert.title })
+                        ] }),
+                        alert.body && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 truncate mt-0.5", children: alert.body })
+                      ] })
+                    ]
+                  },
+                  `cross:${alert.id}`
+                )),
+                streamEntries.map(renderStreamEntry)
+              ] }),
+              workspaceMode === "studio" && activeTab === "projects" && selectedProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-left-assets": "true", className: "mt-2 pt-2 border-t border-[#222228] flex flex-col gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-project-groups": "true", className: "rounded-xl bg-[#111216] border border-[#23252C] p-2 flex flex-col gap-1", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between px-1", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-medium text-zinc-400", children: [
+                      "项目群聊（",
+                      groups.filter((g) => g.project_id === selectedProject.id).length,
+                      "）"
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        "data-studio-new-group": "true",
+                        onClick: () => setCreateGroupOpen(true),
+                        className: "text-[10.5px] text-cyan-300 hover:text-cyan-200 cursor-pointer",
+                        children: "+ 新建项目群聊"
+                      }
+                    )
+                  ] }),
+                  groups.filter((g) => g.project_id === selectedProject.id).slice(0, 4).map((g) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => {
+                        openGroupChat(g.id);
+                        setActiveView("chat");
+                      },
+                      className: `w-full px-2 py-1 rounded-lg flex items-center gap-1.5 text-left text-[11.5px] cursor-pointer transition-colors ${chatMode === "group" && activeGroupId === g.id ? "bg-cyan-500/15 text-cyan-200" : "text-zinc-300 hover:bg-[#191B20]"}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(Hash, { size: 11.5, className: "text-cyan-400 shrink-0" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate flex-1", children: g.name })
+                      ]
+                    },
+                    g.id
+                  ))
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-project-bots": "true", className: "rounded-xl bg-[#111216] border border-[#23252C] p-2 flex flex-col gap-1", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between px-1", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-medium text-zinc-400", children: [
+                      "项目专属 Bot（",
+                      selectedProjectBots.length,
+                      "）"
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        "data-studio-new-bot": "true",
+                        onClick: () => setCreatingBot(true),
+                        className: "text-[10.5px] text-[#10B981] hover:text-[#34D399] cursor-pointer",
+                        children: "+ 新建项目 Bot"
+                      }
+                    )
+                  ] }),
+                  selectedProjectBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-1.5 py-1 text-[10.5px] text-zinc-500", children: "进入右侧启动卡自动预置 PM，或点击右上角 + 新建" }) : selectedProjectBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      "data-studio-project-bot": b.id,
+                      onClick: () => handleStartProjectSingle(b.id, selectedProject.id),
+                      className: `w-full px-2 py-1 rounded-lg flex items-center gap-2 text-left text-[11.5px] cursor-pointer transition-colors ${chatMode === "single" && selectedBotId === b.id && activeProjectId === selectedProject.id ? "bg-[#10B981]/15 text-[#6EE7B7]" : "text-zinc-300 hover:bg-[#191B20]"}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(BotAvatar$1, { color: b.theme_color, size: 16 }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate flex-1", children: b.name }),
+                        (b.is_leader || b.id === "pm") && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1 rounded bg-cyan-500/15 text-cyan-300 text-[9.5px] font-mono shrink-0", children: "PM" })
+                      ]
+                    },
+                    b.id
+                  ))
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-file-tree": "true", className: "rounded-xl bg-[#111216] border border-[#23252C] p-2 flex flex-col gap-1", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between px-1", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => setTreeExpandedOpen((v) => !v),
+                        className: "inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer",
+                        children: [
+                          treeExpandedOpen ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 11 }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "项目目录树" })
+                        ]
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        title: "刷新目录树",
+                        onClick: reloadSelectedProjectTree,
+                        className: "p-0.5 text-zinc-500 hover:text-zinc-200 cursor-pointer",
+                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 10.5, className: projectTreeLoading ? "animate-spin text-cyan-400" : "" })
+                      }
+                    )
+                  ] }),
+                  treeExpandedOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-h-56 overflow-y-auto flex flex-col gap-0.5 [&::-webkit-scrollbar]:hidden", children: !selectedProject.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-1.5 py-1 text-[10.5px] text-zinc-500", children: "未绑定本地目录" }) : projectTree.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-1.5 py-1 text-[10.5px] text-zinc-500", children: projectTreeLoading ? "正在扫描目录…" : "目录为空" }) : renderStudioTreeNodes(projectTree) })
+                ] })
+              ] })
+            ] }, pageKey)
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -23434,6 +23854,7 @@ function SecondarySidebar({ onCollapse }) {
           {
             open: createGroupOpen,
             mode: "create",
+            projectId: workspaceMode === "studio" && activeTab === "projects" && selectedProject ? selectedProject.id : null,
             onClose: () => setCreateGroupOpen(false),
             onSubmit: async ({ name, memberIds, leaderId }) => {
               const targetProjectId = (selectedProject == null ? void 0 : selectedProject.id) ?? DEFAULT_PROJECT_ID;
@@ -23447,6 +23868,7 @@ function SecondarySidebar({ onCollapse }) {
           {
             open: !!editingGroup,
             mode: "edit",
+            projectId: (editingGroup == null ? void 0 : editingGroup.project_id) ?? null,
             initialName: (editingGroup == null ? void 0 : editingGroup.name) ?? "",
             initialMemberIds: (editingGroup == null ? void 0 : editingGroup.member_ids) ?? [],
             initialLeaderId: (editingGroup == null ? void 0 : editingGroup.leader_id) ?? null,
@@ -24522,21 +24944,41 @@ function LiveUserBubble({
   ] });
 }
 function LiveHandoffStrip({ msg, bots }) {
-  var _a, _b;
-  const fromName = ((_a = bots.find((b) => b.id === msg.fromBot)) == null ? void 0 : _a.name) ?? msg.fromBot ?? "Bot";
-  const toName = ((_b = bots.find((b) => b.id === msg.toBot)) == null ? void 0 : _b.name) ?? msg.toBot ?? "Bot";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 py-1 px-2 select-none", "aria-label": "任务交接", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] text-zinc-400 whitespace-nowrap max-w-[80%] truncate", title: msg.reason || msg.task, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-200 font-medium", children: fromName }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mx-1.5 text-zinc-600", children: "──" }),
-      "交接任务：",
-      msg.task || "协作接力",
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mx-1.5 text-zinc-600", children: "──▶" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#10B981] font-medium", children: toName })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px bg-[#262626]" })
-  ] });
+  const fromBot = bots.find((b) => b.id === msg.fromBot);
+  const toBot = bots.find((b) => b.id === msg.toBot);
+  const fromName = (fromBot == null ? void 0 : fromBot.name) ?? msg.fromBot ?? "项目管理 Bot";
+  const toName = (toBot == null ? void 0 : toBot.name) ?? msg.toBot ?? "子 Bot";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-studio-handoff-divider": "true",
+      className: "flex items-center gap-2.5 py-1.5 px-2 select-none",
+      "aria-label": "任务交接",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px border-t border-dashed border-cyan-500/35" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            className: "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111318] border border-cyan-500/30 text-[11px] text-zinc-300 max-w-[85%]",
+            title: msg.reason || msg.task,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: (fromBot == null ? void 0 : fromBot.color) ?? "#06B6D4", size: 13 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-cyan-200 shrink-0", children: fromName }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: "→" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-300 truncate", children: [
+                "交接任务：",
+                msg.task || "协作接力"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: "→" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: (toBot == null ? void 0 : toBot.color) ?? "#10B981", size: 13 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-[#6EE7B7] shrink-0", children: toName })
+            ]
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 h-px border-t border-dashed border-cyan-500/35" })
+      ]
+    }
+  );
 }
 function LiveCompactStrip({ msg }) {
   const [expanded, setExpanded] = reactExports.useState(false);
@@ -24670,6 +25112,9 @@ function MessageStream({
   liveMessages,
   chatMode,
   bot,
+  projectBots,
+  isStudioGroup = false,
+  studioLeaderBot,
   groupName,
   groupMembers,
   onManageGroupMembers,
@@ -24700,7 +25145,13 @@ function MessageStream({
   });
   const lastPersistedBotId = (_a = [...persistedList].reverse().find((m) => m.kind === "bot")) == null ? void 0 : _a.id;
   const allBotRecords = useBotStore((s) => s.bots);
-  const allBots = allBotRecords.map((b) => toTeamBot(b));
+  const allBots = (() => {
+    const map = /* @__PURE__ */ new Map();
+    for (const b of allBotRecords) map.set(b.id, toTeamBot(b));
+    for (const pb of projectBots ?? []) map.set(pb.id, pb);
+    for (const gm of groupMembers ?? []) if (!map.has(gm.id)) map.set(gm.id, gm);
+    return Array.from(map.values());
+  })();
   const botColorMap = {};
   for (const b of allBots) botColorMap[b.id] = b.color;
   const stripTasks = (() => {
@@ -24735,6 +25186,34 @@ function MessageStream({
     if (lastMessage) (_a2 = bottomRef.current) == null ? void 0 : _a2.scrollIntoView({ behavior: "smooth" });
   }, [lastMessage]);
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `flex-1 overflow-y-auto px-4 ${hasTopBanner ? "pt-3" : "pt-[76px]"} pb-6 [&::-webkit-scrollbar]:hidden`, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[1200px] w-full mx-auto px-12 flex flex-col gap-5", children: [
+    isStudioGroup && isGroup && studioLeaderBot && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        "data-studio-pm-pin": "true",
+        className: "rounded-xl bg-[#111318]/90 border border-cyan-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11.5px]",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: studioLeaderBot.color, size: 18 }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-mono text-[10px] shrink-0", children: "PM 统筹" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-zinc-100 truncate", children: studioLeaderBot.name }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 truncate hidden sm:inline", children: "· 未 @ 默认由 PM 先拆解接力，支持 @Bot名 / @文件路径" })
+          ] }),
+          onManageGroupMembers && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: onManageGroupMembers,
+              className: "text-[11px] text-cyan-300 hover:underline shrink-0 cursor-pointer",
+              children: [
+                "成员 (",
+                (groupMembers == null ? void 0 : groupMembers.length) ?? 0,
+                ")"
+              ]
+            }
+          )
+        ]
+      }
+    ),
     liveMessages.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       liveMessages.map((msg) => {
         const pIdx = persistedIdxById[msg.id] ?? -1;
@@ -25786,8 +26265,10 @@ function ChatComposer({
   permissionMode,
   onPermissionModeChange,
   mentionBots,
+  mentionFiles,
   placeholder,
   draftRequest,
+  appendRequest,
   queueState,
   sentHistory,
   onEnqueue,
@@ -25818,6 +26299,7 @@ function ChatComposer({
   const textareaRef = reactExports.useRef(null);
   const attachFileInputRef = reactExports.useRef(null);
   const lastDraftIdRef = reactExports.useRef(0);
+  const lastAppendIdRef = reactExports.useRef(0);
   const mediaStreamRef = reactExports.useRef(null);
   const mediaRecorderRef = reactExports.useRef(null);
   const recordChunksRef = reactExports.useRef([]);
@@ -25863,15 +26345,44 @@ function ChatComposer({
       }
     });
   }, [draftRequest]);
-  const mentionMatch = (mentionBots == null ? void 0 : mentionBots.length) ? input.match(/(?:^|\s)@([^\s@]*)$/) : null;
+  reactExports.useEffect(() => {
+    if (!appendRequest || appendRequest.id === lastAppendIdRef.current) return;
+    lastAppendIdRef.current = appendRequest.id;
+    const snippet = appendRequest.text;
+    if (!snippet) return;
+    setHistoryIdx(-1);
+    setInput((prev) => {
+      if (!prev) return snippet;
+      const needsSpace = !/\s$/.test(prev) && !/^\s/.test(snippet);
+      return `${prev}${needsSpace ? " " : ""}${snippet}`;
+    });
+    requestAnimationFrame(() => {
+      autoGrow();
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+    });
+  }, [appendRequest]);
+  const hasMentionSources = !!((mentionBots == null ? void 0 : mentionBots.length) || (mentionFiles == null ? void 0 : mentionFiles.length));
+  const mentionMatch = hasMentionSources ? input.match(/(?:^|\s)@([^\s@]*)$/) : null;
   const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
   const mentionCandidates = mentionQuery !== null && mentionBots ? mentionBots.filter(
     (b) => b.name.toLowerCase().includes(mentionQuery) || b.id.toLowerCase().includes(mentionQuery)
   ) : [];
+  const mentionFileCandidates = mentionQuery !== null && mentionFiles ? mentionFiles.filter((f) => f.toLowerCase().includes(mentionQuery)).slice(0, 8) : [];
   function insertMention(bot) {
     var _a;
     setHistoryIdx(-1);
     setInput((prev) => prev.replace(/@[^\s@]*$/, `@${bot.name} `));
+    (_a = textareaRef.current) == null ? void 0 : _a.focus();
+  }
+  function insertFileMention(filePath) {
+    var _a;
+    setHistoryIdx(-1);
+    setInput((prev) => prev.replace(/@[^\s@]*$/, `@${filePath} `));
     (_a = textareaRef.current) == null ? void 0 : _a.focus();
   }
   function autoGrow() {
@@ -26216,25 +26727,47 @@ function ChatComposer({
           sk.id
         ))
       ] }),
-      mentionCandidates.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-12 bottom-full mb-2 w-60 bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500", children: "选择要 @ 唤醒的 Bot" }),
-        mentionCandidates.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onMouseDown: (e) => {
-              e.preventDefault();
-              insertMention(b);
+      (mentionCandidates.length > 0 || mentionFileCandidates.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-12 bottom-full mb-2 w-80 max-w-[90%] max-h-64 overflow-y-auto bg-[#161616] border border-[#262626] rounded-xl p-1.5 shadow-2xl z-50 flex flex-col gap-0.5", children: [
+        mentionCandidates.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500", children: "选择要 @ 唤醒的 Bot" }),
+          mentionCandidates.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onMouseDown: (e) => {
+                e.preventDefault();
+                insertMention(b);
+              },
+              className: "flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 18 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200 truncate", children: b.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 ml-auto truncate", children: b.role })
+              ]
             },
-            className: "flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: b.color, size: 18 }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-200 truncate", children: b.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 ml-auto truncate", children: b.role })
-            ]
-          },
-          b.id
-        ))
+            b.id
+          ))
+        ] }),
+        mentionFileCandidates.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500", children: "项目工作区文件（@引用）" }),
+          mentionFileCandidates.map((fp) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              "data-mention-file-item": fp,
+              onMouseDown: (e) => {
+                e.preventDefault();
+                insertFileMention(fp);
+              },
+              className: "flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#1f1f1f] text-left transition-colors",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(FileCode, { size: 13, className: "text-cyan-400 shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-zinc-200 truncate", children: fp })
+              ]
+            },
+            fp
+          ))
+        ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
@@ -26252,7 +26785,7 @@ function ChatComposer({
               onJumpQueueItem(queueState.items[0].id);
               return;
             }
-            if (e.key === "ArrowUp" && isSingleChat && mentionCandidates.length === 0 && sentHistory && sentHistory.length > 0 && (historyIdx >= 0 || !input && (e.currentTarget.selectionStart ?? 0) === 0)) {
+            if (e.key === "ArrowUp" && isSingleChat && mentionCandidates.length === 0 && mentionFileCandidates.length === 0 && sentHistory && sentHistory.length > 0 && (historyIdx >= 0 || !input && (e.currentTarget.selectionStart ?? 0) === 0)) {
               e.preventDefault();
               const nextIdx = historyIdx < 0 ? sentHistory.length - 1 : Math.max(0, historyIdx - 1);
               fillTextAndFocus(sentHistory[nextIdx] ?? "", nextIdx);
@@ -26269,9 +26802,10 @@ function ChatComposer({
               return;
             }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              if (mentionCandidates.length > 0 && mentionQuery !== null) {
+              if ((mentionCandidates.length > 0 || mentionFileCandidates.length > 0) && mentionQuery !== null) {
                 e.preventDefault();
-                insertMention(mentionCandidates[0]);
+                if (mentionCandidates.length > 0) insertMention(mentionCandidates[0]);
+                else if (mentionFileCandidates.length > 0) insertFileMention(mentionFileCandidates[0]);
                 return;
               }
               if (running && isSingleChat && onEnqueue) {
@@ -28248,6 +28782,296 @@ function SplitRightPaneView({
     }
   );
 }
+const PERMISSION_LABELS = {
+  own: "只读 own（禁写与命令）",
+  ask: "逐次审批 ask",
+  "accept-edits": "智能护航 accept-edits",
+  auto: "沙箱自动 auto",
+  "full-access": "全权放行 full-access"
+};
+function StudioLaunchCard({
+  project,
+  bot,
+  currentModelLabel,
+  channelLabel,
+  permissionLevel,
+  onFillInput,
+  onDirectSend,
+  onOpenGroupChat
+}) {
+  const projectBots = useBotStore((s) => s.projectBotsByProject[project.id] ?? []);
+  const loadProjectBots = useBotStore((s) => s.loadProjectBots);
+  const loadGroups = useChatStreamStore((s) => s.loadGroups);
+  const groups = useChatStreamStore((s) => s.groups);
+  const [teamRec, setTeamRec] = reactExports.useState(null);
+  const [selectedRoles, setSelectedRoles] = reactExports.useState({
+    pm: true,
+    frontend: true,
+    backend: true,
+    qa: true
+  });
+  const [bootstrapping, setBootstrapping] = reactExports.useState(false);
+  const [bootstrapMsg, setBootstrapMsg] = reactExports.useState(null);
+  const [bootstrapErr, setBootstrapErr] = reactExports.useState(null);
+  const pmSeededProjectsRef = reactExports.useRef(/* @__PURE__ */ new Set());
+  reactExports.useEffect(() => {
+    if (!pmSeededProjectsRef.current.has(project.id)) {
+      pmSeededProjectsRef.current.add(project.id);
+      void bootstrapProjectPmApi(project.id).then(() => loadProjectBots(project.id)).catch(() => {
+      });
+    }
+    let active = true;
+    void fetchTeamRecommendations({ roles: ["pm", "frontend", "backend", "qa"], limit: 2 }).then((res) => {
+      if (active) setTeamRec(res);
+    }).catch(() => {
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadProjectBots, project.id]);
+  const projectGroups = groups.filter((g) => g.project_id === project.id);
+  const items = (teamRec == null ? void 0 : teamRec.items) ?? [];
+  function toggleRole(role) {
+    setSelectedRoles((prev) => ({ ...prev, [role]: !prev[role] }));
+  }
+  async function handleBootstrapTeam() {
+    var _a;
+    if (bootstrapping) return;
+    const chosen = items.filter((it) => selectedRoles[it.engineering_role]);
+    if (chosen.length === 0) {
+      setBootstrapErr("请至少勾选一个工程角色");
+      return;
+    }
+    setBootstrapping(true);
+    setBootstrapErr(null);
+    setBootstrapMsg(null);
+    try {
+      const members = chosen.map((it) => {
+        const pick = it.top_pick;
+        return {
+          id: it.default_bot_id,
+          name: it.default_bot_name,
+          role: it.default_role_title,
+          engineering_role: it.engineering_role,
+          theme_color: it.default_color,
+          is_leader: it.is_leader,
+          cli_agent: (pick == null ? void 0 : pick.channel) === "local_cli" ? pick.agent_id : null,
+          model_id: (pick == null ? void 0 : pick.model_id) ?? null,
+          provider: (pick == null ? void 0 : pick.channel) === "api" ? pick.provider : "any",
+          soul: it.soul_summary
+        };
+      });
+      const res = await bootstrapProjectTeamApi(project.id, {
+        members,
+        create_group: true,
+        group_name: `${project.name} · 研发群聊`
+      });
+      await Promise.all([loadProjectBots(project.id), loadGroups()]);
+      setBootstrapMsg(`已就位 ${res.bots.length} 位项目专属 Bot`);
+      if ((_a = res.group) == null ? void 0 : _a.id) {
+        onOpenGroupChat(res.group.id);
+      }
+    } catch (e) {
+      setBootstrapErr(e.message || "建队失败");
+    } finally {
+      setBootstrapping(false);
+    }
+  }
+  const quickActions = [
+    {
+      id: "arch",
+      title: "梳理仓库架构",
+      desc: "让 PM 扫描工作区入口、模块划分与运行链路",
+      prompt: `请结合目录围栏 ${project.workspace_path || "."} 梳理当前仓库核心架构、入口文件和主要数据流，列出待关注点。`
+    },
+    {
+      id: "group",
+      title: "拉起开发群聊",
+      desc: projectGroups.length > 0 ? `进入群聊「${projectGroups[0].name}」协同推进` : "一键按推荐模型建队并进入项目研发群聊",
+      prompt: ""
+    },
+    {
+      id: "test-diff",
+      title: "排查测试与改动",
+      desc: "核查未提交修改、运行测试套件并汇总风险项",
+      prompt: "请检查当前项目工作区的未提交改动与测试状况，指出潜在回归风险。"
+    }
+  ];
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-studio-launch-card": "true",
+      className: "max-w-[760px] w-full mx-auto pt-8 pb-6 flex flex-col gap-4",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-2xl bg-[#111216] border border-cyan-500/30 p-4 flex flex-col gap-3 shadow-xl", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-3 flex-wrap", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3 min-w-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: bot.color, size: 38 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[15px] font-semibold text-zinc-100", children: bot.name }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-mono text-cyan-300", children: "PM · STUDIO" })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[12px] text-zinc-400 mt-0.5 truncate", children: [
+                  project.name,
+                  " · 负责架构统筹、任务拆解与跨角色交接"
+                ] })
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5 flex-wrap text-[11px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-2 py-1 rounded-lg bg-[#17191F] border border-[#262626] text-zinc-200 font-mono", children: [
+              currentModelLabel,
+              " · ",
+              channelLabel
+            ] }) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 rounded-xl bg-[#0A0B0E] border border-[#22242B] flex items-center gap-2 min-w-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 13, className: "text-cyan-400 shrink-0" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: "目录围栏" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-300 truncate", children: project.workspace_path || "未绑定本地文件夹" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 rounded-xl bg-[#0A0B0E] border border-[#22242B] flex items-center gap-2 min-w-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldCheck, { size: 13, className: "text-[#10B981] shrink-0" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: "权限水位" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-200 truncate", children: PERMISSION_LABELS[permissionLevel] ?? permissionLevel })
+            ] })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            "data-studio-team-recommend": "true",
+            className: "rounded-2xl bg-[#111216] border border-[#262626] p-4 flex flex-col gap-3",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 14, className: "text-cyan-400" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-semibold text-zinc-100", children: "三层推荐 · 一键组建项目隔离编队" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] text-zinc-500", children: [
+                    "当前已有 ",
+                    projectBots.length,
+                    " 位项目 Bot"
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    "data-studio-bootstrap-team": "true",
+                    disabled: bootstrapping || items.length === 0,
+                    onClick: () => {
+                      void handleBootstrapTeam();
+                    },
+                    className: "h-8 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-[12px] font-medium text-cyan-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 13 }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: bootstrapping ? "正在建队…" : "一键勾选建队并进群" })
+                    ]
+                  }
+                )
+              ] }),
+              bootstrapErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-rose-300", children: bootstrapErr }),
+              bootstrapMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-[#6EE7B7]", children: bootstrapMsg }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 gap-2", children: items.map((item) => {
+                const checked = !!selectedRoles[item.engineering_role];
+                const pick = item.top_pick;
+                const reason = pick && "reason" in pick ? pick.reason : (pick == null ? void 0 : pick.note) || item.recommendation.guidance || "待配置模型通道";
+                const modelName = (pick == null ? void 0 : pick.display_name) || (pick == null ? void 0 : pick.model_id) || "暂未检出可用模型";
+                const chBadge = (pick == null ? void 0 : pick.channel) === "local_cli" ? "本机订阅" : (pick == null ? void 0 : pick.channel) === "api" ? "API 按量" : "待配置";
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "div",
+                  {
+                    role: "button",
+                    tabIndex: 0,
+                    onClick: () => toggleRole(item.engineering_role),
+                    onKeyDown: (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleRole(item.engineering_role);
+                      }
+                    },
+                    className: `rounded-xl border p-2.5 cursor-pointer transition-colors flex flex-col gap-1.5 ${checked ? "bg-[#151820] border-cyan-500/40" : "bg-[#0C0D10] border-[#22242A] opacity-70 hover:opacity-100"}`,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            "span",
+                            {
+                              className: "w-2.5 h-2.5 rounded-full shrink-0",
+                              style: { backgroundColor: item.default_color }
+                            }
+                          ),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium text-zinc-100", children: item.label }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono text-zinc-400 truncate", children: modelName })
+                        ] }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(
+                          "span",
+                          {
+                            className: `w-4 h-4 rounded flex items-center justify-center border shrink-0 ${checked ? "bg-cyan-400 border-cyan-400 text-[#0A0A0A]" : "border-zinc-600"}`,
+                            children: checked && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 11, strokeWidth: 2.75 })
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 text-[10.5px] text-zinc-400", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: reason }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-[#0A0A0C] border border-[#262626] text-zinc-300 shrink-0", children: chBadge })
+                      ] })
+                    ]
+                  },
+                  item.engineering_role
+                );
+              }) })
+            ]
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 sm:grid-cols-3 gap-2.5", children: quickActions.map((act) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            className: "rounded-xl bg-[#111216] border border-[#262626] hover:border-cyan-500/40 p-3 flex flex-col justify-between gap-2 transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => {
+                    if (act.id === "group") {
+                      if (projectGroups.length > 0) onOpenGroupChat(projectGroups[0].id);
+                      else void handleBootstrapTeam();
+                      return;
+                    }
+                    onFillInput(act.prompt);
+                  },
+                  className: "text-left cursor-pointer flex flex-col gap-1",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 text-[12.5px] font-medium text-zinc-100", children: [
+                      act.id === "group" ? /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 13, className: "text-cyan-400" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Compass, { size: 13, className: "text-cyan-400" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: act.title })
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 leading-relaxed", children: act.desc })
+                  ]
+                }
+              ),
+              act.id !== "group" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  title: "立即发送该工程任务",
+                  onClick: () => onDirectSend(act.prompt),
+                  className: "px-2 py-0.5 rounded-md bg-cyan-500/12 hover:bg-cyan-500/22 border border-cyan-500/35 text-[10.5px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Rocket, { size: 10 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "直发" })
+                  ]
+                }
+              ) })
+            ]
+          },
+          act.id
+        )) })
+      ]
+    }
+  );
+}
 const EMPTY_MESSAGES = [];
 const FALLBACK_BOT = {
   id: DEFAULT_BOT_ID,
@@ -28259,7 +29083,7 @@ const FALLBACK_BOT = {
   status: "online"
 };
 function ChatWorkspace({ onOpenRightDrawer }) {
-  var _a, _b, _c, _d, _e, _f, _g;
+  var _a, _b, _c, _d, _e, _f, _g, _h;
   const [showTrace, setShowTrace] = reactExports.useState(true);
   const [showHandoff, setShowHandoff] = reactExports.useState(true);
   const [editMembersOpen, setEditMembersOpen] = reactExports.useState(false);
@@ -28270,7 +29094,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const prevSingleRunningRef = reactExports.useRef(false);
   const lastSyncedGoalMsgIdRef = reactExports.useRef(null);
   const bots = useBotStore((s) => s.bots);
+  const projectBotsByProject = useBotStore((s) => s.projectBotsByProject);
   const loadBots = useBotStore((s) => s.loadBots);
+  const loadProjectBots = useBotStore((s) => s.loadProjectBots);
   const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
   const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
   const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
@@ -28352,12 +29178,17 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const [defaultCliAgent, setDefaultCliAgent] = reactExports.useState(null);
   const [availableSkills, setAvailableSkills] = reactExports.useState([]);
   const [composerDraft, setComposerDraft] = reactExports.useState(null);
+  const [composerAppend, setComposerAppend] = reactExports.useState(null);
+  const [projectFiles, setProjectFiles] = reactExports.useState([]);
   const draftSeqRef = reactExports.useRef(0);
+  const appendSeqRef = reactExports.useRef(0);
   const setActiveView = useStore((s) => s.setActiveView);
   const openSettings = useStore((s) => s.openSettings);
   const openInboxItem = useStore((s) => s.openInboxItem);
   const pendingComposerDraft = useStore((s) => s.pendingComposerDraft);
   const clearComposerDraft = useStore((s) => s.clearComposerDraft);
+  const pendingComposerAppend = useStore((s) => s.pendingComposerAppend);
+  const clearComposerAppend = useStore((s) => s.clearComposerAppend);
   const splitLayout = useStore((s) => s.splitLayout);
   const setSplitLayout = useStore((s) => s.setSplitLayout);
   const toggleSplitScreen = useStore((s) => s.toggleSplitScreen);
@@ -28379,6 +29210,38 @@ function ChatWorkspace({ onOpenRightDrawer }) {
     setComposerDraft({ id: draftSeqRef.current, text: pendingComposerDraft.text });
     clearComposerDraft();
   }, [clearComposerDraft, pendingComposerDraft]);
+  reactExports.useEffect(() => {
+    if (!pendingComposerAppend) return;
+    appendSeqRef.current += 1;
+    setComposerAppend({ id: appendSeqRef.current, text: pendingComposerAppend.text });
+    clearComposerAppend();
+  }, [clearComposerAppend, pendingComposerAppend]);
+  const effectiveProjectId = isGroup ? ((_a = groups.find((g) => g.id === activeGroupId)) == null ? void 0 : _a.project_id) ?? activeProjectId : activeProjectId;
+  reactExports.useEffect(() => {
+    if (workspaceMode !== "studio" || !effectiveProjectId) {
+      setProjectFiles([]);
+      return;
+    }
+    void loadProjectBots(effectiveProjectId);
+    let active = true;
+    function flattenTree(nodes, acc = []) {
+      var _a2;
+      for (const n of nodes) {
+        if (acc.length >= 160) break;
+        if (!n.is_dir) acc.push(n.path);
+        else if ((_a2 = n.children) == null ? void 0 : _a2.length) flattenTree(n.children, acc);
+      }
+      return acc;
+    }
+    void fetchProjectFiles(effectiveProjectId, 4).then((res) => {
+      if (active) setProjectFiles(flattenTree(res.nodes ?? []));
+    }).catch(() => {
+      if (active) setProjectFiles([]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [effectiveProjectId, loadProjectBots, workspaceMode]);
   reactExports.useEffect(() => {
     let active = true;
     void fetchPluginsOverview(activeProjectId ? { project_id: activeProjectId } : void 0).then((res) => {
@@ -28412,16 +29275,21 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   );
   const groupProject = (activeGroup == null ? void 0 : activeGroup.project_id) ? projects.find((p) => p.id === activeGroup.project_id) : void 0;
   const bannerProject = isGroup ? groupProject : activeProject;
-  const enabledBotRecords = bots.filter((b) => b.enabled);
-  const groupMemberRecords = ((_a = activeGroup == null ? void 0 : activeGroup.member_ids) == null ? void 0 : _a.length) ? activeGroup.member_ids.map((mid) => enabledBotRecords.find((b) => b.id === mid)).filter((b) => !!b) : enabledBotRecords;
+  const scopedProjectBots = effectiveProjectId ? projectBotsByProject[effectiveProjectId] ?? [] : [];
+  const allAvailableBots = [
+    ...scopedProjectBots,
+    ...bots.filter((b) => !scopedProjectBots.some((pb) => pb.id === b.id))
+  ];
+  const enabledBotRecords = workspaceMode === "studio" && scopedProjectBots.length > 0 && isGroup ? scopedProjectBots.filter((b) => b.enabled) : allAvailableBots.filter((b) => b.enabled);
+  const groupMemberRecords = ((_b = activeGroup == null ? void 0 : activeGroup.member_ids) == null ? void 0 : _b.length) ? activeGroup.member_ids.map((mid) => allAvailableBots.find((b) => b.enabled && b.id === mid)).filter((b) => !!b) : enabledBotRecords;
   const groupLeaderRecord = ((activeGroup == null ? void 0 : activeGroup.leader_id) ? groupMemberRecords.find((b) => b.id === activeGroup.leader_id) : void 0) ?? groupMemberRecords.find((b) => b.is_leader) ?? groupMemberRecords[0];
   const effectiveGroupLeaderId = (groupLeaderRecord == null ? void 0 : groupLeaderRecord.id) ?? null;
   const groupMembers = groupMemberRecords.map((b) => ({
     ...toTeamBot(b, groupRunning && groupActiveBotId === b.id),
     isLeader: b.id === effectiveGroupLeaderId
   }));
-  const singleBotRecord = bots.find((b) => b.id === selectedBotId) ?? bots[0];
-  const activeGroupBotRecord = (groupRunning && groupActiveBotId ? bots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupLeaderRecord ?? singleBotRecord;
+  const singleBotRecord = (activeProjectId ? scopedProjectBots.find((b) => b.id === selectedBotId) : void 0) ?? bots.find((b) => b.id === selectedBotId) ?? (workspaceMode === "studio" && activeProjectId ? scopedProjectBots[0] : void 0) ?? bots[0];
+  const activeGroupBotRecord = (groupRunning && groupActiveBotId ? allAvailableBots.find((b) => b.id === groupActiveBotId) : void 0) ?? groupLeaderRecord ?? singleBotRecord;
   const displayBotRecord = isGroup ? activeGroupBotRecord : singleBotRecord;
   const running = isGroup ? groupRunning : singleRunning;
   const phase = isGroup ? groupPhase : singlePhase;
@@ -28436,7 +29304,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const isApprovalOutpost = (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "approval";
   const isDecisionOutpost = ((topNeedsYou == null ? void 0 : topNeedsYou.kind) === "decision" || (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "action") && (phase === "idle" || phase === "error");
   const outpostBotId = isApprovalOutpost || isDecisionOutpost ? topNeedsYou == null ? void 0 : topNeedsYou.bot_id : phase === "idle" || phase === "error" ? topInProgress == null ? void 0 : topInProgress.bot_id : void 0;
-  const outpostBotRecord = outpostBotId ? bots.find((b) => b.id === outpostBotId) : void 0;
+  const outpostBotRecord = outpostBotId ? allAvailableBots.find((b) => b.id === outpostBotId) : void 0;
   const avatarBot = outpostBotRecord ? toTeamBot(outpostBotRecord, false) : bot;
   reactExports.useEffect(() => {
     let active = true;
@@ -28843,13 +29711,13 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   }
   const singleMessagesMap = useChatStreamStore((s) => s.messages);
   const rightAltSess = sessions.find((s) => !s.archived && s.session_id !== activeSessionId);
-  const rightBotId = ((_b = splitLayout.rightPane) == null ? void 0 : _b.botId) ?? (rightAltSess == null ? void 0 : rightAltSess.bot_id) ?? selectedBotId;
-  const rightSessionId = ((_c = splitLayout.rightPane) == null ? void 0 : _c.sessionId) ?? (rightAltSess == null ? void 0 : rightAltSess.session_id) ?? `split-${rightBotId}`;
+  const rightBotId = ((_c = splitLayout.rightPane) == null ? void 0 : _c.botId) ?? (rightAltSess == null ? void 0 : rightAltSess.bot_id) ?? selectedBotId;
+  const rightSessionId = ((_d = splitLayout.rightPane) == null ? void 0 : _d.sessionId) ?? (rightAltSess == null ? void 0 : rightAltSess.session_id) ?? `split-${rightBotId}`;
   const rightBotRec = bots.find((b) => b.id === rightBotId) ?? singleBotRecord;
   const rightBot = rightBotRec ? toTeamBot(rightBotRec, false) : FALLBACK_BOT;
   const rightRunning = !!allControllers[rightBotId] && (activeSessionByRun[rightBotId] ?? rightSessionId) === rightSessionId;
-  const rightPhase = ((_d = splitLayout.rightPane) == null ? void 0 : _d.kind) === "file" ? "idle" : rightRunning || allPhases[rightBotId] && activeSessionByRun[rightBotId] === rightSessionId ? allPhases[rightBotId] ?? "idle" : "idle";
-  const rightToolDetail = ((_e = splitLayout.rightPane) == null ? void 0 : _e.kind) === "file" ? void 0 : activeSessionByRun[rightBotId] === rightSessionId ? useChatStreamStore.getState().toolDetail[rightBotId] ?? "" : "";
+  const rightPhase = ((_e = splitLayout.rightPane) == null ? void 0 : _e.kind) === "file" ? "idle" : rightRunning || allPhases[rightBotId] && activeSessionByRun[rightBotId] === rightSessionId ? allPhases[rightBotId] ?? "idle" : "idle";
+  const rightToolDetail = ((_f = splitLayout.rightPane) == null ? void 0 : _f.kind) === "file" ? void 0 : activeSessionByRun[rightBotId] === rightSessionId ? useChatStreamStore.getState().toolDetail[rightBotId] ?? "" : "";
   const rightMsgs = singleMessagesMap[rightSessionId] ?? EMPTY_MESSAGES;
   const rightLastMsg = rightMsgs[rightMsgs.length - 1];
   const rightWaiting = inboxItems.some((it) => it.status === "needs_you" && it.session_id === rightSessionId);
@@ -28858,7 +29726,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
   const islandBot = focusIsRight ? rightBot : bot;
   const islandPhase = focusIsRight ? rightPhase : phase;
   const islandToolDetail = focusIsRight ? rightToolDetail : toolDetail;
-  const islandErrorDetail = focusIsRight ? (_f = rightLastMsg == null ? void 0 : rightLastMsg.error) == null ? void 0 : _f.message : (_g = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _g.message;
+  const islandErrorDetail = focusIsRight ? (_g = rightLastMsg == null ? void 0 : rightLastMsg.error) == null ? void 0 : _g.message : (_h = lastMessage == null ? void 0 : lastMessage.error) == null ? void 0 : _h.message;
   const islandRunning = focusIsRight ? rightRunning : running;
   const islandAbort = islandRunning ? () => focusIsRight ? stopStream(rightBotId) : isGroup ? stopGroupStream() : stopStream(selectedBotId) : void 0;
   const secondaryPaneAlert = (() => {
@@ -29088,6 +29956,9 @@ function ChatWorkspace({ onOpenRightDrawer }) {
                           liveMessages: messages,
                           chatMode,
                           bot,
+                          projectBots: scopedProjectBots.map((b) => toTeamBot(b, running && (displayBotRecord == null ? void 0 : displayBotRecord.id) === b.id)),
+                          isStudioGroup: workspaceMode === "studio" && isGroup,
+                          studioLeaderBot: groupLeaderRecord ? toTeamBot(groupLeaderRecord) : void 0,
                           groupName: activeGroup == null ? void 0 : activeGroup.name,
                           groupMembers,
                           onManageGroupMembers: isGroup && activeGroup ? () => setEditMembersOpen(true) : void 0,
@@ -29125,7 +29996,23 @@ function ChatWorkspace({ onOpenRightDrawer }) {
                             openSingleChat(item.bot_id ?? selectedBotId, item.session_id ?? void 0, item.project_id ?? null);
                             setActiveView("chat");
                           },
-                          welcomeNode: isGroup ? void 0 : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                          welcomeNode: isGroup ? void 0 : workspaceMode === "studio" && activeProject ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            StudioLaunchCard,
+                            {
+                              project: activeProject,
+                              bot,
+                              currentModelLabel: effectiveModelId || (singleBotRecord == null ? void 0 : singleBotRecord.default_model) || "默认模型",
+                              channelLabel: ((sessionOverride == null ? void 0 : sessionOverride.channel) ?? ((singleBotRecord == null ? void 0 : singleBotRecord.cli_agent) ? "local_cli" : "api")) === "local_cli" ? "本机订阅账号" : "API 按量通道",
+                              permissionLevel: activeProject.permission_level ?? studioPermissionLevel,
+                              onFillInput: handleFillComposer,
+                              onDirectSend: (text) => {
+                                void sendMessage(text);
+                              },
+                              onOpenGroupChat: (gid) => {
+                                openGroupChat(gid);
+                              }
+                            }
+                          ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
                             WelcomeEmptyState,
                             {
                               bot,
@@ -29194,8 +30081,10 @@ function ChatWorkspace({ onOpenRightDrawer }) {
                           },
                           permissionMode,
                           onPermissionModeChange: setPermissionMode,
-                          mentionBots: isGroup ? groupMembers : void 0,
+                          mentionBots: isGroup ? groupMembers : workspaceMode === "studio" && activeProjectId ? scopedProjectBots.map((b) => toTeamBot(b)) : void 0,
+                          mentionFiles: workspaceMode === "studio" && effectiveProjectId ? projectFiles : void 0,
                           draftRequest: isGroup ? null : composerDraft,
+                          appendRequest: composerAppend,
                           queueState: isGroup ? void 0 : sessionQueueState,
                           sentHistory: isGroup ? void 0 : sentHistory,
                           onEnqueue: isGroup ? void 0 : (content, mode) => {
@@ -29293,6 +30182,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
           {
             open: editMembersOpen && !!activeGroup,
             mode: "edit",
+            projectId: (activeGroup == null ? void 0 : activeGroup.project_id) ?? (workspaceMode === "studio" ? activeProjectId : null),
             initialName: (activeGroup == null ? void 0 : activeGroup.name) ?? "",
             initialMemberIds: (activeGroup == null ? void 0 : activeGroup.member_ids) ?? [],
             initialLeaderId: effectiveGroupLeaderId,
@@ -36389,17 +37279,26 @@ function RightDrawer({
   const [settingsSubpage, setSettingsSubpage] = reactExports.useState("main");
   const [modalOpen, setModalOpen] = reactExports.useState(false);
   const [resizeHover, setResizeHover] = reactExports.useState(false);
-  const botRecords = useBotStore((s) => s.bots);
+  const personalBotRecords = useBotStore((s) => s.bots);
+  const projectBotsByProject = useBotStore((s) => s.projectBotsByProject);
   const soulByBot = useBotStore((s) => s.soulByBot);
   const memoryByBot = useBotStore((s) => s.memoryByBot);
   const loadBotDocs = useBotStore((s) => s.loadBotDocs);
   const updateBotRecord = useBotStore((s) => s.updateBot);
+  const updateProjectBotRecord = useBotStore((s) => s.updateProjectBot);
   const saveSoul = useBotStore((s) => s.saveSoul);
   const saveMemory = useBotStore((s) => s.saveMemory);
   const deleteBotRecord = useBotStore((s) => s.deleteBot);
+  const deleteProjectBotRecord = useBotStore((s) => s.deleteProjectBot);
   const controllers = useChatStreamStore((s) => s.controllers);
   const loadModels = useChatStreamStore((s) => s.loadModels);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
+  const workspaceMode = useStore((s) => s.workspaceMode);
+  const studioProjectId = useStore((s) => s.studioProjectId);
+  const scopedProjectId = workspaceMode === "studio" ? studioProjectId ?? activeProjectId ?? null : null;
+  const scopedProjectBots = scopedProjectId ? projectBotsByProject[scopedProjectId] ?? [] : [];
+  const botRecords = scopedProjectId ? [...scopedProjectBots, ...personalBotRecords.filter((b) => !scopedProjectBots.some((pb) => pb.id === b.id))] : personalBotRecords;
   const prevTab = reactExports.useRef(initialTab);
   const prevBotId = reactExports.useRef(initialBotId2);
   if (initialTab !== prevTab.current) {
@@ -36413,26 +37312,32 @@ function RightDrawer({
   }
   const bots = botRecords.length > 0 ? botRecords.map((rec) => {
     var _a, _b;
+    const recProjId = rec.scope === "project" ? rec.project_id ?? scopedProjectId ?? null : null;
+    const docKey = botDocCacheKey(rec.id, recProjId);
     const base = toDrawerBot(
       rec,
-      ((_a = soulByBot[rec.id]) == null ? void 0 : _a.content) ?? "",
-      ((_b = memoryByBot[rec.id]) == null ? void 0 : _b.content) ?? "",
+      ((_a = soulByBot[docKey]) == null ? void 0 : _a.content) ?? "",
+      ((_b = memoryByBot[docKey]) == null ? void 0 : _b.content) ?? "",
       !!controllers[rec.id]
     );
     const extra = localExtras[rec.id];
     return extra ? { ...base, ...extra } : base;
   }) : [FALLBACK_DRAWER_BOT];
   const bot = bots.find((b) => b.id === activeBotId) ?? bots[0];
+  const activeBotRec = botRecords.find((r) => r.id === bot.id);
+  const activeBotProjId = (activeBotRec == null ? void 0 : activeBotRec.scope) === "project" ? activeBotRec.project_id ?? scopedProjectId ?? null : null;
   reactExports.useEffect(() => {
     if (!open || !bot.id || botRecords.length === 0) return;
-    void loadBotDocs(bot.id);
+    void loadBotDocs(bot.id, false, activeBotProjId);
     void loadModels(bot.id);
-  }, [open, bot.id, botRecords.length, loadBotDocs, loadModels]);
+  }, [activeBotProjId, open, bot.id, botRecords.length, loadBotDocs, loadModels]);
   function switchBot(id) {
     setActiveBotId(id);
     setInSettings(false);
   }
   function updateBot(id, patch) {
+    const targetRec = botRecords.find((r) => r.id === id);
+    const targetProjId = (targetRec == null ? void 0 : targetRec.scope) === "project" ? targetRec.project_id ?? scopedProjectId ?? null : null;
     if ("connectors" in patch || "avatarUrl" in patch) {
       setLocalExtras((prev) => ({
         ...prev,
@@ -36444,14 +37349,14 @@ function RightDrawer({
       }));
     }
     if (typeof patch.soulContent === "string") {
-      void saveSoul(id, patch.soulContent).catch(() => {
-        void loadBotDocs(id, true);
+      void saveSoul(id, patch.soulContent, targetProjId).catch(() => {
+        void loadBotDocs(id, true, targetProjId);
       });
     }
     if (patch.memories) {
       const md = serializeMemoryMarkdown(patch.memories);
-      void saveMemory(id, md).catch(() => {
-        void loadBotDocs(id, true);
+      void saveMemory(id, md, targetProjId).catch(() => {
+        void loadBotDocs(id, true, targetProjId);
       });
     }
     const metaPatch = {};
@@ -36469,7 +37374,8 @@ function RightDrawer({
       metaPatch.permission_mode = PERMISSION_ORDER[patch.permissionLevel] ?? "ask";
     }
     if (Object.keys(metaPatch).length > 0) {
-      void updateBotRecord(id, metaPatch).then(() => {
+      const req = targetProjId ? updateProjectBotRecord(targetProjId, id, metaPatch) : updateBotRecord(id, metaPatch);
+      void req.then(() => {
         if (metaPatch.provider !== void 0 || metaPatch.cli_agent !== void 0 || metaPatch.default_model !== void 0) {
           void loadModels(id);
         }
@@ -36477,7 +37383,10 @@ function RightDrawer({
     }
   }
   function handleDeleteBot(id) {
-    void deleteBotRecord(id).then(() => {
+    const targetRec = botRecords.find((r) => r.id === id);
+    const targetProjId = (targetRec == null ? void 0 : targetRec.scope) === "project" ? targetRec.project_id ?? scopedProjectId ?? null : null;
+    const req = targetProjId ? deleteProjectBotRecord(targetProjId, id) : deleteBotRecord(id);
+    void req.then(() => {
       var _a;
       const remaining = useBotStore.getState().bots;
       const fallbackId = ((_a = remaining[0]) == null ? void 0 : _a.id) ?? DEFAULT_BOT_ID;
@@ -36638,21 +37547,46 @@ function WorkspaceModeBar() {
   const studioPermissionLevel = useStore((s) => s.studioPermissionLevel);
   const setStudioPermissionLevel = useStore((s) => s.setStudioPermissionLevel);
   const studioProjectId = useStore((s) => s.studioProjectId);
+  const setStudioProjectId = useStore((s) => s.setStudioProjectId);
   const enterStudioForProject = useStore((s) => s.enterStudioForProject);
+  const studioMonitorOpen = useStore((s) => s.studioMonitorOpen);
+  const toggleStudioMonitor = useStore((s) => s.toggleStudioMonitor);
   const setActiveView = useStore((s) => s.setActiveView);
   const projects = useChatStreamStore((s) => s.projects);
   const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
+  const worktreesByProject = useChatStreamStore((s) => s.worktreesByProject);
+  const loadProjectWorktrees = useChatStreamStore((s) => s.loadProjectWorktrees);
   const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
   const loadProjects = useChatStreamStore((s) => s.loadProjects);
+  const createProject = useChatStreamStore((s) => s.createProject);
+  const loadProjectBots = useBotStore((s) => s.loadProjectBots);
   const inboxItems = useInboxStore((s) => s.items);
   const [savingPerm, setSavingPerm] = reactExports.useState(false);
-  const currentProjectId = activeProjectId ?? studioProjectId ?? ((_a = projects[0]) == null ? void 0 : _a.id) ?? null;
+  const [projPickerOpen, setProjPickerOpen] = reactExports.useState(false);
+  const pickerRef = reactExports.useRef(null);
+  const currentProjectId = studioProjectId ?? activeProjectId ?? null;
   const currentProject = reactExports.useMemo(
     () => currentProjectId ? projects.find((p) => p.id === currentProjectId) : void 0,
     [projects, currentProjectId]
   );
+  const currentBranch = currentProject ? (_a = worktreesByProject[currentProject.id]) == null ? void 0 : _a.current_branch : null;
   const effectivePermission = (currentProject == null ? void 0 : currentProject.permission_level) ?? studioPermissionLevel;
+  reactExports.useEffect(() => {
+    if (workspaceMode === "studio" && currentProject && !worktreesByProject[currentProject.id]) {
+      void loadProjectWorktrees(currentProject.id);
+    }
+  }, [currentProject, loadProjectWorktrees, workspaceMode, worktreesByProject]);
+  reactExports.useEffect(() => {
+    if (!projPickerOpen) return;
+    function onDown(e) {
+      if (pickerRef.current && !pickerRef.current.contains(e.target)) {
+        setProjPickerOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [projPickerOpen]);
   const studioAlerts = reactExports.useMemo(
     () => inboxItems.filter((it) => it.status === "needs_you" && !!it.project_id),
     [inboxItems]
@@ -36661,6 +37595,7 @@ function WorkspaceModeBar() {
   function handleJumpToStudioAlert(item) {
     if (item.project_id) {
       enterStudioForProject(item.project_id);
+      void loadProjectBots(item.project_id);
     } else {
       setWorkspaceMode("studio");
     }
@@ -36670,6 +37605,40 @@ function WorkspaceModeBar() {
       openSingleChat(item.bot_id ?? void 0, item.session_id ?? void 0, item.project_id ?? null);
     }
     setActiveView("chat");
+  }
+  function handleSwitchProject(projectId) {
+    setProjPickerOpen(false);
+    enterStudioForProject(projectId);
+    void loadProjectBots(projectId);
+    void loadProjectWorktrees(projectId);
+    const groups = useChatStreamStore.getState().groups.filter((g) => g.project_id === projectId);
+    if (groups.length > 0) {
+      openGroupChat(groups[0].id);
+      return;
+    }
+    const existingSess = useChatStreamStore.getState().sessions.find((s) => s.project_id === projectId && !s.archived);
+    if (existingSess) {
+      openSingleChat(existingSess.bot_id ?? "pm", existingSess.session_id, projectId);
+    } else {
+      openSingleChat("pm", `p-${projectId.slice(0, 12)}-pm`, projectId);
+    }
+  }
+  async function handlePickFolderAsProject() {
+    setProjPickerOpen(false);
+    try {
+      const picked = await pickLocalFolderApi(void 0, "选择工程项目目录");
+      if (!picked.path) return;
+      const existing = projects.find(
+        (p) => p.workspace_path && p.workspace_path.toLowerCase() === picked.path.toLowerCase()
+      );
+      const target = existing ?? await createProject({
+        name: picked.name || "新工程项目",
+        workspace_path: picked.path,
+        permission_level: "accept-edits"
+      });
+      handleSwitchProject(target.id);
+    } catch {
+    }
   }
   async function handlePermissionChange(nextLevel) {
     setStudioPermissionLevel(nextLevel);
@@ -36689,7 +37658,7 @@ function WorkspaceModeBar() {
     {
       "data-workspace-bar": "true",
       "aria-label": "双工作空间模式栏",
-      className: "h-10 px-3 bg-[#0A0A0A] border-b border-[#262626]/90 flex items-center justify-between gap-3 shrink-0 select-none",
+      className: "h-10 px-3 bg-[#0A0A0A] border-b border-[#262626]/90 flex items-center justify-between gap-3 shrink-0 select-none relative z-40",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 min-w-0", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -36775,6 +37744,7 @@ function WorkspaceModeBar() {
               "button",
               {
                 type: "button",
+                "data-studio-back-flow": "true",
                 onClick: () => setWorkspaceMode("flow"),
                 className: "hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#161616] hover:bg-[#1E1E22] border border-[#262626] text-[10.5px] text-zinc-300 cursor-pointer shrink-0 transition-colors",
                 children: [
@@ -36783,11 +37753,87 @@ function WorkspaceModeBar() {
                 ]
               }
             ),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#13171B] border border-cyan-500/30 text-[11px] text-cyan-200 max-w-[220px]", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 11.5, className: "text-cyan-400 shrink-0" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: (currentProject == null ? void 0 : currentProject.name) || "选择或绑定项目" })
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: pickerRef, className: "relative", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  "data-studio-project-switcher": "true",
+                  onClick: () => setProjPickerOpen((v) => !v),
+                  className: "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#13171B] hover:bg-[#192027] border border-cyan-500/35 text-[11px] text-cyan-200 max-w-[270px] cursor-pointer transition-colors",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 11.5, className: "text-cyan-400 shrink-0" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate font-medium", children: (currentProject == null ? void 0 : currentProject.name) || "选择或打开项目" }),
+                    currentBranch && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "hidden lg:inline-flex items-center gap-0.5 text-[10px] font-mono text-cyan-300/80 shrink-0", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 9.5 }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: currentBranch })
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, className: "text-cyan-400/70 shrink-0" })
+                  ]
+                }
+              ),
+              projPickerOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute left-0 top-full mt-1.5 w-72 rounded-xl bg-[#121418] border border-[#262626] shadow-2xl p-1.5 z-50 flex flex-col gap-0.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2 py-1 text-[10.5px] text-zinc-500 flex items-center justify-between", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "切换工程项目" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                    projects.length,
+                    " 个"
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-h-56 overflow-y-auto flex flex-col gap-0.5", children: projects.map((p) => {
+                  const active = p.id === (currentProject == null ? void 0 : currentProject.id);
+                  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => handleSwitchProject(p.id),
+                      className: `w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left text-[11.5px] cursor-pointer transition-colors ${active ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/35" : "text-zinc-200 hover:bg-white/[0.05] border border-transparent"}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 12, className: active ? "text-cyan-400 shrink-0" : "text-zinc-500 shrink-0" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "truncate font-medium", children: p.name }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "truncate text-[10px] font-mono text-zinc-500", children: p.workspace_path || "未绑定目录" })
+                        ] }),
+                        active && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12, className: "text-cyan-400 shrink-0" })
+                      ]
+                    },
+                    p.id
+                  );
+                }) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "my-1 border-t border-[#262626]" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => {
+                      setProjPickerOpen(false);
+                      setStudioProjectId(null);
+                      setActiveView("chat");
+                    },
+                    className: "w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-[11.5px] text-zinc-300 hover:bg-white/[0.05] cursor-pointer text-left",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(LayoutGrid, { size: 12, className: "text-zinc-400" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "返回 Studio 项目入口" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => {
+                      void handlePickFolderAsProject();
+                    },
+                    className: "w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-[11.5px] text-cyan-300 hover:bg-cyan-500/10 cursor-pointer text-left",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 12 }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "打开本地文件夹…" })
+                    ]
+                  }
+                )
+              ] })
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "hidden md:inline-flex items-center gap-1 text-[10.5px] text-zinc-400", children: [
+            currentProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "hidden md:inline-flex items-center gap-1 text-[10.5px] text-zinc-400", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "水位" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "select",
@@ -36810,33 +37856,647 @@ function WorkspaceModeBar() {
             ] })
           ] })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "div",
-          {
-            "data-island-theme-switcher": "true",
-            role: "group",
-            "aria-label": "灵动岛氛围主题",
-            className: "hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#111114] border border-[#262626] shrink-0",
-            children: THEME_OPTIONS.map((opt) => {
-              const active = islandTheme === opt.id;
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 shrink-0", children: [
+          workspaceMode === "studio" && currentProject && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              "data-studio-monitor-toggle": "true",
+              "aria-pressed": studioMonitorOpen,
+              onClick: toggleStudioMonitor,
+              title: studioMonitorOpen ? "收起右栏工程监控面板" : "展开右栏工程监控面板",
+              className: `hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] transition-colors cursor-pointer ${studioMonitorOpen ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-200" : "bg-[#111114] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Activity, { size: 11 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "监控" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              "data-island-theme-switcher": "true",
+              role: "group",
+              "aria-label": "灵动岛氛围主题",
+              className: "hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#111114] border border-[#262626] shrink-0",
+              children: THEME_OPTIONS.map((opt) => {
+                const active = islandTheme === opt.id;
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    "data-island-theme-btn": opt.id,
+                    onClick: () => setIslandTheme(opt.id),
+                    title: `切换灵动岛主题：${opt.label}`,
+                    className: `px-2 py-0.5 rounded-md text-[10.5px] inline-flex items-center gap-1 transition-colors cursor-pointer ${active ? "bg-[#22222A] text-zinc-100 border border-[#34343F]" : "text-zinc-500 hover:text-zinc-300 border border-transparent"}`,
+                    children: [
+                      opt.icon,
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: opt.label })
+                    ]
+                  },
+                  opt.id
+                );
+              })
+            }
+          )
+        ] })
+      ]
+    }
+  );
+}
+const PERM_LABEL = {
+  own: "只读 own",
+  ask: "逐次 ask",
+  "accept-edits": "智能护航",
+  auto: "沙箱自动",
+  "full-access": "全权放行"
+};
+function StudioEntryView() {
+  const enterStudioForProject = useStore((s) => s.enterStudioForProject);
+  const projects = useChatStreamStore((s) => s.projects);
+  const groups = useChatStreamStore((s) => s.groups);
+  const sessions = useChatStreamStore((s) => s.sessions);
+  const createProject = useChatStreamStore((s) => s.createProject);
+  const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
+  const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
+  const loadProjectWorktrees = useChatStreamStore((s) => s.loadProjectWorktrees);
+  const loadProjectBots = useBotStore((s) => s.loadProjectBots);
+  const [picking, setPicking] = reactExports.useState(false);
+  const [createOpen, setCreateOpen] = reactExports.useState(false);
+  const [cloneOpen, setCloneOpen] = reactExports.useState(false);
+  const [err, setErr] = reactExports.useState(null);
+  function handleSelectProject(proj) {
+    enterStudioForProject(proj.id);
+    void loadProjectBots(proj.id);
+    void loadProjectWorktrees(proj.id);
+    const projGroups = groups.filter((g) => g.project_id === proj.id);
+    if (projGroups.length > 0) {
+      openGroupChat(projGroups[0].id);
+      return;
+    }
+    const existingSess = sessions.find((s) => s.project_id === proj.id && !s.archived);
+    if (existingSess) {
+      openSingleChat(existingSess.bot_id ?? "pm", existingSess.session_id, proj.id);
+    } else {
+      openSingleChat("pm", `p-${proj.id.slice(0, 12)}-pm`, proj.id);
+    }
+  }
+  async function handleOpenFolder() {
+    if (picking) return;
+    setPicking(true);
+    setErr(null);
+    try {
+      const picked = await pickLocalFolderApi(void 0, "选择本地工程文件夹进入 Studio");
+      if (!picked.path) return;
+      const existing = projects.find(
+        (p) => p.workspace_path && p.workspace_path.toLowerCase() === picked.path.toLowerCase()
+      );
+      const proj = existing ?? await createProject({
+        name: picked.name || "本地工程",
+        workspace_path: picked.path,
+        permission_level: "accept-edits"
+      });
+      handleSelectProject(proj);
+    } catch (e) {
+      setErr(e.message || "打开本地文件夹失败");
+    } finally {
+      setPicking(false);
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-studio-entry": "true",
+      className: "flex-1 h-full overflow-y-auto bg-[#0A0A0A] px-6 py-10 flex flex-col items-center",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full max-w-[780px] flex flex-col gap-6", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#262626] pb-5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/12 border border-cyan-500/35 text-[11px] font-mono text-cyan-300 mb-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Terminal, { size: 11 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "STUDIO · 工程控制舱" })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-[20px] font-semibold text-zinc-100", children: "选择一个代码工程进入四栏工程舱" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-[12.5px] text-zinc-400 mt-1 flex items-center gap-1.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldCheck, { size: 13, className: "text-cyan-400 shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "每个工程拥有物理隔离的项目 Bot 编队、目录围栏、Git Diff 监控与任务树审计" })
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap shrink-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  "data-studio-open-folder": "true",
+                  disabled: picking,
+                  onClick: () => {
+                    void handleOpenFolder();
+                  },
+                  className: "h-9 px-3.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/45 text-[12.5px] font-medium text-cyan-200 inline-flex items-center gap-2 transition-colors cursor-pointer",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 14 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: picking ? "正在选择…" : "打开本地文件夹" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setCreateOpen(true),
+                  className: "h-9 px-3 rounded-xl bg-[#161616] hover:bg-[#1E1E22] border border-[#262626] text-[12px] text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 13 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建工程" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setCloneOpen(true),
+                  className: "h-9 px-3 rounded-xl bg-[#161616] hover:bg-[#1E1E22] border border-[#262626] text-[12px] text-zinc-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Globe, { size: 13 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "从 URL 克隆" })
+                  ]
+                }
+              )
+            ] })
+          ] }),
+          err && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3.5 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300", children: err }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-2.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[12px] text-zinc-400", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                "最近工程项目（",
+                projects.length,
+                "）"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500", children: "Flow 个人助手与工程舱 Bot 物理隔离" })
+            ] }),
+            projects.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-2xl bg-[#111114] border border-[#262626] p-8 text-center text-[13px] text-zinc-400", children: "还没有登记工程项目，点击上方「打开本地文件夹」快速绑定代码仓库。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 gap-3", children: projects.map((proj) => {
+              const gCount = groups.filter((g) => g.project_id === proj.id).length;
+              const sCount = sessions.filter((s) => s.project_id === proj.id && !s.archived).length;
+              const perm = PERM_LABEL[proj.permission_level ?? "accept-edits"] ?? "智能护航";
               return /* @__PURE__ */ jsxRuntimeExports.jsxs(
                 "button",
                 {
                   type: "button",
-                  "data-island-theme-btn": opt.id,
-                  onClick: () => setIslandTheme(opt.id),
-                  title: `切换灵动岛主题：${opt.label}`,
-                  className: `px-2 py-0.5 rounded-md text-[10.5px] inline-flex items-center gap-1 transition-colors cursor-pointer ${active ? "bg-[#22222A] text-zinc-100 border border-[#34343F]" : "text-zinc-500 hover:text-zinc-300 border border-transparent"}`,
+                  "data-studio-entry-project": proj.id,
+                  onClick: () => handleSelectProject(proj),
+                  className: "group text-left rounded-2xl bg-[#121316] hover:bg-[#17191E] border border-[#262626] hover:border-cyan-500/45 p-4 transition-all cursor-pointer flex flex-col gap-2.5",
                   children: [
-                    opt.icon,
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: opt.label })
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 min-w-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-8 h-8 rounded-xl bg-cyan-500/12 border border-cyan-500/30 flex items-center justify-center shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 15, className: "text-cyan-400" }) }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] font-semibold text-zinc-100 truncate", children: proj.name }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11px] text-zinc-500 mt-0.5", children: [
+                            gCount,
+                            " 群聊 · ",
+                            sCount,
+                            " 会话"
+                          ] })
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowRight, { size: 14, className: "text-zinc-600 group-hover:text-cyan-300 transition-colors shrink-0" })
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] font-mono text-zinc-400 bg-[#0A0A0C] border border-[#22242A] rounded-lg px-2.5 py-1.5 truncate", children: proj.workspace_path || "未绑定本地文件夹" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px]", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-cyan-300", children: perm }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 group-hover:text-zinc-300 transition-colors", children: "进入工程舱" })
+                    ] })
                   ]
                 },
-                opt.id
+                proj.id
               );
-            })
+            }) })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          CreateProjectModal,
+          {
+            open: createOpen,
+            onClose: () => setCreateOpen(false),
+            onCreated: (proj) => handleSelectProject(proj)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          CloneProjectModal,
+          {
+            open: cloneOpen,
+            onClose: () => setCloneOpen(false),
+            onCreated: (proj) => handleSelectProject(proj)
           }
         )
+      ]
+    }
+  );
+}
+const TASK_STATUS_META = {
+  planned: { label: "planned", cls: "bg-zinc-800/80 text-zinc-300 border-zinc-600/50" },
+  "in-progress": { label: "in-progress", cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/40" },
+  waiting: { label: "waiting", cls: "bg-[#F59E0B]/15 text-[#FCD34D] border-[#F59E0B]/40" },
+  "needs-you": { label: "needs-you", cls: "bg-[#F59E0B]/25 text-[#FDE68A] border-[#F59E0B]/60" },
+  done: { label: "done", cls: "bg-[#10B981]/15 text-[#6EE7B7] border-[#10B981]/40" },
+  canceled: { label: "canceled", cls: "bg-[#EF4444]/15 text-rose-300 border-[#EF4444]/40" }
+};
+const AUDIT_CATEGORY_LABELS = [
+  { id: "all", label: "全部" },
+  { id: "shell", label: "Shell" },
+  { id: "file", label: "文件" },
+  { id: "mcp", label: "MCP" },
+  { id: "handoff", label: "交接" }
+];
+function UnifiedDiffPreview({ diffText }) {
+  if (!diffText.trim()) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 text-[11px] text-zinc-500 font-mono", children: "无文本 diff 内容" });
+  }
+  const lines = diffText.split(/\r?\n/);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-[#09090B] border-t border-[#222226] max-h-64 overflow-auto font-mono text-[11px] leading-[1.45]", children: lines.map((line, idx) => {
+    let cls = "text-zinc-400 px-2.5";
+    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") || line.startsWith("index ")) {
+      cls = "text-zinc-500 bg-[#111114] px-2.5";
+    } else if (line.startsWith("@@")) {
+      cls = "text-cyan-300 bg-cyan-500/8 px-2.5";
+    } else if (line.startsWith("+")) {
+      cls = "text-[#6EE7B7] bg-[#10B981]/12 px-2.5";
+    } else if (line.startsWith("-")) {
+      cls = "text-rose-300 bg-[#EF4444]/12 px-2.5";
+    }
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `whitespace-pre ${cls}`, children: line || " " }, idx);
+  }) });
+}
+function StudioMonitorPanel({
+  project,
+  worktreePath,
+  width,
+  resizing,
+  onResizeStart,
+  onClose
+}) {
+  const activeTab = useStore((s) => s.studioMonitorTab);
+  const setActiveTab = useStore((s) => s.setStudioMonitorTab);
+  const monitorTick = useChatStreamStore((s) => s.studioMonitorTick);
+  const [diffData, setDiffData] = reactExports.useState(null);
+  const [tasksData, setTasksData] = reactExports.useState(null);
+  const [auditData, setAuditData] = reactExports.useState(null);
+  const [loading, setLoading] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState(null);
+  const [expandedFiles, setExpandedFiles] = reactExports.useState({});
+  const [confirmRevertPath, setConfirmRevertPath] = reactExports.useState(null);
+  const [revertingPath, setRevertingPath] = reactExports.useState(null);
+  const [auditFilter, setAuditFilter] = reactExports.useState("all");
+  const [expandedAudits, setExpandedAudits] = reactExports.useState({});
+  const loadTab = reactExports.useCallback(
+    async (tab, silent = false) => {
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        if (tab === "diff") {
+          const res = await fetchProjectMonitorDiff(project.id, worktreePath);
+          setDiffData(res);
+        } else if (tab === "tasks") {
+          const res = await fetchProjectMonitorTasks(project.id);
+          setTasksData(res);
+        } else {
+          const res = await fetchProjectMonitorAudit(project.id, { category: auditFilter, limit: 80 });
+          setAuditData(res);
+        }
+      } catch (e) {
+        setError(e.message || "监控数据加载失败");
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [auditFilter, project.id, worktreePath]
+  );
+  reactExports.useEffect(() => {
+    void loadTab(activeTab, false);
+  }, [activeTab, loadTab]);
+  reactExports.useEffect(() => {
+    if (monitorTick === 0) return;
+    const t = window.setTimeout(() => {
+      void loadTab(activeTab, true);
+    }, 280);
+    return () => window.clearTimeout(t);
+  }, [activeTab, loadTab, monitorTick]);
+  async function handleRevertFile(file) {
+    if (confirmRevertPath !== file.path) {
+      setConfirmRevertPath(file.path);
+      return;
+    }
+    setConfirmRevertPath(null);
+    setRevertingPath(file.path);
+    setError(null);
+    try {
+      await revertProjectMonitorFile(project.id, { path: file.path, worktree_path: worktreePath });
+      await loadTab("diff", false);
+    } catch (e) {
+      setError(e.message || "单文件回滚失败");
+    } finally {
+      setRevertingPath(null);
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "aside",
+    {
+      "data-studio-monitor": "true",
+      style: { width, flexShrink: 0 },
+      "aria-label": "Studio 工程行为监控面板",
+      className: `relative h-full bg-[#0D0E11] border-l border-[#262626] flex flex-col overflow-hidden ${resizing ? "select-none" : ""}`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            onMouseDown: onResizeStart,
+            title: "拖拽调整工程监控栏宽度",
+            className: `absolute top-0 left-0 w-[4px] h-full z-20 cursor-col-resize ${resizing ? "bg-cyan-400/50" : "hover:bg-cyan-400/30"}`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Activity, { size: 14, className: "text-cyan-400 shrink-0" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] font-semibold text-zinc-100 truncate", children: "行为监控面" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] text-zinc-500 truncate font-mono", children: project.name })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                title: "刷新监控状态",
+                onClick: () => {
+                  void loadTab(activeTab, false);
+                },
+                className: "p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#18181D] cursor-pointer transition-colors",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5, className: loading ? "animate-spin text-cyan-400" : "" })
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                title: "收起监控栏",
+                onClick: onClose,
+                className: "p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-[#18181D] cursor-pointer transition-colors",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 })
+              }
+            )
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2.5 pt-2 pb-2 border-b border-[#262626]/80 grid grid-cols-3 gap-1 shrink-0 bg-[#0A0A0D]", children: [
+          { id: "diff", label: "改动 & Diff", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FileDiff, { size: 11.5 }) },
+          { id: "tasks", label: "任务树", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(ListTree, { size: 11.5 }) },
+          { id: "audit", label: "工具审计", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Terminal, { size: 11.5 }) }
+        ].map((t) => {
+          const active = activeTab === t.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              "data-studio-monitor-tab": t.id,
+              "aria-selected": active,
+              onClick: () => setActiveTab(t.id),
+              className: `px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${active ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/40" : "text-zinc-400 hover:text-zinc-200 bg-[#141418] border border-transparent"}`,
+              children: [
+                t.icon,
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: t.label })
+              ]
+            },
+            t.id
+          );
+        }) }),
+        error && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-3 mt-2 px-2.5 py-1.5 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/35 text-[11px] text-rose-300 flex items-center gap-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(TriangleAlert, { size: 12, className: "shrink-0" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: error })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-y-auto px-3 py-2.5 flex flex-col gap-2.5 [&::-webkit-scrollbar]:hidden", children: [
+          activeTab === "diff" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-monitor-pane": "diff", className: "flex flex-col gap-2", children: [
+            diffData && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-[#131418] border border-[#262626] p-2.5 flex items-center justify-between gap-2 text-[11px]", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(GitBranch, { size: 12, className: "text-cyan-400 shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-200 truncate", children: diffData.branch || (diffData.is_git_repo ? "HEAD" : "非 Git") })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 font-mono shrink-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[#10B981]", children: [
+                  "+",
+                  diffData.summary.added,
+                  "新"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[#F59E0B]", children: [
+                  "~",
+                  diffData.summary.modified,
+                  "改"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[#EF4444]", children: [
+                  "-",
+                  diffData.summary.deleted,
+                  "删"
+                ] })
+              ] })
+            ] }),
+            diffData && !diffData.is_git_repo ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl bg-[#131418] border border-[#262626] p-4 text-center text-[11.5px] text-zinc-400", children: diffData.note || "当前目录不是 Git 仓库，暂无工作区 Diff。" }) : diffData && diffData.files.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl bg-[#131418] border border-[#262626] p-4 text-center text-[11.5px] text-zinc-400", children: "工作区干净，暂无未提交改动（已自动忽略 `.env*` 与 `.git`）。" }) : diffData == null ? void 0 : diffData.files.map((file) => {
+              const open = !!expandedFiles[file.path];
+              const statusBadge = file.status === "added" ? { label: "新增", cls: "bg-[#10B981]/15 text-[#6EE7B7] border-[#10B981]/35" } : file.status === "deleted" ? { label: "删除", cls: "bg-[#EF4444]/15 text-rose-300 border-[#EF4444]/35" } : { label: "修改", cls: "bg-[#F59E0B]/15 text-[#FCD34D] border-[#F59E0B]/35" };
+              const confirming = confirmRevertPath === file.path;
+              const busy = revertingPath === file.path;
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "div",
+                {
+                  "data-monitor-diff-file": file.path,
+                  "data-diff-status": file.status,
+                  className: "rounded-xl bg-[#131418] border border-[#262626] overflow-hidden",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2.5 py-2 flex items-center gap-1.5", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => setExpandedFiles((prev) => ({ ...prev, [file.path]: !open })),
+                          className: "flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer",
+                          children: [
+                            open ? /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 12, className: "text-zinc-500 shrink-0" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 12, className: "text-zinc-500 shrink-0" }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `px-1.5 py-0.5 rounded text-[9.5px] font-medium border shrink-0 ${statusBadge.cls}`, children: statusBadge.label }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-zinc-200 truncate", children: file.path })
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10px] font-mono text-zinc-400 shrink-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[#10B981]", children: [
+                          "+",
+                          file.insertions
+                        ] }),
+                        " ",
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[#EF4444]", children: [
+                          "-",
+                          file.deletions
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                        "button",
+                        {
+                          type: "button",
+                          "data-monitor-revert-file": file.path,
+                          disabled: busy,
+                          onClick: () => {
+                            void handleRevertFile(file);
+                          },
+                          title: confirming ? "再次点击确认回滚此文件" : "回滚该文件改动",
+                          className: `px-1.5 py-0.5 rounded text-[10px] inline-flex items-center gap-1 border shrink-0 cursor-pointer transition-colors ${confirming ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-rose-200" : "bg-[#1A1B20] border-[#2C2E35] text-zinc-400 hover:text-rose-300 hover:border-[#EF4444]/40"}`,
+                          children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { size: 10 }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: busy ? "…" : confirming ? "确认" : "回滚" })
+                          ]
+                        }
+                      )
+                    ] }),
+                    open && /* @__PURE__ */ jsxRuntimeExports.jsx(UnifiedDiffPreview, { diffText: file.diff })
+                  ]
+                },
+                file.path
+              );
+            })
+          ] }),
+          activeTab === "tasks" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-monitor-pane": "tasks", className: "flex flex-col gap-2.5", children: [
+            tasksData && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-3 gap-1.5", children: ["planned", "in-progress", "waiting", "needs-you", "done", "canceled"].map((st) => {
+              const meta = TASK_STATUS_META[st];
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `rounded-lg border px-2 py-1 text-[10px] flex items-center justify-between ${meta.cls}`, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: st }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono font-bold", children: tasksData.summary[st] ?? 0 })
+              ] }, st);
+            }) }),
+            !tasksData || tasksData.runs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl bg-[#131418] border border-[#262626] p-4 text-center text-[11.5px] text-zinc-400", children: "当前项目暂无任务树记录，发一条工程指令或创建 /goal 后将实时生成 Run → Task → Dispatch 拓扑。" }) : tasksData.runs.map((run) => {
+              const rMeta = TASK_STATUS_META[run.status] ?? TASK_STATUS_META.planned;
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "div",
+                {
+                  "data-monitor-run": run.run_id,
+                  className: "rounded-xl bg-[#131418] border border-[#262626] p-2.5 flex flex-col gap-2",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex items-center gap-1.5", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-[#1B1D23] text-[9.5px] font-mono text-zinc-400 uppercase shrink-0", children: run.source }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-100 truncate", children: run.title })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `px-1.5 py-0.5 rounded border text-[9.5px] font-mono shrink-0 ${rMeta.cls}`, children: rMeta.label })
+                    ] }),
+                    run.dispatches.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "pl-2.5 border-l border-[#2A2C34] flex flex-col gap-1.5", children: run.dispatches.map((dp) => {
+                      const dMeta = TASK_STATUS_META[dp.status] ?? TASK_STATUS_META.planned;
+                      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                        "div",
+                        {
+                          "data-monitor-dispatch": dp.id,
+                          className: "rounded-lg bg-[#0B0C0F] border border-[#22242A] px-2 py-1.5 flex flex-col gap-1",
+                          children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-1.5", children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-200 truncate", children: dp.title }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${dMeta.cls}`, children: dMeta.label })
+                            ] }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-wrap text-[10px] text-zinc-500", children: [
+                              dp.bot_name && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-cyan-300/80", children: [
+                                "@",
+                                dp.bot_name
+                              ] }),
+                              dp.depends_on.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-zinc-400", children: [
+                                "依赖: ",
+                                dp.depends_on.join(", ")
+                              ] }),
+                              dp.blocked_count > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-1 rounded bg-[#F59E0B]/15 text-[#FCD34D]", children: [
+                                "阻塞 ",
+                                dp.blocked_count,
+                                " 单元"
+                              ] })
+                            ] })
+                          ]
+                        },
+                        dp.id
+                      );
+                    }) })
+                  ]
+                },
+                run.run_id
+              );
+            })
+          ] }),
+          activeTab === "audit" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-studio-monitor-pane": "audit", className: "flex flex-col gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1 flex-wrap", children: AUDIT_CATEGORY_LABELS.map((cat) => {
+              const active = auditFilter === cat.id;
+              const count = (auditData == null ? void 0 : auditData.counts[cat.id]) ?? 0;
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setAuditFilter(cat.id),
+                  className: `px-2 py-1 rounded-md text-[10.5px] border cursor-pointer transition-colors ${active ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-200" : "bg-[#131418] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
+                  children: [
+                    cat.label,
+                    " (",
+                    count,
+                    ")"
+                  ]
+                },
+                cat.id
+              );
+            }) }),
+            !auditData || auditData.events.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl bg-[#131418] border border-[#262626] p-4 text-center text-[11.5px] text-zinc-400", children: "暂无工具调用审计记录（Shell / 文件读写 / MCP / 交接）。" }) : auditData.events.map((ev) => {
+              const open = !!expandedAudits[ev.id];
+              const statusCls = ev.status === "ok" ? "bg-[#10B981]/15 text-[#6EE7B7]" : ev.status === "blocked" || ev.status === "rejected" ? "bg-[#F59E0B]/15 text-[#FCD34D]" : "bg-[#EF4444]/15 text-rose-300";
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "div",
+                {
+                  "data-monitor-audit-event": ev.id,
+                  className: "rounded-xl bg-[#131418] border border-[#262626] overflow-hidden",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => setExpandedAudits((prev) => ({ ...prev, [ev.id]: !open })),
+                        className: "w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 hover:bg-white/[0.02] cursor-pointer",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex items-center gap-1.5", children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-[#1B1D24] text-[9.5px] font-mono text-cyan-300 shrink-0", children: ev.category }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-zinc-200 truncate", children: ev.tool_name })
+                          ] }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 shrink-0 text-[10px] font-mono", children: [
+                            ev.exit_code !== null && ev.exit_code !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-400", children: [
+                              "exit=",
+                              ev.exit_code
+                            ] }),
+                            ev.duration_ms !== null && ev.duration_ms !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-zinc-500", children: [
+                              ev.duration_ms,
+                              "ms"
+                            ] }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `px-1.5 py-0.5 rounded ${statusCls}`, children: ev.status })
+                          ] })
+                        ]
+                      }
+                    ),
+                    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2.5 pb-2.5 pt-1 border-t border-[#222226] bg-[#09090B] flex flex-col gap-1.5 text-[10.5px]", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-zinc-500 font-mono", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                          "Bot: ",
+                          ev.bot_id || "-"
+                        ] }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: ev.timestamp })
+                      ] }),
+                      ev.summary && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-zinc-300 flex items-start gap-1", children: [
+                        (ev.status === "blocked" || ev.status === "rejected") && /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldAlert, { size: 11, className: "text-[#F59E0B] mt-0.5 shrink-0" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words", children: ev.summary })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "p-2 rounded bg-[#111114] border border-[#22242A] text-zinc-400 font-mono text-[10px] overflow-x-auto whitespace-pre-wrap break-all", children: JSON.stringify(ev.args ?? {}, null, 2) })
+                    ] })
+                  ]
+                },
+                ev.id
+              );
+            })
+          ] })
+        ] })
       ]
     }
   );
@@ -36847,6 +38507,7 @@ const SIDEBAR_DEFAULT = 248;
 const DRAWER_MIN = 280;
 const DRAWER_MAX = 520;
 const DRAWER_DEFAULT = 320;
+const MONITOR_DEFAULT = 340;
 function loadDrawerWidth() {
   try {
     const v = localStorage.getItem("skybot_right_drawer_width");
@@ -36855,16 +38516,35 @@ function loadDrawerWidth() {
     return DRAWER_DEFAULT;
   }
 }
+function loadMonitorWidth() {
+  try {
+    const v = localStorage.getItem("skybot_studio_monitor_width");
+    return v ? Math.min(DRAWER_MAX, Math.max(DRAWER_MIN, parseInt(v, 10))) : MONITOR_DEFAULT;
+  } catch {
+    return MONITOR_DEFAULT;
+  }
+}
 function App() {
   const activeView = useStore((s) => s.activeView);
   const setActiveView = useStore((s) => s.setActiveView);
   const enterStudioForProject = useStore((s) => s.enterStudioForProject);
   const setWorkspaceMode = useStore((s) => s.setWorkspaceMode);
+  const workspaceMode = useStore((s) => s.workspaceMode);
+  const studioProjectId = useStore((s) => s.studioProjectId);
+  const studioMonitorOpen = useStore((s) => s.studioMonitorOpen);
+  const setStudioMonitorOpen = useStore((s) => s.setStudioMonitorOpen);
   const selectedBotId = useChatStreamStore((s) => s.selectedBotId);
+  const activeSessionId = useChatStreamStore((s) => s.activeSessionId);
+  const activeProjectId = useChatStreamStore((s) => s.activeProjectId);
+  const projects = useChatStreamStore((s) => s.projects);
+  const sessions = useChatStreamStore((s) => s.sessions);
   const chatMode = useChatStreamStore((s) => s.chatMode);
   const openSingleChat = useChatStreamStore((s) => s.openSingleChat);
   const openGroupChat = useChatStreamStore((s) => s.openGroupChat);
   const loadInbox = useInboxStore((s) => s.loadInbox);
+  const activeStudioProject = workspaceMode === "studio" ? projects.find((p) => p.id === (studioProjectId ?? "")) ?? null : null;
+  const activeSessionMeta = sessions.find((s) => s.session_id === activeSessionId);
+  const activeWorktreePath = activeProjectId === (activeStudioProject == null ? void 0 : activeStudioProject.id) ? (activeSessionMeta == null ? void 0 : activeSessionMeta.worktree_path) ?? null : null;
   reactExports.useEffect(() => {
     void loadInbox();
     const timer = window.setInterval(() => {
@@ -36939,6 +38619,32 @@ function App() {
   reactExports.useEffect(() => {
     drawerWidthRef.current = drawerWidth;
   }, [drawerWidth]);
+  const [monitorWidth, setMonitorWidth] = reactExports.useState(loadMonitorWidth);
+  const [monitorResizing, setMonitorResizing] = reactExports.useState(false);
+  const monitorWidthRef = reactExports.useRef(monitorWidth);
+  reactExports.useEffect(() => {
+    monitorWidthRef.current = monitorWidth;
+  }, [monitorWidth]);
+  function onMonitorResizeStart(e) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = monitorWidth;
+    setMonitorResizing(true);
+    function onMove(ev) {
+      setMonitorWidth(Math.min(DRAWER_MAX, Math.max(DRAWER_MIN, startW - (ev.clientX - startX))));
+    }
+    function onUp() {
+      setMonitorResizing(false);
+      try {
+        localStorage.setItem("skybot_studio_monitor_width", String(monitorWidthRef.current));
+      } catch {
+      }
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    }
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }
   function onDrawerResizeStart(e) {
     e.preventDefault();
     const startX = e.clientX;
@@ -36995,7 +38701,7 @@ function App() {
     }
     setActiveView("chat");
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing ? "select-none" : ""}`, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex h-full overflow-hidden bg-[#0e0e11] text-[#e8e8f0] ${sidebarDragging || drawerResizing || monitorResizing ? "select-none" : ""}`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       PlacesRail,
       {
@@ -37032,7 +38738,7 @@ function App() {
               children: /* @__PURE__ */ jsxRuntimeExports.jsx(PanelLeftOpen, { size: 15 })
             }
           ),
-          activeView === "chat" && /* @__PURE__ */ jsxRuntimeExports.jsx(ChatWorkspace, { onOpenRightDrawer: handleOpenRightDrawer }),
+          activeView === "chat" && (workspaceMode === "studio" && !activeStudioProject ? /* @__PURE__ */ jsxRuntimeExports.jsx(StudioEntryView, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChatWorkspace, { onOpenRightDrawer: handleOpenRightDrawer })),
           activeView === "inbox" && /* @__PURE__ */ jsxRuntimeExports.jsx(InboxPage, { onNavigateToSource: handleNavigateFromInbox }),
           activeView === "map" && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamMapPage, {}),
           activeView === "setting" && /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsPage, {}),
@@ -37041,6 +38747,17 @@ function App() {
           activeView === "note" && /* @__PURE__ */ jsxRuntimeExports.jsx(AutomationsPage, {}),
           activeView !== "chat" && activeView !== "inbox" && activeView !== "map" && activeView !== "setting" && activeView !== "files" && activeView !== "idea" && activeView !== "note" && /* @__PURE__ */ jsxRuntimeExports.jsx(WipPage, { view: activeView })
         ] }),
+        workspaceMode === "studio" && activeStudioProject && studioMonitorOpen && !drawerOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          StudioMonitorPanel,
+          {
+            project: activeStudioProject,
+            worktreePath: activeWorktreePath,
+            width: monitorWidth,
+            resizing: monitorResizing,
+            onResizeStart: onMonitorResizeStart,
+            onClose: () => setStudioMonitorOpen(false)
+          }
+        ),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           RightDrawer,
           {

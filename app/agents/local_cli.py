@@ -28,6 +28,7 @@ from typing import Any, Generator
 
 from app.core.context_compact import build_context_metrics
 from app.core.usage_ledger import usage_ledger
+from app.projects.monitor import project_monitor_store
 
 logger = logging.getLogger(__name__)
 
@@ -528,6 +529,22 @@ def _stream_antigravity_acp_chat(
             estimated_cost_usd=0.0,
             error_code=error_code,
         )
+        if project_id:
+            try:
+                project_monitor_store.record_audit_event(
+                    project_id,
+                    tool_name=f"local_cli:{spec.id}",
+                    category="mcp",
+                    bot_id=meta.get("bot_id"),
+                    session_id=skybot_session_id,
+                    args={"protocol": "acp", "cwd": cwd, "model": clean_model or "default"},
+                    exit_code=1 if status == "error" else 0,
+                    status="error" if status == "error" else "ok",
+                    duration_ms=dur_ms,
+                    summary=error_code or f"{spec.name} ACP 执行完成",
+                )
+            except Exception:
+                pass
 
     init_trace = {
         "type": "tool_call",
@@ -888,6 +905,19 @@ def _stream_antigravity_acp_chat(
                         }
                         trace.append(t_item)
                         yield {"type": "trace", "item": t_item, **meta}
+                        if project_id:
+                            try:
+                                project_monitor_store.record_audit_event(
+                                    project_id,
+                                    tool_name=tool_title,
+                                    bot_id=meta.get("bot_id"),
+                                    session_id=skybot_session_id,
+                                    args=update.get("rawInput") if isinstance(update.get("rawInput"), dict) else {},
+                                    status="error" if t_status in ("failed", "error") else "ok",
+                                    summary=out_preview,
+                                )
+                            except Exception:
+                                pass
                 continue
 
             # 本轮 prompt 完成响应
@@ -1032,6 +1062,22 @@ def stream_local_cli_chat(
             estimated_cost_usd=0.0,
             error_code=error_code,
         )
+        if project_id:
+            try:
+                project_monitor_store.record_audit_event(
+                    project_id,
+                    tool_name=f"local_cli:{spec.id}" if spec else f"local_cli:{agent_id}",
+                    category="mcp",
+                    bot_id=bot_id,
+                    session_id=session_id,
+                    args={"model": ledger_model, "permission": effective_perm},
+                    exit_code=1 if status == "error" else 0,
+                    status="error" if status == "error" else "ok",
+                    duration_ms=dur_ms,
+                    summary=error_code or "本地 CLI 对话执行",
+                )
+            except Exception:
+                pass
 
     if spec is None:
         _record_cli("error", error_code="unknown_cli_agent")
@@ -1169,6 +1215,19 @@ def stream_local_cli_chat(
                                 "args": block.get("input") if isinstance(block.get("input"), dict) else {},
                             }
                             trace.append(t_item)
+                            if project_id:
+                                try:
+                                    project_monitor_store.record_audit_event(
+                                        project_id,
+                                        tool_name=t_item["name"],
+                                        bot_id=bot_id,
+                                        session_id=session_id,
+                                        args=t_item["args"],
+                                        status="ok",
+                                        summary=f"Claude 工具调用：{t_item['name']}",
+                                    )
+                                except Exception:
+                                    pass
                             yield {"type": "status", "phase": "tool_running", "detail": t_item["name"], **meta}
                             yield {"type": "trace", "item": t_item, **meta}
                 elif ev_type == "result":
@@ -1214,6 +1273,26 @@ def stream_local_cli_chat(
                     out = str(item.get("aggregated_output") or "")[:300]
                     t_item = {"type": "tool_result", "name": "codex:shell", "content": out, "duration_ms": None}
                     trace.append(t_item)
+                    if project_id:
+                        raw_exit = item.get("exit_code")
+                        try:
+                            parsed_exit = int(raw_exit) if raw_exit is not None else 0
+                        except (TypeError, ValueError):
+                            parsed_exit = 0
+                        try:
+                            project_monitor_store.record_audit_event(
+                                project_id,
+                                tool_name="codex:shell",
+                                category="shell",
+                                bot_id=bot_id,
+                                session_id=session_id,
+                                args={"command": str(item.get("command") or "")},
+                                exit_code=parsed_exit,
+                                status="error" if parsed_exit != 0 else "ok",
+                                summary=out,
+                            )
+                        except Exception:
+                            pass
                     yield {"type": "trace", "item": t_item, **meta}
                 elif ev_type == "turn.completed":
                     u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}

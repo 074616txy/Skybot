@@ -7,6 +7,7 @@ import type { BotRecord } from '../types/api'
 export interface GroupModalProps {
   open: boolean
   mode?: 'create' | 'edit'
+  projectId?: string | null
   initialName?: string
   initialMemberIds?: string[]
   initialLeaderId?: string | null
@@ -45,14 +46,18 @@ function GroupAvatarPreview({ selectedBots }: { selectedBots: BotRecord[] }) {
 export function GroupModal({
   open,
   mode = 'create',
+  projectId = null,
   initialName = '',
   initialMemberIds,
   initialLeaderId = null,
   onClose,
   onSubmit,
 }: GroupModalProps) {
-  const bots = useBotStore(s => s.bots)
+  const personalBots = useBotStore(s => s.bots)
+  const projectBots = useBotStore(s => (projectId ? s.projectBotsByProject[projectId] : undefined))
   const loadBots = useBotStore(s => s.loadBots)
+  const loadProjectBots = useBotStore(s => s.loadProjectBots)
+  const bots = projectId ? (projectBots ?? []) : personalBots
   const [name, setName] = useState(initialName)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [leaderId, setLeaderId] = useState<string | null>(initialLeaderId)
@@ -61,14 +66,17 @@ export function GroupModal({
 
   useEffect(() => {
     if (!open) return
-    if (bots.length === 0) void loadBots()
+    if (projectId) {
+      if (!projectBots || projectBots.length === 0) void loadProjectBots(projectId)
+    } else if (personalBots.length === 0) {
+      void loadBots()
+    }
     setName(initialName)
     setError(null)
     let nextIds: string[] = []
     if (initialMemberIds && initialMemberIds.length > 0) {
       nextIds = initialMemberIds
-    } else if (mode === 'edit') {
-      // 编辑已有全员群（member_ids=[]）时默认勾选当前全部启用 Bot，方便增删
+    } else if (mode === 'edit' || (projectId && mode === 'create')) {
       nextIds = bots.filter(b => b.enabled).map(b => b.id)
     }
     setSelectedIds(nextIds)
@@ -78,7 +86,7 @@ export function GroupModal({
       const globalLeader = nextIds.find(id => bots.find(b => b.id === id)?.is_leader)
       setLeaderId(globalLeader ?? nextIds[0] ?? null)
     }
-  }, [open, mode, initialName, initialMemberIds, initialLeaderId, bots, loadBots])
+  }, [open, mode, projectId, initialName, initialMemberIds, initialLeaderId, bots, personalBots.length, projectBots, loadBots, loadProjectBots])
 
   useEffect(() => {
     if (!open) return
@@ -223,7 +231,7 @@ export function GroupModal({
           <div className="bg-[#161616] border border-[#262626] rounded-xl divide-y divide-[#262626] max-h-[268px] overflow-y-auto [&::-webkit-scrollbar]:hidden">
             {bots.length === 0 ? (
               <div className="py-8 text-center text-[12.5px] text-zinc-500">
-                暂无可选 Bot，请先在左侧「团队成员」创建 Bot
+                {projectId ? '当前项目暂无专属 Bot，请先在左栏「项目专属 Bot」新建或通过 PM 启动卡一键建队' : '暂无可选 Bot，请先在左侧「团队成员」创建 Bot'}
               </div>
             ) : bots.map(bot => {
               const checked = selectedIds.includes(bot.id)

@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 import uuid
 
@@ -24,6 +25,7 @@ from app.core.llm.types import (
 from app.core.models import resolve as resolve_model
 from app.memory.session_memory import SessionMemory
 from app.mcp import aihot as aihot_mcp
+from app.projects.monitor import project_monitor_store
 from app.tools import calculator as calculator_tool
 from app.tools import knowledge as knowledge_tool
 from app.tools.validation import ToolOutcome, run_with_validation
@@ -38,6 +40,44 @@ from app.tools.workspace import (
 
 # 用标准 logging 而非 print：日志可被 uvicorn/FastAPI 统一管理、可分级、可定位到本模块
 logger = logging.getLogger(__name__)
+_EXIT_CODE_RE = re.compile(r"退出码[：:]\s*(-?\d+)")
+
+
+def _record_project_tool_audit(
+    project_id: str | None,
+    *,
+    bot_id: str | None,
+    session_id: str | None,
+    tool_name: str,
+    args: dict | None,
+    status: str,
+    duration_ms: int | None,
+    content: str | None,
+) -> None:
+    if not project_id:
+        return
+    exit_code: int | None = None
+    if content:
+        m = _EXIT_CODE_RE.search(content)
+        if m:
+            try:
+                exit_code = int(m.group(1))
+            except ValueError:
+                exit_code = None
+    try:
+        project_monitor_store.record_audit_event(
+            project_id,
+            tool_name=tool_name,
+            bot_id=bot_id,
+            session_id=session_id,
+            args=args or {},
+            exit_code=exit_code,
+            status=status,  # type: ignore[arg-type]
+            duration_ms=duration_ms,
+            summary=(content or "")[:240],
+        )
+    except Exception:
+        pass
 
 # 工具循环最多跑几轮：防止 LLM 无限调工具把请求挂死。
 # /chat 与 /chat/stream 共用同一个上限，保证两条路径的行为一致。
@@ -588,6 +628,16 @@ class Skybot:
             permission_mode=permission_mode,
         )
         if blocked:
+            _record_project_tool_audit(
+                project_id,
+                bot_id=meta.get("bot_id"),
+                session_id=session_id,
+                tool_name=tool_name,
+                args=tool_args,
+                status="blocked",
+                duration_ms=0,
+                content=block_reason,
+            )
             err_item = {"type": "error", "name": tool_name, "message": block_reason, "duration_ms": 0}
             trace.append(err_item)
             yield {"type": "trace", "item": err_item, **meta}
@@ -602,6 +652,16 @@ class Skybot:
         if should_require_approval(tool_name, permission_mode) and not already_allowed:
             if approval_manager is None:
                 deny_msg = f"安全拦截：工具 {tool_name} 需要用户审批，但当前未启用审批通道，已拒绝执行。"
+                _record_project_tool_audit(
+                    project_id,
+                    bot_id=meta.get("bot_id"),
+                    session_id=session_id,
+                    tool_name=tool_name,
+                    args=tool_args,
+                    status="rejected",
+                    duration_ms=0,
+                    content=deny_msg,
+                )
                 err_item = {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}
                 trace.append(err_item)
                 yield {"type": "trace", "item": err_item, **meta}
@@ -652,6 +712,16 @@ class Skybot:
                     if decision == "rejected"
                     else f"高危操作 {tool_name} 等待审批超时，已自动取消。"
                 )
+                _record_project_tool_audit(
+                    project_id,
+                    bot_id=meta.get("bot_id"),
+                    session_id=session_id,
+                    tool_name=tool_name,
+                    args=tool_args,
+                    status="rejected",
+                    duration_ms=0,
+                    content=deny_msg,
+                )
                 err_item = {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}
                 trace.append(err_item)
                 yield {"type": "trace", "item": err_item, **meta}
@@ -678,6 +748,16 @@ class Skybot:
                 permission_mode=permission_mode,
             )
         duration_ms = int(round((time.perf_counter() - started) * 1000))
+        _record_project_tool_audit(
+            project_id,
+            bot_id=meta.get("bot_id"),
+            session_id=session_id,
+            tool_name=tool_name,
+            args=tool_args,
+            status="ok" if outcome.ok else "error",
+            duration_ms=duration_ms,
+            content=outcome.content,
+        )
         if outcome.ok:
             item = {
                 "type": "tool_result",
@@ -829,6 +909,16 @@ class Skybot:
                     permission_mode=permission_mode,
                 )
                 if blocked:
+                    _record_project_tool_audit(
+                        project_id,
+                        bot_id=bot_id,
+                        session_id=session_id,
+                        tool_name=tool_name,
+                        args=tool_args,
+                        status="blocked",
+                        duration_ms=0,
+                        content=block_reason,
+                    )
                     trace.append(
                         {"type": "error", "name": tool_name, "message": block_reason, "duration_ms": 0}
                     )
@@ -840,6 +930,16 @@ class Skybot:
                 # 非流式接口无法弹出审批卡片：需要审批的高危工具直接安全拦截
                 if should_require_approval(tool_name, permission_mode):
                     deny_msg = f"安全拦截：工具 {tool_name} 需要实时用户审批，非流式 /chat 已拒绝执行。"
+                    _record_project_tool_audit(
+                        project_id,
+                        bot_id=bot_id,
+                        session_id=session_id,
+                        tool_name=tool_name,
+                        args=tool_args,
+                        status="rejected",
+                        duration_ms=0,
+                        content=deny_msg,
+                    )
                     trace.append(
                         {"type": "error", "name": tool_name, "message": deny_msg, "duration_ms": 0}
                     )
@@ -857,6 +957,16 @@ class Skybot:
                     permission_mode=permission_mode,
                 )
                 duration_ms = int(round((time.perf_counter() - started) * 1000))
+                _record_project_tool_audit(
+                    project_id,
+                    bot_id=bot_id,
+                    session_id=session_id,
+                    tool_name=tool_name,
+                    args=tool_args,
+                    status="ok" if outcome.ok else "error",
+                    duration_ms=duration_ms,
+                    content=outcome.content,
+                )
 
                 # 4f. 记录轨迹：成功记 tool_result，失败记 error（客户端一眼能分辨）
                 if outcome.ok:
