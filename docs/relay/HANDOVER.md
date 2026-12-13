@@ -2,9 +2,9 @@
 
 项目根目录为 D:\Develop\UnSky-Agent\skybot-agent。
 
-- 当前工单为 WO-02：P1-A 双空间存储底座与安全围栏
-- 初始状态为待提交阶段一方案
-- 当前状态为「WO-02 阶段二已交付，待验收」
+- 当前工单为 WO-03：P1-B 双空间 REST CRUD 与前端契约
+- 上一工单 WO-02 已验收结单
+- 当前状态为「WO-03 阶段二已交付，待验收」
 
 ## 排队顺序
 
@@ -142,6 +142,8 @@ Skyron 通过调度提示词转达架构评审【放行】，准予进入 WO-01 
 
 Skyron 转达架构评审【放行】，准予阶段二施工，返工 0/2 轮。仅新增第三节三文件并更新本页，保护已有改动，不碰真实数据、凭证、旧业务与测试，不提交推送。落实原方案，新增只读 list_projects、list_groups、list_memory_topics，所有列表过滤锁和隐藏临时文件。支持跨盘多允许根，项目权限对齐 StudioPermissionLevel，Windows 锁与解锁固定 seek(0) 单字节并确保释放。实测 junction 和多进程争写，依次离线验证存储与 Provider，记录调用方式、计数和限制。
 
+架构验收【通过 · 结单】。据下节复验，存储 41 项通过，覆盖 Windows junction、多线程和多进程争写，普通 symlink 因权限跳过 1 项。Provider 37 项通过，离线套件零回归，变更范围受控。
+
 ### 六、交付记录
 
 - 本轮新增 app/space_paths.py、app/space_store.py、tests/test_space_store.py，更新本页。git status -s 如下，skybot-api-layer.txt 为施工前已有，未触碰。
@@ -165,3 +167,83 @@ Skyron 转达架构评审【放行】，准予阶段二施工，返工 0/2 轮�
 - 项目 permission_mode 对齐 app/schemas/projects.py 的 StudioPermissionLevel（原字段 permission_level），取 own、ask、accept-edits、auto、full-access。Bot 沿用 same_as_chat、ask、accept_edits、auto_approve、full_access。
 - 推荐用 SpaceStore(data_root, workspace_base) 注入单根或根序列。以 s = Space("alpha") 构造 Ref(s, Kind.PROJECT) 或 Ref(s, Kind.GROUP, group_id="team")。按第二节提交完整字典，首次 store.write(ref, payload, expected_etag=None)，项目先置 default_manager_bot 为 None，再 ensure_bot 后指定管理者或添加群成员。更新先 snap = store.read(ref)，再 store.write(ref, {**snap.value, **changes}, expected_etag=snap.etag)。冲突取 latest_etag 并重读合并，不盲重试。
 - 未接入 REST 或会话，未迁移旧目录，非空无主目录拒绝接管。未跑全量或真调，WO-01 历史挂账不变。
+
+## WO-03 · P1-B 双空间 REST CRUD 与前端契约
+
+### 一、现有路由与配置现状
+
+沿用 docs/project-brief.md 的个人助手与项目团队分工。app/main.py 在 FastAPI(lifespan=_lifespan) 上直接注册路由，依次有 /bots、/projects/{project_id}/bots 和 groups、/api/projects 下的原型、/sessions、/projects（静态操作先于单项目详情）、/groups 等，/chat/stream 后挂 /ui/static，再注册 /ui 与其兜底。新增独立 APIRouter 使用未占用的 /api/p1 前缀，末段静态挂载前仅导入并 include_router 一次。保留 P0、原型及既有重复注册顺序，不改 /chat/stream、前端、旧测试或存储实现。
+
+app/core/config.py 导入时加载 dotenv，KNOWLEDGE_DIR 仅供知识库，未提供双空间根配置。新接口只走 SpaceStore，不回退旧目录，不迁移、不删除。
+
+### 二、路由表与 Schema/错误映射设计
+
+下表相对 /api/p1。B 分别展开为 /flow/bots/{bot_id} 和 /studio/projects/{project_id}/bots/{bot_id}。GET 无请求体，默认成功 200，POST 项目和群为 201。每个方法单独注册并声明 response_model。
+
+| URL | Method 与请求 → 响应 | 存储 |
+| --- | --- | --- |
+| /flow/bots | GET → IdList，POST BotInit → BotView | list_bots(Space())，ensure_bot 后 read |
+| /flow/bots/{bot_id} | GET → BotView，PUT BotUpdate → BotView | BOT |
+| /studio/projects | GET → IdList，POST ProjectCreate → ProjectView | list_projects()，write |
+| /studio/projects/{project_id} | GET → ProjectView，PUT ProjectUpdate → ProjectView | PROJECT |
+| /studio/projects/{project_id}/bots | GET → IdList，POST BotInit → BotView | list_bots(Space(project_id))，ensure_bot 后 read |
+| /studio/projects/{project_id}/bots/{bot_id} | GET → BotView，PUT BotUpdate → BotView | BOT |
+| /studio/projects/{project_id}/groups | GET → IdList，POST GroupCreate → GroupView | list_groups(project_id)，write |
+| /studio/projects/{project_id}/groups/{group_id} | GET → GroupView，PUT GroupUpdate → GroupView | GROUP |
+| B/soul | GET → TextView，PUT TextWrite → TextView | SOUL.md |
+| B/memory | GET → TextView，PUT TextWrite → TextView | MEMORY.md |
+| B/memory/topics | GET → TopicList | list_memory_topics(space, bot_id) |
+| B/memory/topics/{topic} | GET → TextView，PUT TextWrite → TextView | memory/{topic}.md |
+
+Pydantic 字段如下，+ 表示展平，? 表示可为 null，字段均必传，拒绝额外输入。ID 和 topic 为 str，按 validate_key 校验，长度 1–64，首位字母或数字，后续可含下划线和连字符，topic 另允 U+3400–9FFF 汉字，禁设备名。name 为非空白 str。Etag 为 SHA-256 小写十六进制 64 位。
+
+- IdList(ids:list[str])，TopicList(topics:list[str])。BotInit(id:str, name:str)。BotFields(name:str, role:str?, provider:Provider, default_model:str?, permission_mode:BotMode)。BotUpdate = BotFields + expected_etag:Etag。BotView = BotFields + id:str, scope:Literal["personal","project"], project_id:str?, etag:Etag。Provider 枚举 any、deepseek、openai、gemini、anthropic、openai_compat。BotMode 枚举 same_as_chat、ask、accept_edits、auto_approve、full_access。读取缺省配置按 role=null、provider=any、default_model=null、permission_mode=ask 投影。
+- ProjectFields(name:str, workspace_root:str, permission_mode:StudioPermissionLevel)。ProjectCreate = ProjectFields + project_id:str，服务端写 default_manager_bot=null。ProjectUpdate = ProjectFields + default_manager_bot:str?, expected_etag:Etag。ProjectView = ProjectFields + project_id:str, default_manager_bot:str?, etag:Etag。复用 app/schemas/projects.py 的 own、ask、accept-edits、auto、full-access，仅旧接口用 permission_level。绑定已有绝对目录，按 validate_workspace(Path(workspace_root), workspace_base, data_root=data_root) 取规范路径，拒绝越界、链接及与存储互相包含。
+- GroupFields(name:str, bot_ids:list[str])。GroupCreate = GroupFields + group_id:str。GroupUpdate = GroupFields + expected_etag:Etag。GroupView = GroupFields + project_id:str, group_id:str, etag:Etag。先建项目再初始化专属 Bot，随后 PUT 指派管理者或 POST 建群。非空管理者和每个成员由存储在本项目加载并校验 id、scope、project_id，不接受个人或其他项目替代。
+- TextView(content:str, etag:Etag)，TextWrite(content:str, expected_etag:Etag?)。正文允许空串，禁止开头 BOM。Bot POST 幂等返回 200，ensure_bot(space, id, name) 仅补缺，初始角色为个人助手，SOUL 为井号、空格、名称及换行，MEMORY 为空，主题目录为空。重复请求不改名、不覆盖。新主题或缺失正文显式传 null 仅创建，已有文件必须携当前版本。
+
+服务端按路径构造 Space、Ref，固定身份字段。详情用 read(ref) 的 value 和 etag。项目和群新建用 write(ref, value, expected_etag=None)，重复报 409。元数据 PUT 先 read 确认存在，保留未公开字段，替换全部可编辑字段。所有更新向 write 传客户端 expected_etag，返回提交值和 write 返回的新 etag，版本字段不落盘。正文直接条件写，目标缺失却传非空版本时 latest_etag=null，按冲突处理。
+
+仅新 Router 用自定义 APIRoute 包裹依赖和处理器，responses 声明顶层 ErrorBody(code:str, message:str)，文案脱敏。先捕获 RequestValidationError → 422 invalid_request（缺字段、类型、枚举、格式），VersionConflictError → 409 ConflictBody(code:Literal["version_conflict"], expected_etag:Etag?, latest_etag:Etag?, message:str)，FileNotFoundError → 404 not_found（详情或父资源缺失）。OwnershipError → 403 ownership_error（含引用不存在或跨项目），UnsafePathError → 400 unsafe_path，二者先于普通业务 ValueError → 400 invalid_value。内部响应校验异常不当作输入错误。冲突后重读合并，禁止盲重试。
+
+### 三、拟建/拟改文件清单与依赖注入方案
+
+拟新增 app/p1_router.py、app/schemas/p1.py、tests/test_p1_api.py、docs/p1-api-contract.md，拟改 app/main.py 和本页。阶段二给紫璃的契约逐条展开所有 Method、URL、请求与响应示例、状态码及 409 恢复流程，本轮不创建。
+
+同步处理器 Depends(get_store)，由 get_data_root 和 get_workspace_base 两个 Depends 提供 Path 与 Path 或根序列。拟默认项目根下 data 和独立的 workspaces，后者必须预先存在，缺失时拒绝服务，不放宽到盘根。仅服务端可配置绝对根，Windows 多根用 os.pathsep 分号分隔，保留各盘符，拒绝空项、UNC、设备路径和相对路径。请求期才构造 SpaceStore(data_root, workspace_base)，先核允许根再按需创建存储根，不在导入时实例化。
+
+### 四、阶段二离线验证与必测负面反例
+
+- 放行后仅离线运行 python -m pytest -q tests/test_p1_api.py。独立 FastAPI 挂 Router，TestClient 请求前用 dependency_overrides 将两个根换为 tmp_path 下隔离目录，预建允许根，结束清理覆盖。禁 dotenv、调度器及联网，不导入 main 或启动其 lifespan。静态 AST 对比 main 挂载位置、旧方法路径和顺序，独立应用核对 OpenAPI 全部 30 个操作、模型和错误码，区分静态回归与实际旧接口执行。
+- 覆盖四类资源全流程、两类 Bot 三种正文、中文主题、空文、重复初始化、同名隔离、管理者绑定。验证重复创建、错版与并发同版仅一胜，逐字段断言 409 及原文不变。
+- 拒绝穿越、设备名、异盘越界、前缀伪装、junction、存储重叠，验证多根合法路径和外部哨兵。覆盖跨项目及缺失成员和管理者、伪造归属、错误权限、旧字段、缺版本、缺父资源，分别断言 400/403/404/422。路由未匹配的斜杠路径按框架 404 单测。
+
+### 五、评审记录
+
+Skyron 转达架构评审【放行】，准予阶段二施工，返工 0/2 轮。限第三节六文件，main 仅在静态挂载前导入并挂载一次。实现 30 操作，根配置取 SKYBOT_P1_DATA_ROOT、SKYBOT_P1_WORKSPACE_BASE，缺失或非法工作区根须实测 503 和配置指引。局部统一错误，422 顶层 invalid_request 无 detail。紫璃契约覆盖配置、全表、字段枚举、示例、错误与 409 合并。核对 OpenAPI 和 main AST，按 API、存储、Provider 顺序离线隔离复验并记录结果。保护既有改动，不触碰真实数据、凭证、旧业务、旧测试、依赖或前端，不提交推送。
+
+### 六、交付记录
+
+新增 app/p1_router.py、app/schemas/p1.py、tests/test_p1_api.py、docs/p1-api-contract.md。app/main.py 仅在 /ui/static 前导入和挂载一次，更新本页。git status -s 如下，skybot-api-layer.txt 为施工前已有，未修改。
+
+```text
+ M app/main.py
+ M docs/relay/HANDOVER.md
+?? app/p1_router.py
+?? app/schemas/p1.py
+?? docs/p1-api-contract.md
+?? skybot-api-layer.txt
+?? tests/test_p1_api.py
+```
+
+独立 FastAPI 的 OpenAPI 共 30 个操作，逐条核对契约方法、路径、请求模型、成功状态与响应模型及错误 Schema，9 段 JSON 可解析。静态 AST 验证旧路由顺序和挂载位置，剔除新增两条语句后 main 与 HEAD 的 AST 完全相同。TestClient 使用临时根，覆盖默认工作区缺失及非法根 503、无 detail 的 422、跨盘允许根、junction、归属与并发冲突。
+
+Windows 离线禁用 dotenv、第三方 pytest 插件自动加载、缓存和字节码。首轮 API 17 通过，补充请求解析与默认根后 18 通过，再增跨盘用例。三轮均按下表顺序，存储和 Provider 计数一致。最终复验如下。
+
+| 命令 | 通过 | 跳过 | 失败 | 错误 | 耗时 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| .venv\Scripts\python -m pytest -q tests/test_p1_api.py | 19 | 0 | 0 | 0 | 2.49s |
+| .venv\Scripts\python -m pytest -q tests/test_space_store.py | 41 | 1 | 0 | 0 | 2.75s |
+| .venv\Scripts\python -m pytest -q tests/test_llm_provider.py | 37 | 0 | 0 | 0 | 3.11s |
+
+普通 symlink 因 Windows 创建权限跳过，junction 已实测。未启动主应用、运行旧路由或全量测试、前端联调、真实 Provider 请求或 POSIX 验证。未匹配路径和方法仍由框架处理。部署需预建允许根，旧测试挂账及 WO-04 流式接入仍待后续处理。未提交推送。

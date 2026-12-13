@@ -4883,6 +4883,10 @@ def chat_stream(request: ChatRequest):
     )
 
 
+from app.p1_router import router as p1_router
+
+app.include_router(p1_router)
+
 # ---------- 最小 Web UI ----------
 # 只挂在 /ui 下，和 /chat 同源：页面里的 fetch("/chat") 不需要处理跨域，
 # 也不需要任何代理配置。
