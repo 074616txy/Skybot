@@ -10,18 +10,38 @@
 """
 
 import json
+import os
+import socket
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx
 import openai
+import pytest
+
+
+@contextmanager
+def _offline_env():
+    with patch.dict(os.environ), patch("dotenv.load_dotenv", return_value=False):
+        for name in list(os.environ):
+            if name.startswith(("LLM_", "OPENAI_", "DEEPSEEK_")):
+                del os.environ[name]
+        yield
+
+
+if __name__ == "__main__" and "--live" in sys.argv[1:]:
+    import app.core.config as config
+else:
+    with _offline_env():
+        import app.core.config as config
 
 import app.agents.skybot as skybot_module
-import app.core.config as config
 import app.core.llm.registry as llm_registry
 import app.core.models as models
 from app.core.llm.errors import (
@@ -49,6 +69,44 @@ from app.core.llm.types import (
 from app.core.models import ModelCapabilities, ModelProfile
 
 PASSED: list[str] = []
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch, tmp_path):
+    def deny(*args, **kwargs):
+        pytest.fail("离线测试禁止外网")
+
+    connect = socket.socket.connect
+
+    def loopback_only(sock, address):
+        # Windows asyncio 用本机回环连接实现 socketpair。
+        if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+            return connect(sock, address)
+        deny()
+
+    with _offline_env():
+        monkeypatch.setattr(socket.socket, "connect", loopback_only)
+        monkeypatch.setattr(socket, "getaddrinfo", deny)
+        monkeypatch.setattr(config, "LLM_API_KEY", "mock")
+        monkeypatch.setattr(config, "LLM_MODEL", "mock-model")
+        monkeypatch.setattr(config, "LLM_BASE_URL", "https://api.deepseek.com")
+        for name in ("LLM_MODELS", "OPENAI_API_KEY", "OPENAI_MODEL_ID", "OPENAI_BASE_URL"):
+            monkeypatch.setattr(config, name, None)
+        monkeypatch.setattr(models, "_registry", None)
+        monkeypatch.setattr(models, "_vault_profiles", lambda ids: [])
+        for name in ("_clients", "_instances"):
+            monkeypatch.setattr(llm_registry, name, {})
+        monkeypatch.setattr(OpenAICompatibleProvider, "_record_ledger", lambda *a, **kw: None)
+        monkeypatch.setattr(skybot_module.aihot_mcp, "get_tools_definition", lambda: [])
+        import app.main as main_module
+        from app.core.session_manager import SessionManager
+        from app.memory.session_store import SessionStore
+
+        monkeypatch.setattr(main_module, "sessions", SessionManager(store=SessionStore(base_dir=tmp_path)))
+        try:
+            yield
+        finally:
+            reset_providers()
 
 
 def check(name: str, cond: bool, detail: str = ""):
@@ -876,6 +934,116 @@ def run_live_dual_provider_check():
         skybot_module.aihot_mcp.get_tools_definition = saved_tools
         for sid in live_sids:
             main_module.sessions.delete_session(sid)
+
+
+@pytest.mark.parametrize("vendor", [DeepSeekProvider, OpenAIProvider])
+@pytest.mark.parametrize("finish", ["stop", None])
+def test_vendor_delta_sequence(vendor, finish):
+    profile = _profile(provider=vendor.provider_name)
+    provider = vendor(profile)
+    chunks = [_chunk(reasoning="想"), _chunk(text="你"), _chunk(), _chunk(text="好")]
+    if finish:
+        chunks.append(_chunk(finish=finish))
+    provider._client_for = lambda p: _ScriptedClient(lambda **kw: _ScriptedStream(chunks))
+    events = list(provider.stream(LLMRequest(messages=[]), profile))
+    assert [e.type for e in events] == ["reasoning_delta", "text_delta", "text_delta", "done"]
+    assert "".join(e.text for e in events if isinstance(e, TextDeltaEvent)) == "你好"
+    # 按当前基线断言：静默 EOF 也被当作 stop，截断风险另立项。
+    assert events[-1] == StreamDoneEvent(finish_reason="stop")
+
+
+def test_interleaved_tool_fragments():
+    def piece(index, ident, name, args):
+        chunk = _chunk()
+        chunk.choices[0].delta.tool_calls = [SimpleNamespace(
+            index=index, id=ident, function=SimpleNamespace(name=name, arguments=args)
+        )]
+        return chunk
+
+    chunks = [
+        piece(1, "b", "pi", '{"x":'), piece(0, "old", "ad", '{"y":'),
+        piece(1, "b", "ng", "2}"), piece(0, "a", "d", "1}"), _chunk(finish="tool_calls"),
+    ]
+    provider, profile = _provider_with(lambda **kw: _ScriptedStream(chunks))
+    assert list(provider.stream(LLMRequest(messages=[]), profile)) == [
+        ToolCallsReadyEvent(tool_calls=[ToolCallData("a", "add", '{"y":1}'), ToolCallData("b", "ping", '{"x":2}')]),
+        StreamDoneEvent(finish_reason="tool_calls"),
+    ]
+
+
+@pytest.mark.parametrize("exc,code", [
+    (httpx.ReadTimeout("first"), "llm_timeout"),
+    (_status_error(openai.AuthenticationError, 401), "llm_auth_failed"),
+    (_status_error(openai.RateLimitError, 429), "llm_rate_limit"),
+    (openai.APIConnectionError(request=httpx.Request("POST", "https://mock.invalid")), "llm_unavailable"),
+    # 按当前基线断言：首事件前原始 ReadError 回退为通用错误。
+    (httpx.ReadError("closed"), "llm_error"),
+])
+def test_first_read_failure(exc, code):
+    create = Mock(return_value=_ScriptedStream(error_after=0, error=exc))
+    provider, profile = _provider_with(create)
+    with pytest.raises(LLMError) as caught:
+        next(provider.stream(LLMRequest(messages=[], allow_retry=False), profile))
+    assert caught.value.code == code
+    create.assert_called_once()
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_retry_budget(recover):
+    failure = httpx.ReadTimeout("first")
+    success = _ScriptedStream([_chunk(text="OK"), _chunk(finish="stop")])
+    create = Mock(side_effect=[failure, success] if recover else [failure] * 3)
+    provider, profile = _provider_with(create)
+    provider.retry_policy = RetryPolicy()
+    with patch("app.core.llm.providers.openai_compat.time.sleep") as sleep:
+        stream = provider.stream(LLMRequest(messages=[]), profile)
+        if recover:
+            assert list(stream) == [TextDeltaEvent(text="OK"), StreamDoneEvent()]
+        else:
+            with pytest.raises(LLMTimeoutError):
+                next(stream)
+        assert create.call_count == (2 if recover else 3)
+        assert sleep.call_count == create.call_count - 1
+
+
+@pytest.mark.parametrize("chunk", [_chunk(text="A"), _chunk(reasoning="R")])
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("idle"), httpx.ReadError("closed")])
+def test_interrupted_sse(monkeypatch, chunk, error):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    create = Mock(return_value=_ScriptedStream([chunk], error_after=1, error=error))
+    provider, _ = _provider_with(create)
+    monkeypatch.setattr(skybot_module, "get_provider", lambda p: provider)
+    response = TestClient(app).post("/chat/stream", json={"question": "test", "session_id": "interrupted"})
+    names = [line[6:].strip() for line in response.text.splitlines() if line.startswith("event:")]
+    assert names[-1:] == ["error"] and names.count("error") == 1 and "done" not in names
+    assert "llm_stream_interrupted" in response.text
+    create.assert_called_once()
+
+
+@pytest.mark.parametrize("ds,oa", [(True, False), (False, True), (True, True), (False, False)])
+def test_models_matrix(monkeypatch, ds, oa):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    if not ds:
+        for name in ("LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"):
+            monkeypatch.setattr(config, name, None)
+    if oa:
+        monkeypatch.setattr(config, "OPENAI_API_KEY", "mock")
+        monkeypatch.setattr(config, "OPENAI_MODEL_ID", "oa")
+    models.reset_registry()
+    response = TestClient(app).get("/models")
+    assert response.status_code == 200
+    payload = response.json()
+    # 按当前基线断言：即使全空或仅有 OpenAI，仍保留并选中 default。
+    assert payload["default"] == "default"
+    expected = [("default", "deepseek" if ds else "openai_compat")]
+    if oa:
+        expected.append(("oa", "openai"))
+    assert [(m["id"], m["provider"]) for m in payload["models"]] == expected
+    assert all(set(m) == {"id", "label", "provider"} for m in payload["models"])
 
 
 def main():
