@@ -37,6 +37,8 @@ export interface CustomProviderPresetRecord {
   maskedKey: string
   isDefault?: boolean
   modelsCount?: number
+  models?: string[]
+  enabled?: boolean
   status?: 'ok' | 'untested' | 'error'
 }
 
@@ -46,6 +48,205 @@ export interface LinkedAccountRecord {
   connected: boolean
   handle?: string
 }
+
+// ── Backend /api/p1/settings & /api/p1/usage contracts ───────────────────────
+
+export const P1_SETTINGS_ENDPOINT = '/api/p1/settings'
+export const P1_PROVIDERS_ENDPOINT = '/api/p1/settings/providers'
+export const P1_PROVIDERS_SCAN_ENDPOINT = '/api/p1/settings/providers/scan'
+export const P1_USAGE_ENDPOINT = '/api/p1/usage'
+
+export interface P1SettingsPreferences {
+  agents: {
+    default_agent: string
+    auto_update: boolean
+    strict_selected_model: boolean
+    items: Array<{ id: string; enabled: boolean; thinking: boolean; weight: number }>
+  }
+  plugins: {
+    connectors: Record<string, boolean>
+    skills: Record<string, boolean>
+    custom_plugins: Array<Record<string, unknown>>
+  }
+  appearance: {
+    theme: string
+    follow_system: boolean
+    language: 'zh' | 'en' | 'ja'
+    font_size: 'standard' | 'large' | 'xlarge'
+    reduced_motion: boolean
+    show_dynamic_island: boolean
+    sound_enabled: boolean
+  }
+  spaces: {
+    flow: Record<string, unknown>
+    studio: {
+      permission_mode: StudioPermissionLevel
+      workspace_base: string
+      [key: string]: unknown
+    }
+  }
+}
+
+export interface P1ProviderRecord {
+  id: string
+  name: string
+  base_url: string
+  api_key: string
+  models: string[]
+  enabled: boolean
+}
+
+export interface P1ProviderCreatePayload {
+  id: string
+  name: string
+  base_url: string
+  api_key: string
+  models?: string[]
+  enabled?: boolean
+}
+
+export interface P1ProviderUpdatePayload {
+  name?: string
+  base_url?: string
+  api_key?: string
+  models?: string[]
+  enabled?: boolean
+}
+
+export interface P1ProviderScanPayload {
+  base_url: string
+  api_key: string
+}
+
+export interface P1ProviderScanResponse {
+  models: string[]
+}
+
+export type P1UsageRange = '1d' | '7d' | '30d' | '90d'
+
+export interface P1UsageResponse {
+  summary: {
+    total_tokens: number
+    request_count: number
+    estimated_cost: number
+    cache_hit_rate: number
+  }
+  daily_series: Array<{
+    date: string
+    agent_id: string | null
+    model_id: string | null
+    total_tokens: number
+    request_count: number
+  }>
+  recent_calls: Array<{
+    timestamp: string
+    agent_id: string
+    model_id: string
+    total_tokens: number
+    input_tokens: number
+    cache_read_tokens: number
+  }>
+  by_agent: Array<{
+    agent_id: string
+    total_tokens: number
+    share: number
+  }>
+}
+
+async function parseP1Json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let msg = `请求失败（HTTP ${res.status}）`
+    try {
+      const body = (await res.json()) as { message?: string; detail?: string }
+      if (typeof body?.message === 'string' && body.message) msg = body.message
+      else if (typeof body?.detail === 'string' && body.detail) msg = body.detail
+    } catch {
+      // ignore non-json error body
+    }
+    throw new Error(msg)
+  }
+  return (await res.json()) as T
+}
+
+export async function fetchP1SettingsApi(): Promise<P1SettingsPreferences> {
+  const res = await fetch(P1_SETTINGS_ENDPOINT)
+  return parseP1Json<P1SettingsPreferences>(res)
+}
+
+export async function updateP1SettingsApi(
+  changes: Record<string, unknown>,
+): Promise<P1SettingsPreferences> {
+  const res = await fetch(P1_SETTINGS_ENDPOINT, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+  return parseP1Json<P1SettingsPreferences>(res)
+}
+
+export async function fetchP1ProvidersApi(): Promise<P1ProviderRecord[]> {
+  const res = await fetch(P1_PROVIDERS_ENDPOINT)
+  return parseP1Json<P1ProviderRecord[]>(res)
+}
+
+export async function createP1ProviderApi(
+  payload: P1ProviderCreatePayload,
+): Promise<P1ProviderRecord> {
+  const res = await fetch(P1_PROVIDERS_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: payload.id,
+      name: payload.name,
+      base_url: payload.base_url,
+      api_key: payload.api_key,
+      models: payload.models ?? [],
+      enabled: payload.enabled ?? true,
+    }),
+  })
+  return parseP1Json<P1ProviderRecord>(res)
+}
+
+export async function updateP1ProviderApi(
+  providerId: string,
+  changes: P1ProviderUpdatePayload,
+): Promise<P1ProviderRecord> {
+  const res = await fetch(`${P1_PROVIDERS_ENDPOINT}/${encodeURIComponent(providerId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+  return parseP1Json<P1ProviderRecord>(res)
+}
+
+export async function deleteP1ProviderApi(
+  providerId: string,
+): Promise<{ deleted: boolean }> {
+  const res = await fetch(`${P1_PROVIDERS_ENDPOINT}/${encodeURIComponent(providerId)}`, {
+    method: 'DELETE',
+  })
+  return parseP1Json<{ deleted: boolean }>(res)
+}
+
+export async function scanP1ProviderApi(
+  payload: P1ProviderScanPayload,
+): Promise<P1ProviderScanResponse> {
+  const res = await fetch(P1_PROVIDERS_SCAN_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseP1Json<P1ProviderScanResponse>(res)
+}
+
+export async function fetchP1UsageApi(
+  range: P1UsageRange = '7d',
+): Promise<P1UsageResponse> {
+  const res = await fetch(`${P1_USAGE_ENDPOINT}?range=${encodeURIComponent(range)}`)
+  return parseP1Json<P1UsageResponse>(res)
+}
+
+// ── Persisted store state ────────────────────────────────────────────────────
 
 export interface SettingsPersistedState {
   // 1. Agents
@@ -204,15 +405,166 @@ function saveLocalSettings(state: SettingsPersistedState): void {
   }
 }
 
+const VALID_THEMES: ReadonlySet<string> = new Set<AppearanceThemeId>([
+  'light', 'solarized', 'dark', 'darcula', 'one-dark', 'dracula', 'nord', 'tokyo-night',
+])
+
+function buildP1PreferencesPatch(
+  patch: Partial<SettingsPersistedState>,
+  fullState: SettingsPersistedState,
+): Record<string, unknown> | null {
+  const payload: Record<string, unknown> = {}
+
+  const agentsPatch: Record<string, unknown> = {}
+  if (patch.defaultAgentId !== undefined && patch.defaultAgentId.trim()) {
+    agentsPatch.default_agent = patch.defaultAgentId.trim()
+  }
+  if (patch.autoUpdateAgents !== undefined) {
+    agentsPatch.auto_update = Boolean(patch.autoUpdateAgents)
+  }
+  if (patch.strictSelectedModel !== undefined) {
+    agentsPatch.strict_selected_model = Boolean(patch.strictSelectedModel)
+  }
+  if (patch.agentOverrides !== undefined) {
+    agentsPatch.items = Object.entries(fullState.agentOverrides)
+      .filter(([id]) => id.trim().length > 0)
+      .map(([id, item], idx) => ({
+        id: id.trim(),
+        enabled: Boolean(item.menuVisible),
+        thinking: Boolean(item.thinkingEnabled),
+        weight: idx,
+      }))
+  }
+  if (Object.keys(agentsPatch).length > 0) payload.agents = agentsPatch
+
+  const pluginsPatch: Record<string, unknown> = {}
+  if (patch.builtinPluginEnabled !== undefined || patch.connectedPopularPlugins !== undefined) {
+    pluginsPatch.connectors = {
+      ...fullState.builtinPluginEnabled,
+      ...fullState.connectedPopularPlugins,
+    }
+  }
+  if (Object.keys(pluginsPatch).length > 0) payload.plugins = pluginsPatch
+
+  const appearancePatch: Record<string, unknown> = {}
+  if (patch.themeId !== undefined) appearancePatch.theme = patch.themeId
+  if (patch.followSystem !== undefined) appearancePatch.follow_system = Boolean(patch.followSystem)
+  if (patch.language !== undefined) appearancePatch.language = patch.language
+  if (patch.fontSize !== undefined) appearancePatch.font_size = patch.fontSize
+  if (patch.motion !== undefined) appearancePatch.reduced_motion = patch.motion === 'reduced'
+  if (patch.showDynamicIsland !== undefined) appearancePatch.show_dynamic_island = Boolean(patch.showDynamicIsland)
+  if (patch.taskNotifySound !== undefined) appearancePatch.sound_enabled = Boolean(patch.taskNotifySound)
+  if (Object.keys(appearancePatch).length > 0) payload.appearance = appearancePatch
+
+  const spacesPatch: Record<string, unknown> = {}
+  if (patch.flowDefaultModel !== undefined || patch.flowAutoMemoryDigest !== undefined) {
+    spacesPatch.flow = {
+      default_model: fullState.flowDefaultModel,
+      auto_memory_digest: fullState.flowAutoMemoryDigest,
+    }
+  }
+  if (patch.studioDefaultPermission !== undefined || patch.studioWorkspaceBase !== undefined) {
+    const studioPatch: Record<string, unknown> = {}
+    if (patch.studioDefaultPermission !== undefined) {
+      studioPatch.permission_mode = patch.studioDefaultPermission
+    }
+    if (patch.studioWorkspaceBase !== undefined) {
+      studioPatch.workspace_base = patch.studioWorkspaceBase
+    }
+    spacesPatch.studio = studioPatch
+  }
+  if (Object.keys(spacesPatch).length > 0) payload.spaces = spacesPatch
+
+  return Object.keys(payload).length > 0 ? payload : null
+}
+
+function mapP1PreferencesToLocalPatch(
+  remote: P1SettingsPreferences,
+  current: SettingsPersistedState,
+): Partial<SettingsPersistedState> {
+  const next: Partial<SettingsPersistedState> = {}
+
+  if (remote.agents) {
+    if (remote.agents.default_agent) next.defaultAgentId = remote.agents.default_agent
+    next.autoUpdateAgents = Boolean(remote.agents.auto_update)
+    next.strictSelectedModel = Boolean(remote.agents.strict_selected_model)
+    if (Array.isArray(remote.agents.items) && remote.agents.items.length > 0) {
+      const merged = { ...current.agentOverrides }
+      for (const item of remote.agents.items) {
+        const prev = merged[item.id] ?? {
+          sourceMode: 'local_account' as AgentSourceMode,
+          thinkingEnabled: false,
+          menuVisible: true,
+        }
+        merged[item.id] = {
+          ...prev,
+          menuVisible: Boolean(item.enabled),
+          thinkingEnabled: Boolean(item.thinking),
+        }
+      }
+      next.agentOverrides = merged
+    }
+  }
+
+  if (remote.plugins?.connectors && typeof remote.plugins.connectors === 'object') {
+    const builtinNext = { ...current.builtinPluginEnabled }
+    const popularNext = { ...current.connectedPopularPlugins }
+    for (const [k, v] of Object.entries(remote.plugins.connectors)) {
+      if (k.startsWith('pop-')) popularNext[k] = Boolean(v)
+      else builtinNext[k] = Boolean(v)
+    }
+    next.builtinPluginEnabled = builtinNext
+    next.connectedPopularPlugins = popularNext
+  }
+
+  if (remote.appearance) {
+    if (VALID_THEMES.has(remote.appearance.theme)) {
+      next.themeId = remote.appearance.theme as AppearanceThemeId
+    }
+    next.followSystem = Boolean(remote.appearance.follow_system)
+    if (remote.appearance.language === 'zh' || remote.appearance.language === 'en' || remote.appearance.language === 'ja') {
+      next.language = remote.appearance.language
+    }
+    if (remote.appearance.font_size === 'standard' || remote.appearance.font_size === 'large' || remote.appearance.font_size === 'xlarge') {
+      next.fontSize = remote.appearance.font_size
+    }
+    next.motion = remote.appearance.reduced_motion ? 'reduced' : 'standard'
+    next.showDynamicIsland = Boolean(remote.appearance.show_dynamic_island)
+    next.taskNotifySound = Boolean(remote.appearance.sound_enabled)
+  }
+
+  if (remote.spaces?.flow && typeof remote.spaces.flow === 'object') {
+    const f = remote.spaces.flow
+    if (typeof f.default_model === 'string') next.flowDefaultModel = f.default_model
+    if (typeof f.auto_memory_digest === 'boolean') next.flowAutoMemoryDigest = f.auto_memory_digest
+  }
+
+  if (remote.spaces?.studio) {
+    if (typeof remote.spaces.studio.workspace_base === 'string') {
+      next.studioWorkspaceBase = remote.spaces.studio.workspace_base
+    }
+    if (remote.spaces.studio.permission_mode) {
+      next.studioDefaultPermission = remote.spaces.studio.permission_mode
+    }
+  }
+
+  return next
+}
+
 let remoteSyncSupported: boolean | null = null
 
-async function trySyncRemoteSettings(patch: Partial<SettingsPersistedState>): Promise<void> {
+async function trySyncRemoteSettings(
+  patch: Partial<SettingsPersistedState>,
+  fullState: SettingsPersistedState,
+): Promise<void> {
   if (remoteSyncSupported === false) return
+  const p1Patch = buildP1PreferencesPatch(patch, fullState)
+  if (!p1Patch) return
   try {
-    const res = await fetch('/api/settings', {
-      method: 'PATCH',
+    const res = await fetch(P1_SETTINGS_ENDPOINT, {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
+      body: JSON.stringify(p1Patch),
     })
     if (res.status === 404 || res.status === 405) {
       remoteSyncSupported = false
@@ -270,12 +622,20 @@ function extractPersisted(s: SettingsStoreState): SettingsPersistedState {
 
 export interface SettingsStoreState extends SettingsPersistedState {
   hydratedFromRemote: boolean
+  p1Providers: P1ProviderRecord[]
+  p1Usage: P1UsageResponse | null
   updateSettings: (patch: Partial<SettingsPersistedState>) => void
   setAgentOverride: (agentId: string, patch: Partial<AgentRowOverride>) => void
   toggleBuiltinPlugin: (id: string) => void
   togglePopularPlugin: (id: string) => void
   toggleLinkedAccount: (id: LinkedAccountRecord['id']) => void
   hydrateFromRemote: () => Promise<void>
+  loadP1Providers: () => Promise<P1ProviderRecord[]>
+  addP1Provider: (payload: P1ProviderCreatePayload) => Promise<P1ProviderRecord>
+  editP1Provider: (providerId: string, changes: P1ProviderUpdatePayload) => Promise<P1ProviderRecord>
+  removeP1Provider: (providerId: string) => Promise<void>
+  scanP1Provider: (payload: P1ProviderScanPayload) => Promise<string[]>
+  loadP1Usage: (range?: P1UsageRange) => Promise<P1UsageResponse | null>
   exportConfigPackage: () => string
   importConfigPackage: (jsonText: string) => { ok: boolean; error?: string }
 }
@@ -285,14 +645,20 @@ const initial = loadLocalSettings()
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   ...initial,
   hydratedFromRemote: false,
+  p1Providers: [],
+  p1Usage: null,
 
   updateSettings: (patch) => {
+    let nextSnapshot: SettingsPersistedState | null = null
     set(state => {
       const next = { ...state, ...patch }
-      saveLocalSettings(extractPersisted(next))
+      nextSnapshot = extractPersisted(next)
+      saveLocalSettings(nextSnapshot)
       return patch
     })
-    void trySyncRemoteSettings(patch)
+    if (nextSnapshot) {
+      void trySyncRemoteSettings(patch, nextSnapshot)
+    }
   },
 
   setAgentOverride: (agentId, patch) => {
@@ -340,7 +706,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   hydrateFromRemote: async () => {
     if (get().hydratedFromRemote || remoteSyncSupported === false) return
     try {
-      const res = await fetch('/api/settings')
+      const res = await fetch(P1_SETTINGS_ENDPOINT)
       if (res.status === 404 || res.status === 405) {
         remoteSyncSupported = false
         set({ hydratedFromRemote: true })
@@ -351,14 +717,57 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         return
       }
       remoteSyncSupported = true
-      const data = (await res.json()) as Partial<SettingsPersistedState>
+      const data = (await res.json()) as P1SettingsPreferences
       set(state => {
-        const merged = { ...state, ...data, hydratedFromRemote: true }
+        const mapped = mapP1PreferencesToLocalPatch(data, extractPersisted(state))
+        const merged = { ...state, ...mapped, hydratedFromRemote: true }
         saveLocalSettings(extractPersisted(merged))
         return merged
       })
     } catch {
       set({ hydratedFromRemote: true })
+    }
+  },
+
+  loadP1Providers: async () => {
+    const list = await fetchP1ProvidersApi()
+    set({ p1Providers: list })
+    return list
+  },
+
+  addP1Provider: async (payload) => {
+    const created = await createP1ProviderApi(payload)
+    set(s => ({ p1Providers: [...s.p1Providers.filter(p => p.id !== created.id), created] }))
+    return created
+  },
+
+  editP1Provider: async (providerId, changes) => {
+    const updated = await updateP1ProviderApi(providerId, changes)
+    set(s => ({
+      p1Providers: s.p1Providers.map(p => (p.id === providerId ? updated : p)),
+    }))
+    return updated
+  },
+
+  removeP1Provider: async (providerId) => {
+    await deleteP1ProviderApi(providerId)
+    set(s => ({
+      p1Providers: s.p1Providers.filter(p => p.id !== providerId),
+    }))
+  },
+
+  scanP1Provider: async (payload) => {
+    const res = await scanP1ProviderApi(payload)
+    return res.models ?? []
+  },
+
+  loadP1Usage: async (range = '7d') => {
+    try {
+      const data = await fetchP1UsageApi(range)
+      set({ p1Usage: data })
+      return data
+    } catch {
+      return null
     }
   },
 

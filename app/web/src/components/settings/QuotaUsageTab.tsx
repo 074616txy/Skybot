@@ -24,6 +24,7 @@ import type {
   UsageCallRecord,
   UsageStatsResponse,
 } from '../../types/api'
+import { useSettingsStore, type P1UsageRange } from '../../stores/settingsStore'
 import {
   MiraButton,
   MiraCard,
@@ -71,6 +72,9 @@ export function QuotaUsageTab() {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null)
 
+  const p1Usage = useSettingsStore(s => s.p1Usage)
+  const loadP1Usage = useSettingsStore(s => s.loadP1Usage)
+
   const [quota, setQuota] = useState<ChannelQuotaSummary | null>(null)
   const [stats, setStats] = useState<UsageStatsResponse | null>(null)
   const [calls, setCalls] = useState<UsageCallRecord[]>([])
@@ -80,6 +84,7 @@ export function QuotaUsageTab() {
   const refreshAll = useCallback(async () => {
     setLoading(true)
     try {
+      const p1Range = `${range}d` as P1UsageRange
       const params = {
         days: Number(range),
         channel: channelFilter === 'all' ? undefined : channelFilter,
@@ -89,6 +94,7 @@ export function QuotaUsageTab() {
         fetchQuotaSummary().catch(() => null),
         fetchUsageStats(params).catch(() => null),
         fetchUsageCalls({ ...params, limit: 15, offset: 0 }).catch(() => null),
+        loadP1Usage(p1Range),
       ])
       if (q) setQuota(q)
       if (s) setStats(s)
@@ -96,7 +102,7 @@ export function QuotaUsageTab() {
     } finally {
       setLoading(false)
     }
-  }, [range, channelFilter, dimension])
+  }, [range, channelFilter, dimension, loadP1Usage])
 
   useEffect(() => {
     void refreshAll()
@@ -115,13 +121,51 @@ export function QuotaUsageTab() {
     }
   }
 
-  const totalTokens = stats?.summary.total_tokens ?? 0
-  const cacheHitRate = stats?.summary.cache_hit_rate ?? 0
-  const estimatedCost = stats?.summary.estimated_cost_usd ?? 0
-  const callCount = stats?.summary.call_count ?? 0
+  const useP1Data = Boolean(p1Usage && (p1Usage.summary.request_count > 0 || !stats || stats.summary.call_count === 0))
+  const totalTokens = useP1Data ? (p1Usage?.summary.total_tokens ?? 0) : (stats?.summary.total_tokens ?? 0)
+  const cacheHitRate = useP1Data ? ((p1Usage?.summary.cache_hit_rate ?? 0) * 100) : (stats?.summary.cache_hit_rate ?? 0)
+  const estimatedCost = useP1Data ? (p1Usage?.summary.estimated_cost ?? 0) : (stats?.summary.estimated_cost_usd ?? 0)
+  const callCount = useP1Data ? (p1Usage?.summary.request_count ?? 0) : (stats?.summary.call_count ?? 0)
 
-  // 组装趋势图数据
+  // 组装趋势图数据（优先支持 /api/p1/usage 返回的 daily_series）
   const chartData = useMemo<{ points: ChartPoint[]; maxVal: number; legend: Array<{ key: string; color: string }> }>(() => {
+    if (useP1Data && p1Usage && p1Usage.daily_series.length > 0) {
+      const byDate = new Map<string, Record<string, number>>()
+      const keysSet = new Set<string>()
+      for (const row of p1Usage.daily_series) {
+        const d = row.date.length >= 10 ? row.date.slice(5).replace('-', '/') : row.date
+        const bucket = byDate.get(d) ?? {}
+        if (row.total_tokens > 0) {
+          const dimKey = dimension === 'model'
+            ? (row.model_id || 'default')
+            : (row.agent_id || 'skybot')
+          keysSet.add(dimKey)
+          bucket[dimKey] = (bucket[dimKey] ?? 0) + row.total_tokens
+        }
+        byDate.set(d, bucket)
+      }
+      const keys = Array.from(keysSet).slice(0, 6)
+      const colorMap = new Map<string, string>()
+      keys.forEach((k, i) => colorMap.set(k, SERIES_COLORS[i % SERIES_COLORS.length]))
+
+      let maxVal = 1
+      const points: ChartPoint[] = Array.from(byDate.entries()).map(([date, bucket]) => {
+        const segments = keys.map(k => ({
+          key: k,
+          value: Math.max(0, bucket[k] ?? 0),
+          color: colorMap.get(k) ?? SERIES_COLORS[0],
+        }))
+        const total = segments.reduce((acc, s) => acc + s.value, 0)
+        if (total > maxVal) maxVal = total
+        return { date, total, segments }
+      })
+      return {
+        points,
+        maxVal,
+        legend: keys.map(k => ({ key: k, color: colorMap.get(k) ?? SERIES_COLORS[0] })),
+      }
+    }
+
     const rawTrend = stats?.trend ?? []
     if (rawTrend.length === 0) {
       return { points: [], maxVal: 1, legend: [] }
@@ -171,10 +215,20 @@ export function QuotaUsageTab() {
       maxVal,
       legend: keys.map(k => ({ key: k, color: colorMap.get(k) ?? SERIES_COLORS[0] })),
     }
-  }, [stats, dimension])
+  }, [useP1Data, p1Usage, stats, dimension])
 
   // 智能体占比排行
   const breakdownRows = useMemo(() => {
+    if (useP1Data && p1Usage && p1Usage.by_agent.length > 0) {
+      return p1Usage.by_agent.slice(0, 6).map((row, idx) => ({
+        key: row.agent_id,
+        label: row.agent_id,
+        tokens: row.total_tokens,
+        pct: Math.round(row.share * 1000) / 10,
+        cost: 0,
+        color: SERIES_COLORS[idx % SERIES_COLORS.length],
+      }))
+    }
     const rows = stats?.breakdown ?? []
     const sum = rows.reduce((a, b) => a + (b.total_tokens || 0), 0) || 1
     return rows.slice(0, 6).map((row, idx) => ({
@@ -185,7 +239,36 @@ export function QuotaUsageTab() {
       cost: row.estimated_cost_usd,
       color: SERIES_COLORS[idx % SERIES_COLORS.length],
     }))
-  }, [stats])
+  }, [useP1Data, p1Usage, stats])
+
+  const displayCalls = useMemo(() => {
+    if (useP1Data && p1Usage && p1Usage.recent_calls.length > 0) {
+      return p1Usage.recent_calls.map((c, i) => ({
+        id: `p1-${i}-${c.timestamp}`,
+        timestamp: c.timestamp,
+        botName: c.agent_id || 'skybot',
+        modelId: c.model_id || 'default',
+        totalTokens: c.total_tokens,
+        inputTokens: c.input_tokens,
+        outputTokens: Math.max(0, c.total_tokens - c.input_tokens),
+        cacheReadTokens: c.cache_read_tokens,
+        cost: 0,
+        channel: 'p1',
+      }))
+    }
+    return calls.map(c => ({
+      id: c.call_id,
+      timestamp: c.timestamp,
+      botName: c.bot_name || c.bot_id || '默认助手',
+      modelId: c.model_id,
+      totalTokens: c.total_tokens,
+      inputTokens: c.input_tokens,
+      outputTokens: c.output_tokens,
+      cacheReadTokens: c.cache_read_tokens,
+      cost: c.estimated_cost_usd,
+      channel: c.channel,
+    }))
+  }, [useP1Data, p1Usage, calls])
 
   const localAgents = quota?.local_cli.agents ?? []
   const defaultChannel = quota?.default_channel ?? 'local_cli'
@@ -605,20 +688,20 @@ export function QuotaUsageTab() {
 
         {/* 调用明细列表 */}
         <div>
-          <MiraSectionTitle title="最近调用明细" badge={`${calls.length} 条`} />
+          <MiraSectionTitle title="最近调用明细" badge={`${displayCalls.length} 条`} />
           <MiraCard className="overflow-hidden divide-y divide-white/[0.06]">
-            {calls.length === 0 ? (
+            {displayCalls.length === 0 ? (
               <div className="px-5 py-8 text-center text-[12.5px] text-[#8B92A0]">
                 暂无调用明细记录
               </div>
             ) : (
-              calls.map(c => {
-                const open = expandedCallId === c.call_id
+              displayCalls.map(c => {
+                const open = expandedCallId === c.id
                 return (
-                  <div key={c.call_id} className="hover:bg-white/[0.02] transition-colors">
+                  <div key={c.id} className="hover:bg-white/[0.02] transition-colors">
                     <button
                       type="button"
-                      onClick={() => setExpandedCallId(open ? null : c.call_id)}
+                      onClick={() => setExpandedCallId(open ? null : c.id)}
                       className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -627,22 +710,22 @@ export function QuotaUsageTab() {
                           {formatShortTime(c.timestamp)}
                         </span>
                         <span className="text-[12.5px] text-[#E5E7EB] truncate">
-                          {c.bot_name || c.bot_id || '默认助手'}
+                          {c.botName}
                         </span>
                         <span className="text-[11.5px] font-mono text-[#8B92A0] truncate">
-                          {c.model_id}
+                          {c.modelId}
                         </span>
                       </div>
                       <div className="flex items-center gap-4 shrink-0 font-mono text-[12px]">
-                        <span className="text-[#E5E7EB]">{formatTokens(c.total_tokens)}</span>
-                        <span className="text-[#9CA3AF]">${formatCost(c.estimated_cost_usd)}</span>
+                        <span className="text-[#E5E7EB]">{formatTokens(c.totalTokens)}</span>
+                        <span className="text-[#9CA3AF]">${formatCost(c.cost)}</span>
                       </div>
                     </button>
                     {open && (
                       <div className="px-5 pb-3 pt-1 bg-[#1B1F25]/60 text-[11.5px] text-[#9CA3AF] grid grid-cols-2 md:grid-cols-4 gap-2 font-mono">
-                        <div>输入：{c.input_tokens}</div>
-                        <div>输出：{c.output_tokens}</div>
-                        <div>缓存读：{c.cache_read_tokens}</div>
+                        <div>输入：{c.inputTokens}</div>
+                        <div>输出：{c.outputTokens}</div>
+                        <div>缓存读：{c.cacheReadTokens}</div>
                         <div>通道：{c.channel}</div>
                       </div>
                     )}

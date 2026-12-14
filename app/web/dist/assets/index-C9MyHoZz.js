@@ -30937,6 +30937,68 @@ function StudioLaunchCard({
     }
   );
 }
+const P1_SETTINGS_ENDPOINT = "/api/p1/settings";
+const P1_PROVIDERS_ENDPOINT = "/api/p1/settings/providers";
+const P1_PROVIDERS_SCAN_ENDPOINT = "/api/p1/settings/providers/scan";
+const P1_USAGE_ENDPOINT = "/api/p1/usage";
+async function parseP1Json(res) {
+  if (!res.ok) {
+    let msg = `请求失败（HTTP ${res.status}）`;
+    try {
+      const body = await res.json();
+      if (typeof (body == null ? void 0 : body.message) === "string" && body.message) msg = body.message;
+      else if (typeof (body == null ? void 0 : body.detail) === "string" && body.detail) msg = body.detail;
+    } catch {
+    }
+    throw new Error(msg);
+  }
+  return await res.json();
+}
+async function fetchP1ProvidersApi() {
+  const res = await fetch(P1_PROVIDERS_ENDPOINT);
+  return parseP1Json(res);
+}
+async function createP1ProviderApi(payload) {
+  const res = await fetch(P1_PROVIDERS_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: payload.id,
+      name: payload.name,
+      base_url: payload.base_url,
+      api_key: payload.api_key,
+      models: payload.models ?? [],
+      enabled: payload.enabled ?? true
+    })
+  });
+  return parseP1Json(res);
+}
+async function updateP1ProviderApi(providerId, changes) {
+  const res = await fetch(`${P1_PROVIDERS_ENDPOINT}/${encodeURIComponent(providerId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes)
+  });
+  return parseP1Json(res);
+}
+async function deleteP1ProviderApi(providerId) {
+  const res = await fetch(`${P1_PROVIDERS_ENDPOINT}/${encodeURIComponent(providerId)}`, {
+    method: "DELETE"
+  });
+  return parseP1Json(res);
+}
+async function scanP1ProviderApi(payload) {
+  const res = await fetch(P1_PROVIDERS_SCAN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  return parseP1Json(res);
+}
+async function fetchP1UsageApi(range = "7d") {
+  const res = await fetch(`${P1_USAGE_ENDPOINT}?range=${encodeURIComponent(range)}`);
+  return parseP1Json(res);
+}
 const STORAGE_KEY = "skybot.settings.fe04.v1";
 const DEFAULT_SETTINGS_STATE = {
   defaultAgentId: "claude",
@@ -31026,14 +31088,148 @@ function saveLocalSettings(state) {
   } catch {
   }
 }
+const VALID_THEMES = /* @__PURE__ */ new Set([
+  "light",
+  "solarized",
+  "dark",
+  "darcula",
+  "one-dark",
+  "dracula",
+  "nord",
+  "tokyo-night"
+]);
+function buildP1PreferencesPatch(patch, fullState) {
+  const payload = {};
+  const agentsPatch = {};
+  if (patch.defaultAgentId !== void 0 && patch.defaultAgentId.trim()) {
+    agentsPatch.default_agent = patch.defaultAgentId.trim();
+  }
+  if (patch.autoUpdateAgents !== void 0) {
+    agentsPatch.auto_update = Boolean(patch.autoUpdateAgents);
+  }
+  if (patch.strictSelectedModel !== void 0) {
+    agentsPatch.strict_selected_model = Boolean(patch.strictSelectedModel);
+  }
+  if (patch.agentOverrides !== void 0) {
+    agentsPatch.items = Object.entries(fullState.agentOverrides).filter(([id]) => id.trim().length > 0).map(([id, item], idx) => ({
+      id: id.trim(),
+      enabled: Boolean(item.menuVisible),
+      thinking: Boolean(item.thinkingEnabled),
+      weight: idx
+    }));
+  }
+  if (Object.keys(agentsPatch).length > 0) payload.agents = agentsPatch;
+  const pluginsPatch = {};
+  if (patch.builtinPluginEnabled !== void 0 || patch.connectedPopularPlugins !== void 0) {
+    pluginsPatch.connectors = {
+      ...fullState.builtinPluginEnabled,
+      ...fullState.connectedPopularPlugins
+    };
+  }
+  if (Object.keys(pluginsPatch).length > 0) payload.plugins = pluginsPatch;
+  const appearancePatch = {};
+  if (patch.themeId !== void 0) appearancePatch.theme = patch.themeId;
+  if (patch.followSystem !== void 0) appearancePatch.follow_system = Boolean(patch.followSystem);
+  if (patch.language !== void 0) appearancePatch.language = patch.language;
+  if (patch.fontSize !== void 0) appearancePatch.font_size = patch.fontSize;
+  if (patch.motion !== void 0) appearancePatch.reduced_motion = patch.motion === "reduced";
+  if (patch.showDynamicIsland !== void 0) appearancePatch.show_dynamic_island = Boolean(patch.showDynamicIsland);
+  if (patch.taskNotifySound !== void 0) appearancePatch.sound_enabled = Boolean(patch.taskNotifySound);
+  if (Object.keys(appearancePatch).length > 0) payload.appearance = appearancePatch;
+  const spacesPatch = {};
+  if (patch.flowDefaultModel !== void 0 || patch.flowAutoMemoryDigest !== void 0) {
+    spacesPatch.flow = {
+      default_model: fullState.flowDefaultModel,
+      auto_memory_digest: fullState.flowAutoMemoryDigest
+    };
+  }
+  if (patch.studioDefaultPermission !== void 0 || patch.studioWorkspaceBase !== void 0) {
+    const studioPatch = {};
+    if (patch.studioDefaultPermission !== void 0) {
+      studioPatch.permission_mode = patch.studioDefaultPermission;
+    }
+    if (patch.studioWorkspaceBase !== void 0) {
+      studioPatch.workspace_base = patch.studioWorkspaceBase;
+    }
+    spacesPatch.studio = studioPatch;
+  }
+  if (Object.keys(spacesPatch).length > 0) payload.spaces = spacesPatch;
+  return Object.keys(payload).length > 0 ? payload : null;
+}
+function mapP1PreferencesToLocalPatch(remote, current) {
+  var _a, _b, _c;
+  const next = {};
+  if (remote.agents) {
+    if (remote.agents.default_agent) next.defaultAgentId = remote.agents.default_agent;
+    next.autoUpdateAgents = Boolean(remote.agents.auto_update);
+    next.strictSelectedModel = Boolean(remote.agents.strict_selected_model);
+    if (Array.isArray(remote.agents.items) && remote.agents.items.length > 0) {
+      const merged = { ...current.agentOverrides };
+      for (const item of remote.agents.items) {
+        const prev = merged[item.id] ?? {
+          sourceMode: "local_account",
+          thinkingEnabled: false,
+          menuVisible: true
+        };
+        merged[item.id] = {
+          ...prev,
+          menuVisible: Boolean(item.enabled),
+          thinkingEnabled: Boolean(item.thinking)
+        };
+      }
+      next.agentOverrides = merged;
+    }
+  }
+  if (((_a = remote.plugins) == null ? void 0 : _a.connectors) && typeof remote.plugins.connectors === "object") {
+    const builtinNext = { ...current.builtinPluginEnabled };
+    const popularNext = { ...current.connectedPopularPlugins };
+    for (const [k, v] of Object.entries(remote.plugins.connectors)) {
+      if (k.startsWith("pop-")) popularNext[k] = Boolean(v);
+      else builtinNext[k] = Boolean(v);
+    }
+    next.builtinPluginEnabled = builtinNext;
+    next.connectedPopularPlugins = popularNext;
+  }
+  if (remote.appearance) {
+    if (VALID_THEMES.has(remote.appearance.theme)) {
+      next.themeId = remote.appearance.theme;
+    }
+    next.followSystem = Boolean(remote.appearance.follow_system);
+    if (remote.appearance.language === "zh" || remote.appearance.language === "en" || remote.appearance.language === "ja") {
+      next.language = remote.appearance.language;
+    }
+    if (remote.appearance.font_size === "standard" || remote.appearance.font_size === "large" || remote.appearance.font_size === "xlarge") {
+      next.fontSize = remote.appearance.font_size;
+    }
+    next.motion = remote.appearance.reduced_motion ? "reduced" : "standard";
+    next.showDynamicIsland = Boolean(remote.appearance.show_dynamic_island);
+    next.taskNotifySound = Boolean(remote.appearance.sound_enabled);
+  }
+  if (((_b = remote.spaces) == null ? void 0 : _b.flow) && typeof remote.spaces.flow === "object") {
+    const f = remote.spaces.flow;
+    if (typeof f.default_model === "string") next.flowDefaultModel = f.default_model;
+    if (typeof f.auto_memory_digest === "boolean") next.flowAutoMemoryDigest = f.auto_memory_digest;
+  }
+  if ((_c = remote.spaces) == null ? void 0 : _c.studio) {
+    if (typeof remote.spaces.studio.workspace_base === "string") {
+      next.studioWorkspaceBase = remote.spaces.studio.workspace_base;
+    }
+    if (remote.spaces.studio.permission_mode) {
+      next.studioDefaultPermission = remote.spaces.studio.permission_mode;
+    }
+  }
+  return next;
+}
 let remoteSyncSupported = null;
-async function trySyncRemoteSettings(patch) {
+async function trySyncRemoteSettings(patch, fullState) {
   if (remoteSyncSupported === false) return;
+  const p1Patch = buildP1PreferencesPatch(patch, fullState);
+  if (!p1Patch) return;
   try {
-    const res = await fetch("/api/settings", {
-      method: "PATCH",
+    const res = await fetch(P1_SETTINGS_ENDPOINT, {
+      method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch)
+      body: JSON.stringify(p1Patch)
     });
     if (res.status === 404 || res.status === 405) {
       remoteSyncSupported = false;
@@ -31090,13 +31286,19 @@ const initial = loadLocalSettings();
 const useSettingsStore = create((set, get) => ({
   ...initial,
   hydratedFromRemote: false,
+  p1Providers: [],
+  p1Usage: null,
   updateSettings: (patch) => {
+    let nextSnapshot = null;
     set((state) => {
       const next = { ...state, ...patch };
-      saveLocalSettings(extractPersisted(next));
+      nextSnapshot = extractPersisted(next);
+      saveLocalSettings(nextSnapshot);
       return patch;
     });
-    void trySyncRemoteSettings(patch);
+    if (nextSnapshot) {
+      void trySyncRemoteSettings(patch, nextSnapshot);
+    }
   },
   setAgentOverride: (agentId, patch) => {
     const prev = get().agentOverrides[agentId] ?? {
@@ -31137,7 +31339,7 @@ const useSettingsStore = create((set, get) => ({
   hydrateFromRemote: async () => {
     if (get().hydratedFromRemote || remoteSyncSupported === false) return;
     try {
-      const res = await fetch("/api/settings");
+      const res = await fetch(P1_SETTINGS_ENDPOINT);
       if (res.status === 404 || res.status === 405) {
         remoteSyncSupported = false;
         set({ hydratedFromRemote: true });
@@ -31150,12 +31352,49 @@ const useSettingsStore = create((set, get) => ({
       remoteSyncSupported = true;
       const data = await res.json();
       set((state) => {
-        const merged = { ...state, ...data, hydratedFromRemote: true };
+        const mapped = mapP1PreferencesToLocalPatch(data, extractPersisted(state));
+        const merged = { ...state, ...mapped, hydratedFromRemote: true };
         saveLocalSettings(extractPersisted(merged));
         return merged;
       });
     } catch {
       set({ hydratedFromRemote: true });
+    }
+  },
+  loadP1Providers: async () => {
+    const list = await fetchP1ProvidersApi();
+    set({ p1Providers: list });
+    return list;
+  },
+  addP1Provider: async (payload) => {
+    const created = await createP1ProviderApi(payload);
+    set((s) => ({ p1Providers: [...s.p1Providers.filter((p) => p.id !== created.id), created] }));
+    return created;
+  },
+  editP1Provider: async (providerId, changes) => {
+    const updated = await updateP1ProviderApi(providerId, changes);
+    set((s) => ({
+      p1Providers: s.p1Providers.map((p) => p.id === providerId ? updated : p)
+    }));
+    return updated;
+  },
+  removeP1Provider: async (providerId) => {
+    await deleteP1ProviderApi(providerId);
+    set((s) => ({
+      p1Providers: s.p1Providers.filter((p) => p.id !== providerId)
+    }));
+  },
+  scanP1Provider: async (payload) => {
+    const res = await scanP1ProviderApi(payload);
+    return res.models ?? [];
+  },
+  loadP1Usage: async (range = "7d") => {
+    try {
+      const data = await fetchP1UsageApi(range);
+      set({ p1Usage: data });
+      return data;
+    } catch {
+      return null;
     }
   },
   exportConfigPackage: () => {
@@ -44512,7 +44751,13 @@ function maskKey(raw) {
 function ModelsTab() {
   const defaultProviderId = useSettingsStore((s) => s.defaultProviderId);
   const localProviders = useSettingsStore((s) => s.localProviders);
+  const p1Providers = useSettingsStore((s) => s.p1Providers);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const loadP1Providers = useSettingsStore((s) => s.loadP1Providers);
+  const addP1Provider = useSettingsStore((s) => s.addP1Provider);
+  const editP1Provider = useSettingsStore((s) => s.editP1Provider);
+  const removeP1Provider = useSettingsStore((s) => s.removeP1Provider);
+  const scanP1Provider = useSettingsStore((s) => s.scanP1Provider);
   const exportConfigPackage = useSettingsStore((s) => s.exportConfigPackage);
   const importConfigPackage = useSettingsStore((s) => s.importConfigPackage);
   const [baseUrl, setBaseUrl] = reactExports.useState("");
@@ -44520,22 +44765,22 @@ function ModelsTab() {
   const [showKey, setShowKey] = reactExports.useState(false);
   const [activePresetId, setActivePresetId] = reactExports.useState(null);
   const [editingId, setEditingId] = reactExports.useState(null);
+  const [editingSource, setEditingSource] = reactExports.useState(null);
   const [editingLabel, setEditingLabel] = reactExports.useState("");
   const [vault, setVault] = reactExports.useState(null);
   const [scanning, setScanning] = reactExports.useState(false);
   const [testingId, setTestingId] = reactExports.useState(null);
   const [notice, setNotice] = reactExports.useState(null);
   const importInputRef = reactExports.useRef(null);
-  const refreshVault = reactExports.useCallback(async () => {
-    try {
-      const data = await fetchVaultKeys();
-      setVault(data);
-    } catch {
-    }
-  }, []);
+  const refreshAll = reactExports.useCallback(async () => {
+    await Promise.all([
+      loadP1Providers().catch(() => null),
+      fetchVaultKeys().then(setVault).catch(() => null)
+    ]);
+  }, [loadP1Providers]);
   reactExports.useEffect(() => {
-    void refreshVault();
-  }, [refreshVault]);
+    void refreshAll();
+  }, [refreshAll]);
   function handleApplyPreset(preset) {
     setActivePresetId(preset.id);
     setBaseUrl(preset.baseUrl);
@@ -44563,32 +44808,66 @@ function ModelsTab() {
     setScanning(true);
     setNotice(null);
     try {
-      if (editingId && (vault == null ? void 0 : vault.keys.some((k) => k.key_id === editingId))) {
+      if (editingId && editingSource === "p1") {
+        const changes = {
+          name: label,
+          base_url: trimmedUrl
+        };
+        if (trimmedKey) changes.api_key = trimmedKey;
+        await editP1Provider(editingId, changes);
+        setNotice({ type: "ok", text: `已更新模型供应商「${label}」配置。` });
+      } else if (editingId && editingSource === "vault" && (vault == null ? void 0 : vault.keys.some((k) => k.key_id === editingId))) {
         await updateVaultKey(editingId, {
           label,
           base_url: trimmedUrl,
           api_key: trimmedKey || void 0,
           default_model: preset == null ? void 0 : preset.defaultModel
         });
-        await refreshVault();
+        await refreshAll();
         setNotice({ type: "ok", text: `已更新模型供应商「${label}」配置。` });
       } else {
-        const created = await createVaultKey({
-          provider: (preset == null ? void 0 : preset.vaultProvider) ?? "openai_compat",
-          label,
-          api_key: trimmedKey,
-          base_url: trimmedUrl,
-          default_model: (preset == null ? void 0 : preset.defaultModel) ?? ""
-        });
-        await refreshVault();
-        const testRes = await testVaultKey(created.key_id).catch(() => null);
-        setNotice({
-          type: "ok",
-          text: (testRes == null ? void 0 : testRes.ok) ? `已接入「${label}」，扫描连通通过（${testRes.latency_ms ?? 0}ms）。` : `已保存「${label}」至保险库，可点击右侧测试连通性。`
-        });
+        let scannedModels = [];
+        let scanSucceeded = false;
+        try {
+          scannedModels = await scanP1Provider({ base_url: trimmedUrl, api_key: trimmedKey });
+          scanSucceeded = true;
+        } catch {
+          scannedModels = (preset == null ? void 0 : preset.defaultModel) ? [preset.defaultModel] : [];
+        }
+        const slugBase = ((preset == null ? void 0 : preset.id) || label).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "provider";
+        const providerId = `${slugBase}-${Date.now().toString(36)}`;
+        try {
+          await addP1Provider({
+            id: providerId,
+            name: label,
+            base_url: trimmedUrl,
+            api_key: trimmedKey,
+            models: scannedModels,
+            enabled: true
+          });
+          setNotice({
+            type: "ok",
+            text: scanSucceeded ? `已接入「${label}」，扫描发现 ${scannedModels.length} 个可用模型。` : `已保存「${label}」至设置中心（模型列表扫描未响应，已使用默认配置）。`
+          });
+        } catch {
+          const created = await createVaultKey({
+            provider: (preset == null ? void 0 : preset.vaultProvider) ?? "openai_compat",
+            label,
+            api_key: trimmedKey,
+            base_url: trimmedUrl,
+            default_model: (preset == null ? void 0 : preset.defaultModel) ?? ""
+          });
+          await refreshAll();
+          const testRes = await testVaultKey(created.key_id).catch(() => null);
+          setNotice({
+            type: "ok",
+            text: (testRes == null ? void 0 : testRes.ok) ? `已接入「${label}」，扫描连通通过（${testRes.latency_ms ?? 0}ms）。` : `已保存「${label}」至保险库，可点击右侧测试连通性。`
+          });
+        }
       }
       setApiKey("");
       setEditingId(null);
+      setEditingSource(null);
       setEditingLabel("");
     } catch {
       const id = editingId ?? `local-${Date.now()}`;
@@ -44603,8 +44882,9 @@ function ModelsTab() {
       updateSettings({ localProviders: next });
       setApiKey("");
       setEditingId(null);
+      setEditingSource(null);
       setEditingLabel("");
-      setNotice({ type: "ok", text: `已将「${label}」保存至本地配置缓存（后端保险库未连接时自动降级）。` });
+      setNotice({ type: "ok", text: `已将「${label}」保存至本地配置缓存（后端服务未连接时自动降级）。` });
     } finally {
       setScanning(false);
     }
@@ -44627,15 +44907,32 @@ function ModelsTab() {
   async function handleDeleteVaultKey(keyId, label) {
     try {
       await deleteVaultKey(keyId);
-      await refreshVault();
+      await refreshAll();
       setNotice({ type: "ok", text: `已删除供应商「${label}」。` });
     } catch {
       updateSettings({ localProviders: localProviders.filter((p) => p.id !== keyId) });
       setNotice({ type: "ok", text: `已移除本地供应商「${label}」。` });
     }
   }
+  async function handleDeleteP1Provider(p) {
+    try {
+      await removeP1Provider(p.id);
+      setNotice({ type: "ok", text: `已删除供应商「${p.name}」。` });
+    } catch (err) {
+      setNotice({ type: "err", text: err.message || "删除失败" });
+    }
+  }
+  function handleStartEditP1(p) {
+    setEditingId(p.id);
+    setEditingSource("p1");
+    setEditingLabel(p.name);
+    setBaseUrl(p.base_url);
+    setApiKey("");
+    setNotice({ type: "ok", text: `正在编辑「${p.name}」：若修改接口地址需重新输入 API key。` });
+  }
   function handleStartEditVault(k) {
     setEditingId(k.key_id);
+    setEditingSource("vault");
     setEditingLabel(k.label);
     setBaseUrl(k.base_url || "");
     setApiKey("");
@@ -44775,15 +45072,72 @@ function ModelsTab() {
         ] })
       ] })
     ] }),
-    (vaultKeys.length > 0 || localProviders.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { children: [
+    (p1Providers.length > 0 || vaultKeys.length > 0 || localProviders.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         MiraSectionTitle,
         {
           title: "已添加的模型供应商",
-          badge: `${vaultKeys.length + localProviders.length} 个`
+          badge: `${p1Providers.length + vaultKeys.length + localProviders.length} 个`
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(MiraCard, { className: "divide-y divide-white/[0.06] overflow-hidden", children: [
+        p1Providers.map((p) => {
+          const isDef = defaultProviderId === p.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "div",
+            {
+              className: "flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-white/[0.02] transition-colors",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-2 h-2 rounded-full shrink-0 ${p.enabled ? "bg-emerald-400" : "bg-zinc-500"}` }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13.5px] font-medium text-[#F3F4F6] truncate", children: p.name }),
+                    isDef && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded-[5px] bg-white/[0.1] text-[10.5px] text-[#E5E7EB]", children: "默认" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-[#8B92A0]", children: p.api_key })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11.5px] font-mono text-[#8B92A0] truncate mt-0.5", children: [
+                    p.base_url,
+                    p.models.length > 0 ? ` · ${p.models.length} 个模型` : ""
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 shrink-0", children: [
+                  !isDef && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    MiraButton,
+                    {
+                      variant: "secondary",
+                      onClick: () => updateSettings({ defaultProviderId: p.id }),
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "设为默认" })
+                      ]
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    MiraButton,
+                    {
+                      variant: "ghost",
+                      title: "编辑",
+                      onClick: () => handleStartEditP1(p),
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Pencil, { size: 12 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    MiraButton,
+                    {
+                      variant: "ghost",
+                      title: "删除",
+                      onClick: () => {
+                        void handleDeleteP1Provider(p);
+                      },
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash2, { size: 12, className: "text-rose-400" })
+                    }
+                  )
+                ] })
+              ]
+            },
+            `p1-${p.id}`
+          );
+        }),
         vaultKeys.map((k) => {
           const isDef = defaultProviderId === k.key_id;
           return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -45466,6 +45820,8 @@ function QuotaUsageTab() {
   const [chartKind, setChartKind] = reactExports.useState("bar");
   const [hoveredIdx, setHoveredIdx] = reactExports.useState(null);
   const [expandedCallId, setExpandedCallId] = reactExports.useState(null);
+  const p1Usage = useSettingsStore((s) => s.p1Usage);
+  const loadP1Usage = useSettingsStore((s) => s.loadP1Usage);
   const [quota, setQuota] = reactExports.useState(null);
   const [stats, setStats] = reactExports.useState(null);
   const [calls, setCalls] = reactExports.useState([]);
@@ -45474,6 +45830,7 @@ function QuotaUsageTab() {
   const refreshAll = reactExports.useCallback(async () => {
     setLoading(true);
     try {
+      const p1Range = `${range}d`;
       const params = {
         days: Number(range),
         channel: channelFilter === "all" ? void 0 : channelFilter,
@@ -45482,7 +45839,8 @@ function QuotaUsageTab() {
       const [q, s, c] = await Promise.all([
         fetchQuotaSummary().catch(() => null),
         fetchUsageStats(params).catch(() => null),
-        fetchUsageCalls({ ...params, limit: 15, offset: 0 }).catch(() => null)
+        fetchUsageCalls({ ...params, limit: 15, offset: 0 }).catch(() => null),
+        loadP1Usage(p1Range)
       ]);
       if (q) setQuota(q);
       if (s) setStats(s);
@@ -45490,7 +45848,7 @@ function QuotaUsageTab() {
     } finally {
       setLoading(false);
     }
-  }, [range, channelFilter, dimension]);
+  }, [range, channelFilter, dimension, loadP1Usage]);
   reactExports.useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
@@ -45505,11 +45863,45 @@ function QuotaUsageTab() {
       setSwitchingDefault(false);
     }
   }
-  const totalTokens = (stats == null ? void 0 : stats.summary.total_tokens) ?? 0;
-  const cacheHitRate = (stats == null ? void 0 : stats.summary.cache_hit_rate) ?? 0;
-  const estimatedCost = (stats == null ? void 0 : stats.summary.estimated_cost_usd) ?? 0;
-  const callCount = (stats == null ? void 0 : stats.summary.call_count) ?? 0;
+  const useP1Data = Boolean(p1Usage && (p1Usage.summary.request_count > 0 || !stats || stats.summary.call_count === 0));
+  const totalTokens = useP1Data ? (p1Usage == null ? void 0 : p1Usage.summary.total_tokens) ?? 0 : (stats == null ? void 0 : stats.summary.total_tokens) ?? 0;
+  const cacheHitRate = useP1Data ? ((p1Usage == null ? void 0 : p1Usage.summary.cache_hit_rate) ?? 0) * 100 : (stats == null ? void 0 : stats.summary.cache_hit_rate) ?? 0;
+  const estimatedCost = useP1Data ? (p1Usage == null ? void 0 : p1Usage.summary.estimated_cost) ?? 0 : (stats == null ? void 0 : stats.summary.estimated_cost_usd) ?? 0;
+  const callCount = useP1Data ? (p1Usage == null ? void 0 : p1Usage.summary.request_count) ?? 0 : (stats == null ? void 0 : stats.summary.call_count) ?? 0;
   const chartData = reactExports.useMemo(() => {
+    if (useP1Data && p1Usage && p1Usage.daily_series.length > 0) {
+      const byDate = /* @__PURE__ */ new Map();
+      const keysSet2 = /* @__PURE__ */ new Set();
+      for (const row of p1Usage.daily_series) {
+        const d = row.date.length >= 10 ? row.date.slice(5).replace("-", "/") : row.date;
+        const bucket = byDate.get(d) ?? {};
+        if (row.total_tokens > 0) {
+          const dimKey = dimension === "model" ? row.model_id || "default" : row.agent_id || "skybot";
+          keysSet2.add(dimKey);
+          bucket[dimKey] = (bucket[dimKey] ?? 0) + row.total_tokens;
+        }
+        byDate.set(d, bucket);
+      }
+      const keys2 = Array.from(keysSet2).slice(0, 6);
+      const colorMap2 = /* @__PURE__ */ new Map();
+      keys2.forEach((k, i) => colorMap2.set(k, SERIES_COLORS[i % SERIES_COLORS.length]));
+      let maxVal2 = 1;
+      const points2 = Array.from(byDate.entries()).map(([date, bucket]) => {
+        const segments = keys2.map((k) => ({
+          key: k,
+          value: Math.max(0, bucket[k] ?? 0),
+          color: colorMap2.get(k) ?? SERIES_COLORS[0]
+        }));
+        const total = segments.reduce((acc, s) => acc + s.value, 0);
+        if (total > maxVal2) maxVal2 = total;
+        return { date, total, segments };
+      });
+      return {
+        points: points2,
+        maxVal: maxVal2,
+        legend: keys2.map((k) => ({ key: k, color: colorMap2.get(k) ?? SERIES_COLORS[0] }))
+      };
+    }
     const rawTrend = (stats == null ? void 0 : stats.trend) ?? [];
     if (rawTrend.length === 0) {
       return { points: [], maxVal: 1, legend: [] };
@@ -45556,8 +45948,18 @@ function QuotaUsageTab() {
       maxVal,
       legend: keys.map((k) => ({ key: k, color: colorMap.get(k) ?? SERIES_COLORS[0] }))
     };
-  }, [stats, dimension]);
+  }, [useP1Data, p1Usage, stats, dimension]);
   const breakdownRows = reactExports.useMemo(() => {
+    if (useP1Data && p1Usage && p1Usage.by_agent.length > 0) {
+      return p1Usage.by_agent.slice(0, 6).map((row, idx) => ({
+        key: row.agent_id,
+        label: row.agent_id,
+        tokens: row.total_tokens,
+        pct: Math.round(row.share * 1e3) / 10,
+        cost: 0,
+        color: SERIES_COLORS[idx % SERIES_COLORS.length]
+      }));
+    }
     const rows = (stats == null ? void 0 : stats.breakdown) ?? [];
     const sum = rows.reduce((a, b) => a + (b.total_tokens || 0), 0) || 1;
     return rows.slice(0, 6).map((row, idx) => ({
@@ -45568,7 +45970,35 @@ function QuotaUsageTab() {
       cost: row.estimated_cost_usd,
       color: SERIES_COLORS[idx % SERIES_COLORS.length]
     }));
-  }, [stats]);
+  }, [useP1Data, p1Usage, stats]);
+  const displayCalls = reactExports.useMemo(() => {
+    if (useP1Data && p1Usage && p1Usage.recent_calls.length > 0) {
+      return p1Usage.recent_calls.map((c, i) => ({
+        id: `p1-${i}-${c.timestamp}`,
+        timestamp: c.timestamp,
+        botName: c.agent_id || "skybot",
+        modelId: c.model_id || "default",
+        totalTokens: c.total_tokens,
+        inputTokens: c.input_tokens,
+        outputTokens: Math.max(0, c.total_tokens - c.input_tokens),
+        cacheReadTokens: c.cache_read_tokens,
+        cost: 0,
+        channel: "p1"
+      }));
+    }
+    return calls.map((c) => ({
+      id: c.call_id,
+      timestamp: c.timestamp,
+      botName: c.bot_name || c.bot_id || "默认助手",
+      modelId: c.model_id,
+      totalTokens: c.total_tokens,
+      inputTokens: c.input_tokens,
+      outputTokens: c.output_tokens,
+      cacheReadTokens: c.cache_read_tokens,
+      cost: c.estimated_cost_usd,
+      channel: c.channel
+    }));
+  }, [useP1Data, p1Usage, calls]);
   const localAgents = (quota == null ? void 0 : quota.local_cli.agents) ?? [];
   const defaultChannel = (quota == null ? void 0 : quota.default_channel) ?? "local_cli";
   const csvUrl = buildUsageExportCsvUrl({
@@ -45957,28 +46387,28 @@ function QuotaUsageTab() {
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(MiraSectionTitle, { title: "最近调用明细", badge: `${calls.length} 条` }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(MiraCard, { className: "overflow-hidden divide-y divide-white/[0.06]", children: calls.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-5 py-8 text-center text-[12.5px] text-[#8B92A0]", children: "暂无调用明细记录" }) : calls.map((c) => {
-          const open = expandedCallId === c.call_id;
+        /* @__PURE__ */ jsxRuntimeExports.jsx(MiraSectionTitle, { title: "最近调用明细", badge: `${displayCalls.length} 条` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(MiraCard, { className: "overflow-hidden divide-y divide-white/[0.06]", children: displayCalls.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-5 py-8 text-center text-[12.5px] text-[#8B92A0]", children: "暂无调用明细记录" }) : displayCalls.map((c) => {
+          const open = expandedCallId === c.id;
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hover:bg-white/[0.02] transition-colors", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
               {
                 type: "button",
-                onClick: () => setExpandedCallId(open ? null : c.call_id),
+                onClick: () => setExpandedCallId(open ? null : c.id),
                 className: "w-full px-5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer",
                 children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3 min-w-0", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx(Clock, { size: 13, className: "text-[#8B92A0] shrink-0" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono text-[#9CA3AF] shrink-0", children: formatShortTime(c.timestamp) }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-[#E5E7EB] truncate", children: c.bot_name || c.bot_id || "默认助手" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-[#8B92A0] truncate", children: c.model_id })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-[#E5E7EB] truncate", children: c.botName }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-mono text-[#8B92A0] truncate", children: c.modelId })
                   ] }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-4 shrink-0 font-mono text-[12px]", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#E5E7EB]", children: formatTokens(c.total_tokens) }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#E5E7EB]", children: formatTokens(c.totalTokens) }),
                     /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[#9CA3AF]", children: [
                       "$",
-                      formatCost(c.estimated_cost_usd)
+                      formatCost(c.cost)
                     ] })
                   ] })
                 ]
@@ -45987,22 +46417,22 @@ function QuotaUsageTab() {
             open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-5 pb-3 pt-1 bg-[#1B1F25]/60 text-[11.5px] text-[#9CA3AF] grid grid-cols-2 md:grid-cols-4 gap-2 font-mono", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
                 "输入：",
-                c.input_tokens
+                c.inputTokens
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
                 "输出：",
-                c.output_tokens
+                c.outputTokens
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
                 "缓存读：",
-                c.cache_read_tokens
+                c.cacheReadTokens
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
                 "通道：",
                 c.channel
               ] })
             ] })
-          ] }, c.call_id);
+          ] }, c.id);
         }) })
       ] })
     ] })

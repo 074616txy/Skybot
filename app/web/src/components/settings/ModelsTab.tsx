@@ -23,7 +23,11 @@ import {
   updateVaultKey,
 } from '../../api/skybotApi'
 import type { VaultListResponse, VaultProvider, VaultSecretMeta } from '../../types/api'
-import { useSettingsStore, type CustomProviderPresetRecord } from '../../stores/settingsStore'
+import {
+  useSettingsStore,
+  type CustomProviderPresetRecord,
+  type P1ProviderRecord,
+} from '../../stores/settingsStore'
 import { MiraButton, MiraCard, MiraSectionTitle } from './SettingsPrimitives'
 
 interface ProviderPreset {
@@ -56,7 +60,13 @@ function maskKey(raw: string): string {
 export function ModelsTab() {
   const defaultProviderId = useSettingsStore(s => s.defaultProviderId)
   const localProviders = useSettingsStore(s => s.localProviders)
+  const p1Providers = useSettingsStore(s => s.p1Providers)
   const updateSettings = useSettingsStore(s => s.updateSettings)
+  const loadP1Providers = useSettingsStore(s => s.loadP1Providers)
+  const addP1Provider = useSettingsStore(s => s.addP1Provider)
+  const editP1Provider = useSettingsStore(s => s.editP1Provider)
+  const removeP1Provider = useSettingsStore(s => s.removeP1Provider)
+  const scanP1Provider = useSettingsStore(s => s.scanP1Provider)
   const exportConfigPackage = useSettingsStore(s => s.exportConfigPackage)
   const importConfigPackage = useSettingsStore(s => s.importConfigPackage)
 
@@ -65,6 +75,7 @@ export function ModelsTab() {
   const [showKey, setShowKey] = useState(false)
   const [activePresetId, setActivePresetId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingSource, setEditingSource] = useState<'p1' | 'vault' | null>(null)
   const [editingLabel, setEditingLabel] = useState('')
 
   const [vault, setVault] = useState<VaultListResponse | null>(null)
@@ -73,18 +84,16 @@ export function ModelsTab() {
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
 
-  const refreshVault = useCallback(async () => {
-    try {
-      const data = await fetchVaultKeys()
-      setVault(data)
-    } catch {
-      // backend vault unavailable, fallback to localProviders
-    }
-  }, [])
+  const refreshAll = useCallback(async () => {
+    await Promise.all([
+      loadP1Providers().catch(() => null),
+      fetchVaultKeys().then(setVault).catch(() => null),
+    ])
+  }, [loadP1Providers])
 
   useEffect(() => {
-    void refreshVault()
-  }, [refreshVault])
+    void refreshAll()
+  }, [refreshAll])
 
   function handleApplyPreset(preset: ProviderPreset) {
     setActivePresetId(preset.id)
@@ -112,34 +121,78 @@ export function ModelsTab() {
     setScanning(true)
     setNotice(null)
     try {
-      if (editingId && vault?.keys.some(k => k.key_id === editingId)) {
+      if (editingId && editingSource === 'p1') {
+        const changes: { name: string; base_url: string; api_key?: string } = {
+          name: label,
+          base_url: trimmedUrl,
+        }
+        if (trimmedKey) changes.api_key = trimmedKey
+        await editP1Provider(editingId, changes)
+        setNotice({ type: 'ok', text: `已更新模型供应商「${label}」配置。` })
+      } else if (editingId && editingSource === 'vault' && vault?.keys.some(k => k.key_id === editingId)) {
         await updateVaultKey(editingId, {
           label,
           base_url: trimmedUrl,
           api_key: trimmedKey || undefined,
           default_model: preset?.defaultModel,
         })
-        await refreshVault()
+        await refreshAll()
         setNotice({ type: 'ok', text: `已更新模型供应商「${label}」配置。` })
       } else {
-        const created = await createVaultKey({
-          provider: preset?.vaultProvider ?? 'openai_compat',
-          label,
-          api_key: trimmedKey,
-          base_url: trimmedUrl,
-          default_model: preset?.defaultModel ?? '',
-        })
-        await refreshVault()
-        const testRes = await testVaultKey(created.key_id).catch(() => null)
-        setNotice({
-          type: 'ok',
-          text: testRes?.ok
-            ? `已接入「${label}」，扫描连通通过（${testRes.latency_ms ?? 0}ms）。`
-            : `已保存「${label}」至保险库，可点击右侧测试连通性。`,
-        })
+        // 先调用 /api/p1/settings/providers/scan 探测模型，再写入 /api/p1/settings/providers
+        let scannedModels: string[] = []
+        let scanSucceeded = false
+        try {
+          scannedModels = await scanP1Provider({ base_url: trimmedUrl, api_key: trimmedKey })
+          scanSucceeded = true
+        } catch {
+          scannedModels = preset?.defaultModel ? [preset.defaultModel] : []
+        }
+
+        const slugBase = (preset?.id || label)
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 40) || 'provider'
+        const providerId = `${slugBase}-${Date.now().toString(36)}`
+
+        try {
+          await addP1Provider({
+            id: providerId,
+            name: label,
+            base_url: trimmedUrl,
+            api_key: trimmedKey,
+            models: scannedModels,
+            enabled: true,
+          })
+          setNotice({
+            type: 'ok',
+            text: scanSucceeded
+              ? `已接入「${label}」，扫描发现 ${scannedModels.length} 个可用模型。`
+              : `已保存「${label}」至设置中心（模型列表扫描未响应，已使用默认配置）。`,
+          })
+        } catch {
+          // 降级旧 Vault 接口
+          const created = await createVaultKey({
+            provider: preset?.vaultProvider ?? 'openai_compat',
+            label,
+            api_key: trimmedKey,
+            base_url: trimmedUrl,
+            default_model: preset?.defaultModel ?? '',
+          })
+          await refreshAll()
+          const testRes = await testVaultKey(created.key_id).catch(() => null)
+          setNotice({
+            type: 'ok',
+            text: testRes?.ok
+              ? `已接入「${label}」，扫描连通通过（${testRes.latency_ms ?? 0}ms）。`
+              : `已保存「${label}」至保险库，可点击右侧测试连通性。`,
+          })
+        }
       }
       setApiKey('')
       setEditingId(null)
+      setEditingSource(null)
       setEditingLabel('')
     } catch {
       // 降级本地保存（不存明文，仅存脱敏标识）
@@ -157,8 +210,9 @@ export function ModelsTab() {
       updateSettings({ localProviders: next })
       setApiKey('')
       setEditingId(null)
+      setEditingSource(null)
       setEditingLabel('')
-      setNotice({ type: 'ok', text: `已将「${label}」保存至本地配置缓存（后端保险库未连接时自动降级）。` })
+      setNotice({ type: 'ok', text: `已将「${label}」保存至本地配置缓存（后端服务未连接时自动降级）。` })
     } finally {
       setScanning(false)
     }
@@ -185,7 +239,7 @@ export function ModelsTab() {
   async function handleDeleteVaultKey(keyId: string, label: string) {
     try {
       await deleteVaultKey(keyId)
-      await refreshVault()
+      await refreshAll()
       setNotice({ type: 'ok', text: `已删除供应商「${label}」。` })
     } catch {
       updateSettings({ localProviders: localProviders.filter(p => p.id !== keyId) })
@@ -193,8 +247,27 @@ export function ModelsTab() {
     }
   }
 
+  async function handleDeleteP1Provider(p: P1ProviderRecord) {
+    try {
+      await removeP1Provider(p.id)
+      setNotice({ type: 'ok', text: `已删除供应商「${p.name}」。` })
+    } catch (err) {
+      setNotice({ type: 'err', text: (err as Error).message || '删除失败' })
+    }
+  }
+
+  function handleStartEditP1(p: P1ProviderRecord) {
+    setEditingId(p.id)
+    setEditingSource('p1')
+    setEditingLabel(p.name)
+    setBaseUrl(p.base_url)
+    setApiKey('')
+    setNotice({ type: 'ok', text: `正在编辑「${p.name}」：若修改接口地址需重新输入 API key。` })
+  }
+
   function handleStartEditVault(k: VaultSecretMeta) {
     setEditingId(k.key_id)
+    setEditingSource('vault')
     setEditingLabel(k.label)
     setBaseUrl(k.base_url || '')
     setApiKey('')
@@ -339,13 +412,65 @@ export function ModelsTab() {
       </section>
 
       {/* 已添加的模型供应商列表 */}
-      {(vaultKeys.length > 0 || localProviders.length > 0) && (
+      {(p1Providers.length > 0 || vaultKeys.length > 0 || localProviders.length > 0) && (
         <section>
           <MiraSectionTitle
             title="已添加的模型供应商"
-            badge={`${vaultKeys.length + localProviders.length} 个`}
+            badge={`${p1Providers.length + vaultKeys.length + localProviders.length} 个`}
           />
           <MiraCard className="divide-y divide-white/[0.06] overflow-hidden">
+            {p1Providers.map(p => {
+              const isDef = defaultProviderId === p.id
+              return (
+                <div
+                  key={`p1-${p.id}`}
+                  className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-white/[0.02] transition-colors"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${p.enabled ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+                      <span className="text-[13.5px] font-medium text-[#F3F4F6] truncate">{p.name}</span>
+                      {isDef && (
+                        <span className="px-1.5 py-0.5 rounded-[5px] bg-white/[0.1] text-[10.5px] text-[#E5E7EB]">
+                          默认
+                        </span>
+                      )}
+                      <span className="text-[11.5px] font-mono text-[#8B92A0]">{p.api_key}</span>
+                    </div>
+                    <div className="text-[11.5px] font-mono text-[#8B92A0] truncate mt-0.5">
+                      {p.base_url}
+                      {p.models.length > 0 ? ` · ${p.models.length} 个模型` : ''}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isDef && (
+                      <MiraButton
+                        variant="secondary"
+                        onClick={() => updateSettings({ defaultProviderId: p.id })}
+                      >
+                        <Check size={12} />
+                        <span>设为默认</span>
+                      </MiraButton>
+                    )}
+                    <MiraButton
+                      variant="ghost"
+                      title="编辑"
+                      onClick={() => handleStartEditP1(p)}
+                    >
+                      <Pencil size={12} />
+                    </MiraButton>
+                    <MiraButton
+                      variant="ghost"
+                      title="删除"
+                      onClick={() => { void handleDeleteP1Provider(p) }}
+                    >
+                      <Trash2 size={12} className="text-rose-400" />
+                    </MiraButton>
+                  </div>
+                </div>
+              )
+            })}
             {vaultKeys.map(k => {
               const isDef = defaultProviderId === k.key_id
               return (
