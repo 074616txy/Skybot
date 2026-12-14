@@ -34,29 +34,62 @@ function seg(value: string): string {
 // ── Error Classes & Unified Top-Level { code, message } Parsing ──────────────
 
 export const P1_STORAGE_NOT_CONFIGURED_HINT =
-  'P1 双空间存储未就绪（503 storage_not_configured）：请检查服务端环境变量 SKYBOT_P1_DATA_ROOT 与 SKYBOT_P1_WORKSPACE_BASE 是否为存在且可写的本地绝对路径（Flow 同样依赖有效配置）。'
+  '双空间存储目录尚未就绪（503）：请检查服务端 SKYBOT_P1_DATA_ROOT 与 SKYBOT_P1_WORKSPACE_BASE 配置是否为有效且可写的本地目录，确认后点击右侧「重新检测」。'
+
+function translateUnsafePathMessage(serverMessage: string): string {
+  const lower = serverMessage.toLowerCase()
+  if (lower.includes('missing directory')) {
+    return '目标文件夹不存在：请选择本地已存在的文件夹，或切换为「在默认工作区自动创建同名目录」。'
+  }
+  if (lower.includes('outside allowed roots')) {
+    return '所选文件夹不在允许的工作区范围内：请在默认工作区目录内创建，或选择服务端已授权的本地目录。'
+  }
+  if (lower.includes('overlaps storage')) {
+    return '项目目录不能与 Skybot 数据存储目录重叠，请更换其他文件夹。'
+  }
+  if (lower.includes('absolute local directory') || lower.includes('invalid workspace drive')) {
+    return '请填写有效的本地绝对路径（如 D:\\Projects\\MyApp），不支持相对路径或网络共享路径。'
+  }
+  if (lower.includes('symlink') || lower.includes('junction') || lower.includes('reparse') || lower.includes('link')) {
+    return '不支持符号链接或快捷方式目录，请选择真实的本地实体文件夹。'
+  }
+  return '目录路径或名称不符合安全规范：请检查文件夹路径是否为真实本地目录且位于允许的工作区范围内。'
+}
 
 export function buildP1UserHint(status: number, code: P1ErrorCode, serverMessage: string): string {
   if (status === 503 || code === 'storage_not_configured') {
     return P1_STORAGE_NOT_CONFIGURED_HINT
   }
+  const lower = serverMessage.toLowerCase()
   switch (code) {
-    case 'invalid_request':
-      return serverMessage || '请求参数或字段格式不合法（请检查必填项、枚举值或是否存在多余字段）。'
-    case 'invalid_value':
-      return serverMessage || '业务值不合法（请检查是否存在冲突字段、非法的 Flow 项目参数或正文前导 BOM）。'
     case 'unsafe_path':
-      return serverMessage || '路径或标识不合法（请检查 ID 规范、工作目录是否存在及是否位于允许根内）。'
+      return translateUnsafePathMessage(serverMessage)
+    case 'invalid_request':
+      if (lower.includes('default_manager_bot') || lower.includes('manager')) {
+        return '当前项目尚未设置默认大管家，请先在项目设置中指派成员，或直接选择一位项目成员发起对话。'
+      }
+      return '提交的信息格式有误，请检查必填项是否填写完整后重试。'
+    case 'invalid_value':
+      if (lower.includes('bom')) {
+        return '文档内容包含不支持的隐藏字符（BOM），请清理首行字符后再保存。'
+      }
+      if (lower.includes('model') || lower.includes('provider')) {
+        return '所选模型与当前助手绑定的模型厂商不匹配，请切换模型或保持默认。'
+      }
+      return '输入内容不符合当前空间规则，请检查后重试。'
     case 'ownership_error':
-      return serverMessage || '资源归属或会话绑定不匹配（请检查项目归属、默认管理者或切换新会话 ID）。'
+      if (lower.includes('session')) {
+        return '当前会话已绑定其他助手或项目，请点击「新会话」开启全新对话。'
+      }
+      return '资源归属不匹配：请确认所选成员属于当前项目，或刷新列表后重试。'
     case 'not_found':
-      return serverMessage || '目标资源不存在（请检查项目、Bot、群组或文档是否已初始化）。'
+      return '目标项目、助手或文档不存在，请刷新列表后重试。'
     case 'version_conflict':
-      return serverMessage || '版本冲突：服务端内容已更新，请重读最新内容并合并后再保存。'
+      return '内容版本已更新：请核对服务端最新内容并合并后再保存，避免覆盖他人或后台修改。'
     case 'internal_error':
-      return serverMessage || '服务端内部处理异常，请保留当前输入后重试。'
+      return '服务处理暂时异常，已保留你的当前输入，请稍后重试。'
     default:
-      return serverMessage || `请求失败（HTTP ${status}）`
+      return serverMessage || `请求失败（HTTP ${status}），请稍后重试。`
   }
 }
 
@@ -242,12 +275,16 @@ function toBotUpdateBody(payload: P1BotUpdateRequest): P1BotUpdateRequest {
 }
 
 function toProjectCreateBody(payload: P1ProjectCreateRequest): P1ProjectCreateRequest {
-  return {
+  const body: P1ProjectCreateRequest = {
     project_id: payload.project_id,
     name: payload.name,
     workspace_root: payload.workspace_root,
     permission_mode: payload.permission_mode,
   }
+  if (typeof payload.auto_create_workspace === 'boolean') {
+    body.auto_create_workspace = payload.auto_create_workspace
+  }
+  return body
 }
 
 function toProjectUpdateBody(payload: P1ProjectUpdateRequest): P1ProjectUpdateRequest {

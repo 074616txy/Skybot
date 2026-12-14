@@ -1,22 +1,38 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Bot,
   FileText,
-  MessageSquare,
   Plus,
-  RefreshCw,
   Settings,
+  Sparkles,
 } from 'lucide-react'
-import { deriveBotDisplayMeta } from '../../api/p1Api'
+import { deriveBotDisplayMeta, getFlowBotSoul } from '../../api/p1Api'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
 import { P1BotConfigForm } from './P1BotConfigForm'
 import { P1BotDocsPanel } from './P1BotDocsPanel'
 import { P1ChatPane } from './P1ChatPane'
+import {
+  FLOW_BOT_PRESETS,
+  generateP1Id,
+  getLocalErrorMessage,
+  type BotRolePreset,
+} from './p1Helpers'
+import {
+  P1BotPresetCreator,
+  P1EmptyState,
+  P1ModalShell,
+  P1SidebarShell,
+  P1SlideDrawer,
+} from './P1SharedUI'
 
-type FlowSubTab = 'chat' | 'config' | 'docs'
+type FlowDrawerTab = 'docs' | 'config'
+
+const DEFAULT_FLOW_BOT_ID = 'skybot-flow'
+const DEFAULT_FLOW_BOT_NAME = '随行助手'
 
 export function P1FlowWorkspace() {
+  const storageError = useP1WorkspaceStore(s => s.storageError)
   const flowBots = useP1WorkspaceStore(s => s.flowBots)
   const flowBotFailures = useP1WorkspaceStore(s => s.flowBotFailures)
   const flowLoading = useP1WorkspaceStore(s => s.flowLoading)
@@ -27,13 +43,16 @@ export function P1FlowWorkspace() {
   const loadFlowBots = useP1WorkspaceStore(s => s.loadFlowBots)
   const initFlowBot = useP1WorkspaceStore(s => s.initFlowBot)
   const updateFlowBot = useP1WorkspaceStore(s => s.updateFlowBot)
+  const saveBotSoul = useP1WorkspaceStore(s => s.saveBotSoul)
 
-  const [subTab, setSubTab] = useState<FlowSubTab>('chat')
-  const [showCreate, setShowCreate] = useState(false)
-  const [newId, setNewId] = useState('')
-  const [newName, setNewName] = useState('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawerTab, setDrawerTab] = useState<FlowDrawerTab>('docs')
+  const [createModalOpen, setCreateModalOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createErr, setCreateErr] = useState<string | null>(null)
+  const [autoBootstrapping, setAutoBootstrapping] = useState(false)
+
+  const autoInitAttemptedRef = useRef(false)
 
   useEffect(() => {
     if (!flowLoaded) {
@@ -41,24 +60,100 @@ export function P1FlowWorkspace() {
     }
   }, [flowLoaded, loadFlowBots])
 
+  // 开箱即聊：进入 Flow 若检测到个人助手列表为空，自动静默创建默认随行助手
+  useEffect(() => {
+    if (
+      !flowLoaded
+      || flowLoading
+      || storageError
+      || flowError
+      || flowBots.length > 0
+      || autoInitAttemptedRef.current
+    ) {
+      return
+    }
+    autoInitAttemptedRef.current = true
+    setAutoBootstrapping(true)
+    void (async () => {
+      try {
+        const res = await initFlowBot({
+          id: DEFAULT_FLOW_BOT_ID,
+          name: DEFAULT_FLOW_BOT_NAME,
+        })
+        if (res.ok) {
+          const defaultPreset = FLOW_BOT_PRESETS[0]
+          try {
+            const existingSoul = await getFlowBotSoul(res.data.id)
+            await saveBotSoul(
+              { scope: 'personal', botId: res.data.id },
+              defaultPreset.soulTemplate,
+              existingSoul.etag,
+            )
+          } catch {
+            // keep default initialized SOUL.md if optional preset write fails
+          }
+        }
+      } finally {
+        setAutoBootstrapping(false)
+      }
+    })()
+  }, [flowLoaded, flowLoading, storageError, flowError, flowBots.length, initFlowBot, saveBotSoul])
+
   const selectedBot = flowBots.find(b => b.id === selectedFlowBotId) ?? flowBots[0] ?? null
 
-  async function handleInitBot(e: React.FormEvent) {
-    e.preventDefault()
-    if (!newId.trim() || !newName.trim() || creating) return
+  async function handleCreateBot(data: {
+    name: string
+    preset: BotRolePreset | null
+    soulContent: string
+  }) {
+    if (creating) return
     setCreating(true)
     setCreateErr(null)
     try {
-      const res = await initFlowBot({ id: newId.trim(), name: newName.trim() })
-      if (res.ok) {
-        setNewId('')
-        setNewName('')
-        setShowCreate(false)
-      } else if ('conflict' in res) {
-        setCreateErr(res.conflict.userHint)
-      } else {
-        setCreateErr(res.message)
+      const botId = generateP1Id('bot', data.name)
+      const res = await initFlowBot({ id: botId, name: data.name })
+      if (!res.ok) {
+        if ('conflict' in res) {
+          setCreateErr(res.conflict.userHint)
+        } else {
+          setCreateErr(getLocalErrorMessage(res.error, res.message))
+        }
+        return
       }
+
+      const created = res.data
+
+      // Apply preset role (best-effort)
+      if (data.preset?.role) {
+        try {
+          await updateFlowBot(created.id, {
+            name: created.name,
+            role: data.preset.role,
+            provider: created.provider,
+            default_model: created.default_model,
+            permission_mode: created.permission_mode,
+            expected_etag: created.etag,
+          })
+        } catch {
+          // non-fatal
+        }
+      }
+
+      // Write preset SOUL.md (best-effort)
+      if (data.soulContent) {
+        try {
+          const soulView = await getFlowBotSoul(created.id)
+          await saveBotSoul(
+            { scope: 'personal', botId: created.id },
+            data.soulContent,
+            soulView.etag,
+          )
+        } catch {
+          // non-fatal
+        }
+      }
+
+      setCreateModalOpen(false)
     } finally {
       setCreating(false)
     }
@@ -66,188 +161,164 @@ export function P1FlowWorkspace() {
 
   return (
     <div data-p1-flow-workspace="true" className="flex flex-1 min-h-0 overflow-hidden bg-[#0A0A0A]">
-      {/* Left column: Flow Personal Bots */}
-      <aside className="w-[264px] shrink-0 border-r border-[#262626] bg-[#0D0E11] flex flex-col min-h-0">
-        <div className="px-3 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Bot size={14} className="text-[#10B981] shrink-0" />
-            <span className="text-[12.5px] font-semibold text-zinc-100 truncate">Flow 个人助手</span>
-            <span className="text-[10.5px] text-zinc-500">({flowBots.length})</span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => { void loadFlowBots() }}
-              title="刷新个人 Bot 列表"
-              className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] cursor-pointer"
-            >
-              <RefreshCw size={12.5} className={flowLoading ? 'animate-spin text-[#10B981]' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={() => { setShowCreate(v => !v); setCreateErr(null) }}
-              title="新建 / 初始化个人 Bot"
-              className="px-2 py-1 rounded-md bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[11px] text-[#6EE7B7] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Plus size={11} />
-              <span>新建</span>
-            </button>
-          </div>
-        </div>
+      {/* Left column: Shared P1SidebarShell */}
+      <P1SidebarShell
+        icon={<Bot size={15} className="text-[#10B981] shrink-0" />}
+        title="随行助手"
+        count={flowBots.length}
+        accent="emerald"
+        loading={flowLoading || autoBootstrapping}
+        onRefresh={() => { void loadFlowBots() }}
+        refreshTitle="刷新助手列表"
+        onCreateClick={() => { setCreateErr(null); setCreateModalOpen(true) }}
+        createLabel="新建"
+        createTitle="新建个人助手"
+        error={flowError}
+        globalStorageError={storageError}
+        warningBanner={
+          flowBotFailures.length > 0 ? (
+            <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0">
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+              <span>部分助手读取异常，其余已正常加载。</span>
+            </div>
+          ) : null
+        }
+      >
+        {flowBots.length === 0 ? (
+          <P1EmptyState
+            compact
+            icon={<Sparkles size={18} className="text-[#10B981]" />}
+            title={flowLoading || autoBootstrapping ? '正在准备随行助手…' : '暂无个人助手'}
+            description={
+              flowLoading || autoBootstrapping
+                ? '正在初始化默认随行助手，马上即可开聊。'
+                : '点击上方「新建」创建你的专属随行助手。'
+            }
+          />
+        ) : (
+          flowBots.map(bot => {
+            const meta = deriveBotDisplayMeta(bot.id, bot.name)
+            const active = selectedBot?.id === bot.id
+            return (
+              <button
+                key={bot.id}
+                type="button"
+                onClick={() => setSelectedFlowBotId(bot.id)}
+                className={`w-full px-2.5 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#262626] border-[#10B981]/40 text-zinc-100'
+                    : 'bg-transparent border-transparent hover:bg-[#262626]/60 text-zinc-300'
+                }`}
+              >
+                <div
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-bold shrink-0"
+                  style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
+                >
+                  {meta.initials}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[12.5px] font-medium truncate">{bot.name}</div>
+                  <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                    {bot.role || '个人随行助手'}
+                  </div>
+                </div>
+              </button>
+            )
+          })
+        )}
+      </P1SidebarShell>
 
-        {showCreate && (
-          <form
-            onSubmit={handleInitBot}
-            className="p-3 border-b border-[#262626] bg-[#111216] flex flex-col gap-2 shrink-0"
-          >
-            <div className="text-[11.5px] font-medium text-zinc-200">初始化个人 Bot</div>
-            <input
-              value={newId}
-              onChange={e => setNewId(e.target.value)}
-              placeholder="bot_id（如 sky、zili）"
-              className="h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-            />
-            <input
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              placeholder="显示名称（如 紫璃）"
-              className="h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-            />
-            {createErr && <div className="text-[11px] text-rose-300 leading-snug">{createErr}</div>}
-            <div className="flex items-center justify-end gap-1.5">
+      {/* Main chat-first area */}
+      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#0A0A0A]">
+        {!selectedBot ? (
+          <P1EmptyState
+            icon={<Bot size={20} className="text-[#10B981]" />}
+            title={flowLoading || autoBootstrapping ? '正在为你准备随行助手…' : '开启你的随行对话'}
+            description={
+              storageError
+                ? '请先根据顶部提示检查存储目录配置，恢复后即可立即开始对话。'
+                : '随行空间为你提供轻量、独立记忆的个人助手，随时答疑、写作或头脑风暴。'
+            }
+            action={
+              !flowLoading && !autoBootstrapping && !storageError ? (
+                <button
+                  type="button"
+                  onClick={() => { setCreateErr(null); setCreateModalOpen(true) }}
+                  className="h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Plus size={14} />
+                  <span>新建个人助手</span>
+                </button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <P1ChatPane
+            workspaceMode="flow"
+            bot={selectedBot}
+            headerActions={
               <button
                 type="button"
-                onClick={() => setShowCreate(false)}
-                className="px-2.5 py-1 rounded-md text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                data-flow-persona-drawer-btn="true"
+                onClick={() => { setDrawerTab('docs'); setDrawerOpen(true) }}
+                className="h-8 px-3 rounded-lg bg-[#10B981]/12 hover:bg-[#10B981]/22 border border-[#10B981]/35 text-[11.5px] font-medium text-[#6EE7B7] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                取消
+                <FileText size={12.5} />
+                <span>人设与记忆</span>
               </button>
-              <button
-                type="submit"
-                disabled={creating || !newId.trim() || !newName.trim()}
-                className="px-3 py-1 rounded-md bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[11.5px] font-semibold disabled:opacity-45 cursor-pointer"
-              >
-                {creating ? '创建中…' : '初始化'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {flowError && (
-          <div className="mx-2.5 mt-2.5 px-2.5 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[11px] text-rose-300 shrink-0">
-            {flowError}
-          </div>
-        )}
-
-        {flowBotFailures.length > 0 && (
-          <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0">
-            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-            <span>
-              部分 Bot 详情拉取失败（{flowBotFailures.map(f => f.id).join(', ')}），其余已正常加载。
-            </span>
-          </div>
-        )}
-
-        <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1">
-          {flowBots.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[12px] text-zinc-500 leading-relaxed">
-              {flowLoading ? '正在拉取个人 Bot…' : '暂无个人 Bot，点击右上角「新建」初始化你的第一个随行助手。'}
-            </div>
-          ) : (
-            flowBots.map(bot => {
-              const meta = deriveBotDisplayMeta(bot.id, bot.name)
-              const active = selectedBot?.id === bot.id
-              return (
-                <button
-                  key={bot.id}
-                  type="button"
-                  onClick={() => setSelectedFlowBotId(bot.id)}
-                  className={`w-full px-2.5 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#10B981]/12 border-[#10B981]/45 text-zinc-100'
-                      : 'bg-transparent border-transparent hover:bg-white/[0.04] text-zinc-300'
-                  }`}
-                >
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-bold shrink-0"
-                    style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
-                  >
-                    {meta.initials}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[12.5px] font-medium truncate">{bot.name}</span>
-                      <span className="text-[10px] font-mono text-zinc-500 shrink-0">{bot.provider}</span>
-                    </div>
-                    <div className="text-[11px] text-zinc-500 truncate">
-                      {bot.role || bot.id} · {bot.permission_mode}
-                    </div>
-                  </div>
-                </button>
-              )
-            })
-          )}
-        </div>
-      </aside>
-
-      {/* Main content area */}
-      <main className="flex-1 min-w-0 flex flex-col min-h-0">
-        {!selectedBot ? (
-          <div className="flex-1 flex items-center justify-center text-[13px] text-zinc-500 p-6 text-center">
-            请在左侧选择或初始化一个个人 Bot 开始 Flow 对话、配置与记忆管理。
-          </div>
-        ) : (
-          <>
-            <div className="px-4 h-10 border-b border-[#262626] bg-[#0D0E11] flex items-center justify-between gap-3 shrink-0">
-              <div className="inline-flex items-center gap-1">
-                {(
-                  [
-                    { id: 'chat', label: 'Flow 对话', Icon: MessageSquare },
-                    { id: 'config', label: 'Bot 配置', Icon: Settings },
-                    { id: 'docs', label: 'SOUL / MEMORY / 主题', Icon: FileText },
-                  ] as const
-                ).map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSubTab(id)}
-                    className={`px-2.5 py-1 rounded-lg text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      subTab === id
-                        ? 'bg-[#10B981]/15 text-[#6EE7B7] border border-[#10B981]/35 font-medium'
-                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
-                    }`}
-                  >
-                    <Icon size={12.5} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-              <span className="text-[11px] font-mono text-zinc-500 truncate">
-                flow/bots/{selectedBot.id}
-              </span>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-hidden">
-              {subTab === 'chat' && (
-                <P1ChatPane workspaceMode="flow" bot={selectedBot} />
-              )}
-              {subTab === 'config' && (
-                <div className="h-full overflow-y-auto p-5">
-                  <P1BotConfigForm
-                    bot={selectedBot}
-                    onSave={payload => updateFlowBot(selectedBot.id, payload)}
-                  />
-                </div>
-              )}
-              {subTab === 'docs' && (
-                <div className="h-full p-5 flex flex-col min-h-0">
-                  <P1BotDocsPanel target={{ scope: 'personal', botId: selectedBot.id }} />
-                </div>
-              )}
-            </div>
-          </>
+            }
+          />
         )}
       </main>
+
+      {/* On-demand slide-over drawer: Persona/Memory + Bot Config */}
+      {selectedBot && (
+        <P1SlideDrawer
+          open={drawerOpen}
+          title={`${selectedBot.name} · 人设与记忆`}
+          subtitle="随时调整助手的性格设定、长期记忆与模型偏好"
+          activeTab={drawerTab}
+          onTabChange={id => setDrawerTab(id as FlowDrawerTab)}
+          tabs={[
+            { id: 'docs', label: '人设与记忆文档', icon: <FileText size={13} /> },
+            { id: 'config', label: '助手配置', icon: <Settings size={13} /> },
+          ]}
+          onClose={() => setDrawerOpen(false)}
+        >
+          {drawerTab === 'docs' ? (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <P1BotDocsPanel target={{ scope: 'personal', botId: selectedBot.id }} />
+            </div>
+          ) : (
+            <P1BotConfigForm
+              bot={selectedBot}
+              onSave={payload => updateFlowBot(selectedBot.id, payload)}
+            />
+          )}
+        </P1SlideDrawer>
+      )}
+
+      {/* Zero-friction create personal bot modal */}
+      <P1ModalShell
+        open={createModalOpen}
+        title="新建个人助手"
+        subtitle="只需起个名字并挑选角色预设，即可立即开启专属对话"
+        busy={creating}
+        onClose={() => setCreateModalOpen(false)}
+      >
+        <P1BotPresetCreator
+          presets={FLOW_BOT_PRESETS}
+          nameLabel="助手名称"
+          namePlaceholder="例如：随行助手、编程搭档、写作顾问"
+          submitLabel="创建并开始对话"
+          accent="emerald"
+          busy={creating}
+          error={createErr}
+          globalStorageError={storageError}
+          onCancel={() => setCreateModalOpen(false)}
+          onSubmit={handleCreateBot}
+        />
+      </P1ModalShell>
     </div>
   )
 }

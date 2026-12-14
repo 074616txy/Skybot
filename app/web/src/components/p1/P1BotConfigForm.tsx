@@ -1,30 +1,23 @@
 import { useEffect, useState } from 'react'
 import { Check, Save } from 'lucide-react'
 import type { P1VersionConflictError } from '../../api/p1Api'
-import type { P1MutationResult } from '../../stores/p1WorkspaceStore'
+import { useP1WorkspaceStore, type P1MutationResult } from '../../stores/p1WorkspaceStore'
 import type {
   P1BotPermissionMode,
   P1BotUpdateRequest,
   P1BotView,
   P1Provider,
 } from '../../types/p1Api'
+import { BOT_PERMISSION_OPTIONS, getLocalErrorMessage } from './p1Helpers'
 import { P1ConflictModal } from './P1ConflictModal'
 
 const PROVIDERS: ReadonlyArray<{ value: P1Provider; label: string }> = [
-  { value: 'any', label: 'any（不限厂商）' },
-  { value: 'deepseek', label: 'deepseek' },
-  { value: 'openai', label: 'openai' },
-  { value: 'gemini', label: 'gemini' },
-  { value: 'anthropic', label: 'anthropic' },
-  { value: 'openai_compat', label: 'openai_compat' },
-]
-
-const BOT_PERMISSIONS: ReadonlyArray<{ value: P1BotPermissionMode; label: string }> = [
-  { value: 'same_as_chat', label: 'same_as_chat（跟随会话）' },
-  { value: 'ask', label: 'ask（逐次询问）' },
-  { value: 'accept_edits', label: 'accept_edits（允许只读工程文件）' },
-  { value: 'auto_approve', label: 'auto_approve（自动放行只读）' },
-  { value: 'full_access', label: 'full_access（最高档，P1 仍禁写盘）' },
+  { value: 'any', label: '自动匹配（不限厂商）' },
+  { value: 'deepseek', label: 'DeepSeek' },
+  { value: 'openai', label: 'OpenAI' },
+  { value: 'gemini', label: 'Google Gemini' },
+  { value: 'anthropic', label: 'Anthropic Claude' },
+  { value: 'openai_compat', label: 'OpenAI 兼容接口' },
 ]
 
 function formatBotSummary(b: {
@@ -54,6 +47,7 @@ export function P1BotConfigForm({
   bot: P1BotView
   onSave: (payload: P1BotUpdateRequest) => Promise<P1MutationResult<P1BotView>>
 }) {
+  const storageError = useP1WorkspaceStore(s => s.storageError)
   const [name, setName] = useState(bot.name)
   const [role, setRole] = useState(bot.role ?? '')
   const [provider, setProvider] = useState<P1Provider>(bot.provider)
@@ -107,7 +101,7 @@ export function P1BotConfigForm({
       } else if ('conflict' in res) {
         setConflictState({ conflict: res.conflict, latest: res.latest, draft })
       } else {
-        setErrMsg(res.message)
+        setErrMsg(getLocalErrorMessage(res.error, res.message))
       }
     } finally {
       setSaving(false)
@@ -115,41 +109,36 @@ export function P1BotConfigForm({
   }
 
   return (
-    <div className="max-w-[580px] flex flex-col gap-3.5">
-      <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono">
-        <span>
-          id: {bot.id} · scope: {bot.scope}
-          {bot.project_id ? ` · project: ${bot.project_id}` : ''}
-        </span>
-        <span>etag: {baseEtag.slice(0, 12)}</span>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-[11.5px] text-zinc-400">显示名 (name) *</span>
+    <div className="w-full max-w-[560px] flex flex-col gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[12px] font-medium text-zinc-300">
+            助手名称 <span className="text-rose-400">*</span>
+          </span>
           <input
             value={name}
             onChange={e => { setName(e.target.value); setOkMsg(null) }}
-            className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60"
+            placeholder="请输入助手的中文名称"
+            className="h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           />
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[11.5px] text-zinc-400">角色描述 (role, 可空)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[12px] font-medium text-zinc-300">角色定位</span>
           <input
             value={role}
             onChange={e => { setRole(e.target.value); setOkMsg(null) }}
-            placeholder="留空提交 null"
-            className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+            placeholder="例如：编程搭档、产品顾问（选填）"
+            className="h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           />
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[11.5px] text-zinc-400">模型厂商 (provider)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[12px] font-medium text-zinc-300">模型厂商</span>
           <select
             value={provider}
             onChange={e => { setProvider(e.target.value as P1Provider); setOkMsg(null) }}
-            className="h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60"
+            className="h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60"
           >
             {PROVIDERS.map(p => (
               <option key={p.value} value={p.value}>{p.label}</option>
@@ -157,49 +146,51 @@ export function P1BotConfigForm({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[11.5px] text-zinc-400">默认模型 ID (default_model, 可空)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[12px] font-medium text-zinc-300">默认模型</span>
           <input
             value={defaultModel}
             onChange={e => { setDefaultModel(e.target.value); setOkMsg(null) }}
-            placeholder="留空提交 null（跟随服务端默认）"
-            className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+            placeholder="留空则跟随系统默认模型"
+            className="h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           />
         </label>
       </div>
 
-      <label className="flex flex-col gap-1">
-        <span className="text-[11.5px] text-zinc-400">Bot 权限模式 (permission_mode)</span>
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-medium text-zinc-300">文件与操作权限</span>
         <select
           value={permissionMode}
           onChange={e => { setPermissionMode(e.target.value as P1BotPermissionMode); setOkMsg(null) }}
-          className="h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60"
+          className="h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60"
         >
-          {BOT_PERMISSIONS.map(p => (
-            <option key={p.value} value={p.value}>{p.label}</option>
+          {BOT_PERMISSION_OPTIONS.map(p => (
+            <option key={p.value} value={p.value}>
+              {p.label} — {p.hint}
+            </option>
           ))}
         </select>
       </label>
 
-      {errMsg && (
-        <div className="px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300">
+      {!storageError && errMsg && (
+        <div className="px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed">
           {errMsg}
         </div>
       )}
 
       {okMsg && (
-        <div className="px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit">
+        <div className="px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit">
           <Check size={12} />
           <span>{okMsg}</span>
         </div>
       )}
 
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-end pt-1">
         <button
           type="button"
           disabled={saving || !name.trim()}
           onClick={() => { void submitWithEtag(baseEtag) }}
-          className="h-9 px-4 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+          className="h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors"
         >
           <Save size={13} />
           <span>{saving ? '保存中…' : '保存配置'}</span>
@@ -208,7 +199,7 @@ export function P1BotConfigForm({
 
       <P1ConflictModal
         open={!!conflictState}
-        title={`Bot 配置 (${bot.id})`}
+        title={`助手配置（${bot.name}）`}
         conflict={conflictState?.conflict ?? null}
         localSummary={conflictState ? formatBotSummary(conflictState.draft) : ''}
         serverSummary={conflictState?.latest ? formatBotSummary(conflictState.latest) : null}

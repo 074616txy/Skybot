@@ -80,6 +80,8 @@ export interface P1ProjectFields {
 
 export interface P1ProjectCreateRequest extends P1ProjectFields {
   project_id: string
+  /** Optional: only accepted by POST /api/p1/studio/projects. Never sent on PUT. */
+  auto_create_workspace?: boolean
 }
 
 export interface P1ProjectUpdateRequest extends P1ProjectFields {

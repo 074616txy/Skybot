@@ -355,6 +355,8 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
   const inboxItems = useInboxStore(s => s.items)
   const activeView = useStore(s => s.activeView)
   const setActiveView = useStore(s => s.setActiveView)
+  const p1WorkspaceEnabled = useStore(s => s.p1WorkspaceEnabled)
+  const setP1WorkspaceEnabled = useStore(s => s.setP1WorkspaceEnabled)
   const workspaceMode = useStore(s => s.workspaceMode)
   const studioProjectId = useStore(s => s.studioProjectId)
   const setStudioProjectId = useStore(s => s.setStudioProjectId)
@@ -2271,6 +2273,43 @@ export function SecondarySidebar({ onCollapse }: { onCollapse?: () => void }) {
               </div>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* 底部引擎切换区：P1 双空间 / P0 经典 */}
+      <div className="px-3 py-2 border-t border-[#262626] bg-[#121214] shrink-0">
+        <div
+          data-p1-engine-switcher="true"
+          role="group"
+          aria-label="聊天入口切换"
+          className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0A0A0A] border border-[#262626]"
+        >
+          <button
+            type="button"
+            data-engine-btn="p1"
+            aria-pressed={p1WorkspaceEnabled}
+            onClick={() => { setP1WorkspaceEnabled(true); setActiveView('chat') }}
+            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              p1WorkspaceEnabled
+                ? 'bg-[#262626] text-[#6EE7B7] border border-[#10B981]/30'
+                : 'text-zinc-500 hover:text-zinc-200 border border-transparent'
+            }`}
+          >
+            P1 双空间
+          </button>
+          <button
+            type="button"
+            data-engine-btn="p0"
+            aria-pressed={!p1WorkspaceEnabled}
+            onClick={() => { setP1WorkspaceEnabled(false); setActiveView('chat') }}
+            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              !p1WorkspaceEnabled
+                ? 'bg-[#262626] text-zinc-100 border border-[#3A3A44]'
+                : 'text-zinc-500 hover:text-zinc-200 border border-transparent'
+            }`}
+          >
+            P0 经典
+          </button>
         </div>
       </div>
 

@@ -43,7 +43,6 @@ export function WorkspaceModeBar() {
   const workspaceMode = useStore(s => s.workspaceMode)
   const setWorkspaceMode = useStore(s => s.setWorkspaceMode)
   const p1WorkspaceEnabled = useStore(s => s.p1WorkspaceEnabled)
-  const setP1WorkspaceEnabled = useStore(s => s.setP1WorkspaceEnabled)
   const islandTheme = useStore(s => s.islandTheme)
   const setIslandTheme = useStore(s => s.setIslandTheme)
   const studioPermissionLevel = useStore(s => s.studioPermissionLevel)
@@ -226,47 +225,12 @@ export function WorkspaceModeBar() {
           </button>
         </div>
 
-        {/* P1 双空间 / P0 经典聊天入口切换（确保 P0 零回归） */}
-        <div
-          data-p1-engine-switcher="true"
-          role="group"
-          aria-label="聊天入口切换"
-          className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[#111114] border border-[#262626] shrink-0"
-        >
-          <button
-            type="button"
-            data-engine-btn="p1"
-            aria-pressed={p1WorkspaceEnabled}
-            onClick={() => { setP1WorkspaceEnabled(true); setActiveView('chat') }}
-            className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-              p1WorkspaceEnabled
-                ? 'bg-[#22242E] text-zinc-100 border border-[#3A3E4F]'
-                : 'text-zinc-500 hover:text-zinc-200 border border-transparent'
-            }`}
-          >
-            P1 双空间
-          </button>
-          <button
-            type="button"
-            data-engine-btn="p0"
-            aria-pressed={!p1WorkspaceEnabled}
-            onClick={() => { setP1WorkspaceEnabled(false); setActiveView('chat') }}
-            className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-              !p1WorkspaceEnabled
-                ? 'bg-[#22242E] text-zinc-100 border border-[#3A3E4F]'
-                : 'text-zinc-500 hover:text-zinc-200 border border-transparent'
-            }`}
-          >
-            P0 经典
-          </button>
-        </div>
-
         {/* 模式专属上下文指示 / 跨空间预警（P0 经典模式下展示完整旧工具栏） */}
         {p1WorkspaceEnabled ? (
-          <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-full bg-[#14151A] border border-[#262626] text-[10.5px] text-zinc-400 truncate">
+          <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#161616] border border-[#262626] text-[11px] text-zinc-400 truncate">
             {workspaceMode === 'flow'
-              ? 'P1 Flow · 个人 Bot / 文档 / 独立会话流'
-              : 'P1 Studio · 项目 / 专属 Bot / 群组 / 工程会话流'}
+              ? 'Flow 随行空间 · 开箱即聊与个人记忆'
+              : 'Studio 工程舱 · 项目目录边界与协作'}
           </span>
         ) : workspaceMode === 'flow' ? (
           <div className="flex items-center gap-2 min-w-0">

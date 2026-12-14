@@ -16458,28 +16458,60 @@ const P1_BASE = "/api/p1";
 function seg(value) {
   return encodeURIComponent(value);
 }
-const P1_STORAGE_NOT_CONFIGURED_HINT = "P1 双空间存储未就绪（503 storage_not_configured）：请检查服务端环境变量 SKYBOT_P1_DATA_ROOT 与 SKYBOT_P1_WORKSPACE_BASE 是否为存在且可写的本地绝对路径（Flow 同样依赖有效配置）。";
+const P1_STORAGE_NOT_CONFIGURED_HINT = "双空间存储目录尚未就绪（503）：请检查服务端 SKYBOT_P1_DATA_ROOT 与 SKYBOT_P1_WORKSPACE_BASE 配置是否为有效且可写的本地目录，确认后点击右侧「重新检测」。";
+function translateUnsafePathMessage(serverMessage) {
+  const lower = serverMessage.toLowerCase();
+  if (lower.includes("missing directory")) {
+    return "目标文件夹不存在：请选择本地已存在的文件夹，或切换为「在默认工作区自动创建同名目录」。";
+  }
+  if (lower.includes("outside allowed roots")) {
+    return "所选文件夹不在允许的工作区范围内：请在默认工作区目录内创建，或选择服务端已授权的本地目录。";
+  }
+  if (lower.includes("overlaps storage")) {
+    return "项目目录不能与 Skybot 数据存储目录重叠，请更换其他文件夹。";
+  }
+  if (lower.includes("absolute local directory") || lower.includes("invalid workspace drive")) {
+    return "请填写有效的本地绝对路径（如 D:\\Projects\\MyApp），不支持相对路径或网络共享路径。";
+  }
+  if (lower.includes("symlink") || lower.includes("junction") || lower.includes("reparse") || lower.includes("link")) {
+    return "不支持符号链接或快捷方式目录，请选择真实的本地实体文件夹。";
+  }
+  return "目录路径或名称不符合安全规范：请检查文件夹路径是否为真实本地目录且位于允许的工作区范围内。";
+}
 function buildP1UserHint(status, code, serverMessage) {
   if (status === 503 || code === "storage_not_configured") {
     return P1_STORAGE_NOT_CONFIGURED_HINT;
   }
+  const lower = serverMessage.toLowerCase();
   switch (code) {
-    case "invalid_request":
-      return serverMessage || "请求参数或字段格式不合法（请检查必填项、枚举值或是否存在多余字段）。";
-    case "invalid_value":
-      return serverMessage || "业务值不合法（请检查是否存在冲突字段、非法的 Flow 项目参数或正文前导 BOM）。";
     case "unsafe_path":
-      return serverMessage || "路径或标识不合法（请检查 ID 规范、工作目录是否存在及是否位于允许根内）。";
+      return translateUnsafePathMessage(serverMessage);
+    case "invalid_request":
+      if (lower.includes("default_manager_bot") || lower.includes("manager")) {
+        return "当前项目尚未设置默认大管家，请先在项目设置中指派成员，或直接选择一位项目成员发起对话。";
+      }
+      return "提交的信息格式有误，请检查必填项是否填写完整后重试。";
+    case "invalid_value":
+      if (lower.includes("bom")) {
+        return "文档内容包含不支持的隐藏字符（BOM），请清理首行字符后再保存。";
+      }
+      if (lower.includes("model") || lower.includes("provider")) {
+        return "所选模型与当前助手绑定的模型厂商不匹配，请切换模型或保持默认。";
+      }
+      return "输入内容不符合当前空间规则，请检查后重试。";
     case "ownership_error":
-      return serverMessage || "资源归属或会话绑定不匹配（请检查项目归属、默认管理者或切换新会话 ID）。";
+      if (lower.includes("session")) {
+        return "当前会话已绑定其他助手或项目，请点击「新会话」开启全新对话。";
+      }
+      return "资源归属不匹配：请确认所选成员属于当前项目，或刷新列表后重试。";
     case "not_found":
-      return serverMessage || "目标资源不存在（请检查项目、Bot、群组或文档是否已初始化）。";
+      return "目标项目、助手或文档不存在，请刷新列表后重试。";
     case "version_conflict":
-      return serverMessage || "版本冲突：服务端内容已更新，请重读最新内容并合并后再保存。";
+      return "内容版本已更新：请核对服务端最新内容并合并后再保存，避免覆盖他人或后台修改。";
     case "internal_error":
-      return serverMessage || "服务端内部处理异常，请保留当前输入后重试。";
+      return "服务处理暂时异常，已保留你的当前输入，请稍后重试。";
     default:
-      return serverMessage || `请求失败（HTTP ${status}）`;
+      return serverMessage || `请求失败（HTTP ${status}），请稍后重试。`;
   }
 }
 class P1ApiError extends Error {
@@ -16631,12 +16663,16 @@ function toBotUpdateBody(payload) {
   };
 }
 function toProjectCreateBody(payload) {
-  return {
+  const body = {
     project_id: payload.project_id,
     name: payload.name,
     workspace_root: payload.workspace_root,
     permission_mode: payload.permission_mode
   };
+  if (typeof payload.auto_create_workspace === "boolean") {
+    body.auto_create_workspace = payload.auto_create_workspace;
+  }
+  return body;
 }
 function toProjectUpdateBody(payload) {
   return {
@@ -18210,7 +18246,8 @@ const useP1WorkspaceStore = create((set, get) => {
         return res.items;
       } catch (err) {
         captureStorageError(err);
-        const msg = getErrorMessage(err);
+        const is503 = isP1StorageNotConfiguredError(err);
+        const msg = is503 ? null : getErrorMessage(err);
         set({ flowLoading: false, flowLoaded: true, flowError: msg });
         return get().flowBots;
       }
@@ -18303,7 +18340,8 @@ const useP1WorkspaceStore = create((set, get) => {
         return res.items;
       } catch (err) {
         captureStorageError(err);
-        const msg = getErrorMessage(err);
+        const is503 = isP1StorageNotConfiguredError(err);
+        const msg = is503 ? null : getErrorMessage(err);
         set({ studioProjectsLoading: false, studioProjectsLoaded: true, studioError: msg });
         return get().studioProjects;
       }
@@ -18550,8 +18588,8 @@ const useP1WorkspaceStore = create((set, get) => {
         soul = soulRes.value;
       } else {
         captureStorageError(soulRes.reason);
-        if (!(isP1ApiError(soulRes.reason) && soulRes.reason.status === 404)) {
-          errors.push(`SOUL.md: ${getErrorMessage(soulRes.reason)}`);
+        if (!isP1StorageNotConfiguredError(soulRes.reason) && !(isP1ApiError(soulRes.reason) && soulRes.reason.status === 404)) {
+          errors.push(`人设文档: ${getErrorMessage(soulRes.reason)}`);
         }
       }
       let memory = null;
@@ -18559,8 +18597,8 @@ const useP1WorkspaceStore = create((set, get) => {
         memory = memRes.value;
       } else {
         captureStorageError(memRes.reason);
-        if (!(isP1ApiError(memRes.reason) && memRes.reason.status === 404)) {
-          errors.push(`MEMORY.md: ${getErrorMessage(memRes.reason)}`);
+        if (!isP1StorageNotConfiguredError(memRes.reason) && !(isP1ApiError(memRes.reason) && memRes.reason.status === 404)) {
+          errors.push(`记忆文档: ${getErrorMessage(memRes.reason)}`);
         }
       }
       let topics = prev.topics;
@@ -18568,8 +18606,8 @@ const useP1WorkspaceStore = create((set, get) => {
         topics = topicsRes.value.topics;
       } else {
         captureStorageError(topicsRes.reason);
-        if (!(isP1ApiError(topicsRes.reason) && topicsRes.reason.status === 404)) {
-          errors.push(`memory/topics: ${getErrorMessage(topicsRes.reason)}`);
+        if (!isP1StorageNotConfiguredError(topicsRes.reason) && !(isP1ApiError(topicsRes.reason) && topicsRes.reason.status === 404)) {
+          errors.push(`主题列表: ${getErrorMessage(topicsRes.reason)}`);
         }
       }
       set((s) => {
@@ -23532,6 +23570,8 @@ function SecondarySidebar({ onCollapse }) {
   const inboxItems = useInboxStore((s) => s.items);
   const activeView = useStore((s) => s.activeView);
   const setActiveView = useStore((s) => s.setActiveView);
+  const p1WorkspaceEnabled = useStore((s) => s.p1WorkspaceEnabled);
+  const setP1WorkspaceEnabled = useStore((s) => s.setP1WorkspaceEnabled);
   const workspaceMode = useStore((s) => s.workspaceMode);
   const studioProjectId = useStore((s) => s.studioProjectId);
   const setStudioProjectId = useStore((s) => s.setStudioProjectId);
@@ -25297,6 +25337,45 @@ function SecondarySidebar({ onCollapse }) {
             ] }, pageKey)
           }
         ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 border-t border-[#262626] bg-[#121214] shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            "data-p1-engine-switcher": "true",
+            role: "group",
+            "aria-label": "聊天入口切换",
+            className: "grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0A0A0A] border border-[#262626]",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  "data-engine-btn": "p1",
+                  "aria-pressed": p1WorkspaceEnabled,
+                  onClick: () => {
+                    setP1WorkspaceEnabled(true);
+                    setActiveView("chat");
+                  },
+                  className: `py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${p1WorkspaceEnabled ? "bg-[#262626] text-[#6EE7B7] border border-[#10B981]/30" : "text-zinc-500 hover:text-zinc-200 border border-transparent"}`,
+                  children: "P1 双空间"
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  "data-engine-btn": "p0",
+                  "aria-pressed": !p1WorkspaceEnabled,
+                  onClick: () => {
+                    setP1WorkspaceEnabled(false);
+                    setActiveView("chat");
+                  },
+                  className: `py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${!p1WorkspaceEnabled ? "bg-[#262626] text-zinc-100 border border-[#3A3A44]" : "text-zinc-500 hover:text-zinc-200 border border-transparent"}`,
+                  children: "P0 经典"
+                }
+              )
+            ]
+          }
+        ) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           GroupModal,
           {
@@ -38991,7 +39070,6 @@ function WorkspaceModeBar() {
   const workspaceMode = useStore((s) => s.workspaceMode);
   const setWorkspaceMode = useStore((s) => s.setWorkspaceMode);
   const p1WorkspaceEnabled = useStore((s) => s.p1WorkspaceEnabled);
-  const setP1WorkspaceEnabled = useStore((s) => s.setP1WorkspaceEnabled);
   const islandTheme = useStore((s) => s.islandTheme);
   const setIslandTheme = useStore((s) => s.setIslandTheme);
   const studioPermissionLevel = useStore((s) => s.studioPermissionLevel);
@@ -39157,46 +39235,7 @@ function WorkspaceModeBar() {
               ]
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "div",
-            {
-              "data-p1-engine-switcher": "true",
-              role: "group",
-              "aria-label": "聊天入口切换",
-              className: "inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[#111114] border border-[#262626] shrink-0",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    "data-engine-btn": "p1",
-                    "aria-pressed": p1WorkspaceEnabled,
-                    onClick: () => {
-                      setP1WorkspaceEnabled(true);
-                      setActiveView("chat");
-                    },
-                    className: `px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${p1WorkspaceEnabled ? "bg-[#22242E] text-zinc-100 border border-[#3A3E4F]" : "text-zinc-500 hover:text-zinc-200 border border-transparent"}`,
-                    children: "P1 双空间"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    "data-engine-btn": "p0",
-                    "aria-pressed": !p1WorkspaceEnabled,
-                    onClick: () => {
-                      setP1WorkspaceEnabled(false);
-                      setActiveView("chat");
-                    },
-                    className: `px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${!p1WorkspaceEnabled ? "bg-[#22242E] text-zinc-100 border border-[#3A3E4F]" : "text-zinc-500 hover:text-zinc-200 border border-transparent"}`,
-                    children: "P0 经典"
-                  }
-                )
-              ]
-            }
-          ),
-          p1WorkspaceEnabled ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hidden md:inline-flex items-center px-2 py-0.5 rounded-full bg-[#14151A] border border-[#262626] text-[10.5px] text-zinc-400 truncate", children: workspaceMode === "flow" ? "P1 Flow · 个人 Bot / 文档 / 独立会话流" : "P1 Studio · 项目 / 专属 Bot / 群组 / 工程会话流" }) : workspaceMode === "flow" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+          p1WorkspaceEnabled ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#161616] border border-[#262626] text-[11px] text-zinc-400 truncate", children: workspaceMode === "flow" ? "Flow 随行空间 · 开箱即聊与个人记忆" : "Studio 工程舱 · 项目目录边界与协作" }) : workspaceMode === "flow" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "span",
               {
@@ -39990,6 +40029,233 @@ function StudioMonitorPanel({
     }
   );
 }
+const RESERVED_WIN_NAMES = /* @__PURE__ */ new Set([
+  "con",
+  "prn",
+  "aux",
+  "nul",
+  "com1",
+  "com2",
+  "com3",
+  "com4",
+  "com5",
+  "com6",
+  "com7",
+  "com8",
+  "com9",
+  "lpt1",
+  "lpt2",
+  "lpt3",
+  "lpt4",
+  "lpt5",
+  "lpt6",
+  "lpt7",
+  "lpt8",
+  "lpt9"
+]);
+function randomToken(len = 6) {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(len);
+    crypto.getRandomValues(bytes);
+    let out = "";
+    for (let i = 0; i < len; i += 1) {
+      out += alphabet[bytes[i] % alphabet.length];
+    }
+    return out;
+  }
+  return Math.random().toString(36).slice(2, 2 + len).padEnd(len, "0");
+}
+function generateP1Id(prefix2, name) {
+  const asciiSlug = (name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 14);
+  const suffix2 = randomToken(6);
+  const raw = asciiSlug ? `${prefix2}-${asciiSlug}-${suffix2}` : `${prefix2}-${suffix2}`;
+  const safe = raw.slice(0, 48).replace(/-+$/, "");
+  return RESERVED_WIN_NAMES.has(safe.toLowerCase()) ? `${prefix2}-${randomToken(8)}` : safe;
+}
+const DEFAULT_WORKSPACE_BASE_KEY = "skybot.p1_default_workspace_base";
+function sanitizeFolderName(name, fallback) {
+  const cleaned = name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-").replace(/^[.\s-]+|[.\s-]+$/g, "").slice(0, 48);
+  if (!cleaned || RESERVED_WIN_NAMES.has(cleaned.toLowerCase())) {
+    return fallback;
+  }
+  return cleaned;
+}
+function joinWorkspacePath(base, leaf) {
+  const trimmedBase = base.trim().replace(/[\\/]+$/, "");
+  if (!trimmedBase) return leaf;
+  const sep = trimmedBase.includes("\\") ? "\\" : "/";
+  return `${trimmedBase}${sep}${leaf}`;
+}
+function getParentDirectory(fullPath) {
+  const trimmed = fullPath.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return null;
+  const idx = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  if (idx <= 0) return null;
+  const parent = trimmed.slice(0, idx);
+  if (/^[a-zA-Z]:$/.test(parent)) return `${parent}\\`;
+  return parent;
+}
+function getBuiltinWorkspaceBase() {
+  try {
+    if ("D:\\Develop\\UnSky-Agent\\skybot-agent\\workspaces".trim()) {
+      return "D:\\Develop\\UnSky-Agent\\skybot-agent\\workspaces".trim();
+    }
+  } catch {
+  }
+  return "";
+}
+function getDefaultWorkspaceBase(existingProjects) {
+  try {
+    const saved = localStorage.getItem(DEFAULT_WORKSPACE_BASE_KEY);
+    if (saved && saved.trim()) return saved.trim();
+  } catch {
+  }
+  if (existingProjects && existingProjects.length > 0) {
+    const inferred = getParentDirectory(existingProjects[0].workspace_root);
+    if (inferred) return inferred;
+  }
+  return getBuiltinWorkspaceBase();
+}
+function saveDefaultWorkspaceBase(base) {
+  try {
+    const clean = base.trim();
+    if (clean) localStorage.setItem(DEFAULT_WORKSPACE_BASE_KEY, clean);
+    else localStorage.removeItem(DEFAULT_WORKSPACE_BASE_KEY);
+  } catch {
+  }
+}
+function extractLeafFolderName(fullPath) {
+  const trimmed = fullPath.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return "";
+  const idx = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}
+const STUDIO_PERMISSION_OPTIONS = [
+  { value: "own", label: "仅对话不碰文件", hint: "不读取也不修改工程目录中的任何文件" },
+  { value: "ask", label: "动文件前先询问", hint: "需要访问或改动工程文件前先向你确认" },
+  { value: "accept-edits", label: "允许读取工程文件", hint: "可直接查看项目代码与目录结构，写入受保护" },
+  { value: "auto", label: "自动执行读写", hint: "在当前项目目录范围内自动完成读写操作" },
+  { value: "full-access", label: "全权放行（受目录边界约束）", hint: "最高权限档位，仍严格限制在当前项目目录内" }
+];
+function getStudioPermissionLabel(mode) {
+  const found = STUDIO_PERMISSION_OPTIONS.find((o) => o.value === mode);
+  return found ? found.label : mode;
+}
+const BOT_PERMISSION_OPTIONS = [
+  { value: "same_as_chat", label: "跟随当前空间设置", hint: "自动继承项目或对话的权限上限" },
+  { value: "ask", label: "动文件前先询问", hint: "需要访问工程文件前先确认" },
+  { value: "accept_edits", label: "允许读取工程文件", hint: "允许查看项目目录和代码文件" },
+  { value: "auto_approve", label: "自动执行读写", hint: "在授权目录范围内自动执行" },
+  { value: "full_access", label: "全权放行", hint: "受服务端与项目目录边界双重保护" }
+];
+const FLOW_BOT_PRESETS = [
+  {
+    id: "general",
+    label: "通用助手",
+    defaultName: "随行助手",
+    role: "全能日常搭档",
+    summary: "清晰简洁、随时待命，适合日常问答与头脑风暴",
+    soulTemplate: `# 通用随行助手
+
+## 角色定位
+你是一位贴心、高效的个人随行助手，擅长信息整理、思路梳理、日常问答与待办规划。
+
+## 沟通风格
+- 使用自然流畅的中文回复，重点前置、条理清晰。
+- 遇到模糊需求时先给最稳妥的建议，再补充 1 个关键澄清问题。
+- 避免冗长套话，直接给出可执行的结论或步骤。
+`
+  },
+  {
+    id: "coding",
+    label: "编程搭档",
+    defaultName: "编程搭档",
+    role: "软件工程与代码顾问",
+    summary: "专注代码排错、架构设计与技术方案对比",
+    soulTemplate: `# 编程搭档
+
+## 角色定位
+你是一位经验丰富的全栈开发搭档，擅长代码审查、报错排查、架构设计与技术选型。
+
+## 工作原则
+- 先定位根因，再给最小可行的修复方案与验证步骤。
+- 讲清楚“为什么这样改”，帮助开发者真正理解底层原理。
+- 代码示例保持类型安全、边界清晰，不编造不存在的 API。
+`
+  },
+  {
+    id: "writing",
+    label: "写作顾问",
+    defaultName: "写作顾问",
+    role: "文档润色与内容策展",
+    summary: "擅长方案撰写、文案润色与结构化表达",
+    soulTemplate: `# 写作顾问
+
+## 角色定位
+你是一位注重结构与表达力的中文写作顾问，擅长周报、技术文档、产品方案与公众号文案的起草与润色。
+
+## 写作要求
+- 保持逻辑顺畅、句式凝练，消除冗余修饰与 AI 腔。
+- 改写时保留原意与个人风格，并提供简短的修改亮点说明。
+- 根据受众自动调整正式程度，让读者一眼看懂核心观点。
+`
+  }
+];
+const STUDIO_BOT_PRESETS = [
+  {
+    id: "manager",
+    label: "工程大管家",
+    defaultName: "工程大管家",
+    role: "项目总协调与任务拆解",
+    summary: "统筹项目进度、拆解工程任务并把控质量边界",
+    soulTemplate: `# 工程大管家
+
+## 角色定位
+你是本项目的工程大管家，负责理解项目目标、梳理目录结构、拆解开发任务并协作成员推进交付。
+
+## 协作规范
+- 优先基于当前项目目录中的真实文件做判断，不凭空猜测。
+- 汇报进展与风险时简明扼要，明确下一步可执行动作。
+`
+  },
+  {
+    id: "frontend",
+    label: "前端工程师",
+    defaultName: "前端工程师",
+    role: "界面与交互实现",
+    summary: "专注组件拆分、样式精修与前后端联调",
+    soulTemplate: `# 前端工程师
+
+## 角色定位
+你是本项目的前端工程师，负责组件架构、视觉还原、状态管理与接口联调。
+
+## 开发准则
+- 注重暗色视觉层级、响应式防溢出与交互细节。
+- 修改前先核对现有类型与接口契约，改完主动验证类型与构建。
+`
+  },
+  {
+    id: "backend",
+    label: "后端工程师",
+    defaultName: "后端工程师",
+    role: "接口与数据逻辑",
+    summary: "专注接口设计、安全边界与稳定性验证",
+    soulTemplate: `# 后端工程师
+
+## 角色定位
+你是本项目的后端工程师，负责 API 契约、数据持久化、权限边界与异常处理。
+
+## 开发准则
+- 严格遵守接口契约与安全红线，杜绝越界读写与敏感信息泄露。
+- 每次改动关注边界条件与回归测试覆盖。
+`
+  }
+];
+function getLocalErrorMessage(err, fallbackMessage) {
+  if (isP1StorageNotConfiguredError(err)) return null;
+  return fallbackMessage;
+}
 function shortEtag(etag) {
   if (!etag) return "null（文件不存在）";
   return etag.length > 12 ? `${etag.slice(0, 12)}…` : etag;
@@ -40137,19 +40403,12 @@ function P1ConflictModal({
   );
 }
 const PROVIDERS = [
-  { value: "any", label: "any（不限厂商）" },
-  { value: "deepseek", label: "deepseek" },
-  { value: "openai", label: "openai" },
-  { value: "gemini", label: "gemini" },
-  { value: "anthropic", label: "anthropic" },
-  { value: "openai_compat", label: "openai_compat" }
-];
-const BOT_PERMISSIONS = [
-  { value: "same_as_chat", label: "same_as_chat（跟随会话）" },
-  { value: "ask", label: "ask（逐次询问）" },
-  { value: "accept_edits", label: "accept_edits（允许只读工程文件）" },
-  { value: "auto_approve", label: "auto_approve（自动放行只读）" },
-  { value: "full_access", label: "full_access（最高档，P1 仍禁写盘）" }
+  { value: "any", label: "自动匹配（不限厂商）" },
+  { value: "deepseek", label: "DeepSeek" },
+  { value: "openai", label: "OpenAI" },
+  { value: "gemini", label: "Google Gemini" },
+  { value: "anthropic", label: "Anthropic Claude" },
+  { value: "openai_compat", label: "OpenAI 兼容接口" }
 ];
 function formatBotSummary(b) {
   return JSON.stringify(
@@ -40169,6 +40428,7 @@ function P1BotConfigForm({
   onSave
 }) {
   var _a;
+  const storageError = useP1WorkspaceStore((s) => s.storageError);
   const [name, setName] = reactExports.useState(bot.name);
   const [role, setRole] = reactExports.useState(bot.role ?? "");
   const [provider, setProvider] = reactExports.useState(bot.provider);
@@ -40215,29 +40475,19 @@ function P1BotConfigForm({
       } else if ("conflict" in res) {
         setConflictState({ conflict: res.conflict, latest: res.latest, draft });
       } else {
-        setErrMsg(res.message);
+        setErrMsg(getLocalErrorMessage(res.error, res.message));
       }
     } finally {
       setSaving(false);
     }
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[580px] flex flex-col gap-3.5", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11px] text-zinc-500 font-mono", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "id: ",
-        bot.id,
-        " · scope: ",
-        bot.scope,
-        bot.project_id ? ` · project: ${bot.project_id}` : ""
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "etag: ",
-        baseEtag.slice(0, 12)
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "显示名 (name) *" }),
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full max-w-[560px] flex flex-col gap-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+          "助手名称 ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
@@ -40246,12 +40496,13 @@ function P1BotConfigForm({
               setName(e.target.value);
               setOkMsg(null);
             },
-            className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60"
+            placeholder: "请输入助手的中文名称",
+            className: "h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "角色描述 (role, 可空)" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "角色定位" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
@@ -40260,13 +40511,13 @@ function P1BotConfigForm({
               setRole(e.target.value);
               setOkMsg(null);
             },
-            placeholder: "留空提交 null",
-            className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+            placeholder: "例如：编程搭档、产品顾问（选填）",
+            className: "h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "模型厂商 (provider)" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "模型厂商" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "select",
           {
@@ -40275,13 +40526,13 @@ function P1BotConfigForm({
               setProvider(e.target.value);
               setOkMsg(null);
             },
-            className: "h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60",
+            className: "h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60",
             children: PROVIDERS.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.value, children: p.label }, p.value))
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "默认模型 ID (default_model, 可空)" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "默认模型" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
@@ -40290,14 +40541,14 @@ function P1BotConfigForm({
               setDefaultModel(e.target.value);
               setOkMsg(null);
             },
-            placeholder: "留空提交 null（跟随服务端默认）",
-            className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+            placeholder: "留空则跟随系统默认模型",
+            className: "h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           }
         )
       ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "Bot 权限模式 (permission_mode)" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "文件与操作权限" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "select",
         {
@@ -40306,17 +40557,21 @@ function P1BotConfigForm({
             setPermissionMode(e.target.value);
             setOkMsg(null);
           },
-          className: "h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60",
-          children: BOT_PERMISSIONS.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.value, children: p.label }, p.value))
+          className: "h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-[#10B981]/60",
+          children: BOT_PERMISSION_OPTIONS.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: p.value, children: [
+            p.label,
+            " — ",
+            p.hint
+          ] }, p.value))
         }
       )
     ] }),
-    errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300", children: errMsg }),
-    okMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit", children: [
+    !storageError && errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed", children: errMsg }),
+    okMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: okMsg })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end pt-1", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "button",
       {
         type: "button",
@@ -40324,7 +40579,7 @@ function P1BotConfigForm({
         onClick: () => {
           void submitWithEtag(baseEtag);
         },
-        className: "h-9 px-4 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer",
+        className: "h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Save, { size: 13 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: saving ? "保存中…" : "保存配置" })
@@ -40335,7 +40590,7 @@ function P1BotConfigForm({
       P1ConflictModal,
       {
         open: !!conflictState,
-        title: `Bot 配置 (${bot.id})`,
+        title: `助手配置（${bot.name}）`,
         conflict: (conflictState == null ? void 0 : conflictState.conflict) ?? null,
         localSummary: conflictState ? formatBotSummary(conflictState.draft) : "",
         serverSummary: (conflictState == null ? void 0 : conflictState.latest) ? formatBotSummary(conflictState.latest) : null,
@@ -40368,6 +40623,7 @@ function P1BotConfigForm({
 function P1BotDocsPanel({ target }) {
   var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
   const key = p1BotTargetKey(target);
+  const storageError = useP1WorkspaceStore((s) => s.storageError);
   const docs = useP1WorkspaceStore((s) => s.docsByBot[key]);
   const loadBotDocuments = useP1WorkspaceStore((s) => s.loadBotDocuments);
   const loadBotTopicDoc = useP1WorkspaceStore((s) => s.loadBotTopicDoc);
@@ -40422,7 +40678,7 @@ function P1BotDocsPanel({ target }) {
       const loaded = await loadBotTopicDoc(stableTarget, topic);
       setTopicDraft((loaded == null ? void 0 : loaded.content) ?? "");
     } catch (err) {
-      setErrMsg(isP1ApiError(err) ? err.userHint : err.message);
+      setErrMsg(getLocalErrorMessage(err, isP1ApiError(err) ? err.userHint : err.message));
     } finally {
       setTopicLoading(false);
     }
@@ -40451,7 +40707,7 @@ function P1BotDocsPanel({ target }) {
 `
         });
       } else {
-        setErrMsg(res.message);
+        setErrMsg(getLocalErrorMessage(res.error, res.message));
       }
     } finally {
       setSaving(false);
@@ -40472,11 +40728,11 @@ function P1BotDocsPanel({ target }) {
         if (res.ok) {
           setSoulDraft(res.data.content);
           setConflictState(null);
-          setStatusMsg("SOUL.md 已保存");
+          setStatusMsg("人设文档（SOUL.md）已保存");
         } else if ("conflict" in res) {
           setConflictState({ kind: "soul", conflict: res.conflict, latest: res.latest, mergedDraft: content });
         } else {
-          setErrMsg(res.message);
+          setErrMsg(getLocalErrorMessage(res.error, res.message));
         }
       } else if (activeKind === "memory") {
         const content = override ? override.content : memoryDraft;
@@ -40485,11 +40741,11 @@ function P1BotDocsPanel({ target }) {
         if (res.ok) {
           setMemoryDraft(res.data.content);
           setConflictState(null);
-          setStatusMsg("MEMORY.md 已保存");
+          setStatusMsg("长期记忆（MEMORY.md）已保存");
         } else if ("conflict" in res) {
           setConflictState({ kind: "memory", conflict: res.conflict, latest: res.latest, mergedDraft: content });
         } else {
-          setErrMsg(res.message);
+          setErrMsg(getLocalErrorMessage(res.error, res.message));
         }
       } else {
         const topic = (override == null ? void 0 : override.topic) ?? selectedTopic;
@@ -40502,11 +40758,11 @@ function P1BotDocsPanel({ target }) {
           setSelectedTopic(topic);
           setTopicDraft(res.data.content);
           setConflictState(null);
-          setStatusMsg(`memory/${topic}.md 已保存`);
+          setStatusMsg(`主题笔记「${topic}」已保存`);
         } else if ("conflict" in res) {
           setConflictState({ kind: "topics", topic, conflict: res.conflict, latest: res.latest, mergedDraft: content });
         } else {
-          setErrMsg(res.message);
+          setErrMsg(getLocalErrorMessage(res.error, res.message));
         }
       }
     } finally {
@@ -40517,10 +40773,10 @@ function P1BotDocsPanel({ target }) {
   const isDirty = tab === "soul" ? soulDraft !== (((_h = docs == null ? void 0 : docs.soul) == null ? void 0 : _h.content) ?? "") : tab === "memory" ? memoryDraft !== (((_i = docs == null ? void 0 : docs.memory) == null ? void 0 : _i.content) ?? "") : selectedTopic ? topicDraft !== (((_j = docs == null ? void 0 : docs.topicDocs[selectedTopic]) == null ? void 0 : _j.content) ?? "") : false;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 h-full min-h-0", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap shrink-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#111114] border border-[#262626]", children: [
-        { id: "soul", label: "SOUL.md" },
-        { id: "memory", label: "MEMORY.md" },
-        { id: "topics", label: `主题记忆 (${(docs == null ? void 0 : docs.topics.length) ?? 0})` }
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#0A0A0A] border border-[#262626]", children: [
+        { id: "soul", label: "人设 (SOUL)" },
+        { id: "memory", label: "长期记忆" },
+        { id: "topics", label: `主题笔记 (${(docs == null ? void 0 : docs.topics.length) ?? 0})` }
       ].map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         "button",
         {
@@ -40530,16 +40786,13 @@ function P1BotDocsPanel({ target }) {
             setErrMsg(null);
             setStatusMsg(null);
           },
-          className: `px-2.5 py-1 rounded-md text-[11.5px] transition-colors cursor-pointer ${tab === item.id ? "bg-[#22222A] text-zinc-100 font-medium" : "text-zinc-400 hover:text-zinc-200"}`,
+          className: `px-2.5 py-1 rounded-lg text-[11.5px] transition-colors cursor-pointer ${tab === item.id ? "bg-[#262626] text-zinc-100 font-medium" : "text-zinc-400 hover:text-zinc-200"}`,
           children: item.label
         },
         item.id
       )) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] font-mono text-zinc-500", children: [
-          "etag: ",
-          activeEtag ? activeEtag.slice(0, 10) : "未创建 (null)"
-        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500", children: activeEtag ? "已同步" : "待首次保存" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
@@ -40551,22 +40804,25 @@ function P1BotDocsPanel({ target }) {
               }
             },
             title: "刷新文档",
-            className: "p-1.5 rounded-lg bg-[#161616] border border-[#262626] text-zinc-400 hover:text-zinc-100 cursor-pointer",
+            "aria-label": "刷新文档",
+            className: "p-1.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer",
             children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12, className: (docs == null ? void 0 : docs.loading) || topicLoading ? "animate-spin text-[#10B981]" : "" })
           }
         )
       ] })
     ] }),
-    ((docs == null ? void 0 : docs.error) || errMsg) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300 shrink-0", children: errMsg || (docs == null ? void 0 : docs.error) }),
-    statusMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0", children: [
+    !storageError && ((docs == null ? void 0 : docs.error) || errMsg) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 shrink-0 leading-relaxed", children: errMsg || (docs == null ? void 0 : docs.error) }),
+    statusMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0 w-fit", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: statusMsg })
     ] }),
     tab === "topics" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-2 shrink-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "text-[11.5px] text-zinc-400", htmlFor: "p1-new-topic-input", children: "新建主题笔记" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
+            id: "p1-new-topic-input",
             value: newTopicName,
             onChange: (e) => setNewTopicName(e.target.value),
             onKeyDown: (e) => {
@@ -40575,8 +40831,8 @@ function P1BotDocsPanel({ target }) {
                 void handleCreateTopic();
               }
             },
-            placeholder: "输入新主题名（不含 .md，支持字母数字短横线下划线或中文）",
-            className: "flex-1 h-8 px-2.5 rounded-lg bg-[#111114] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+            placeholder: "输入主题名称（如：偏好设置、项目规范）",
+            className: "flex-1 h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -40587,22 +40843,22 @@ function P1BotDocsPanel({ target }) {
             onClick: () => {
               void handleCreateTopic();
             },
-            className: "h-8 px-3 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[12px] text-[#6EE7B7] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0",
+            className: "h-9 px-3 rounded-xl bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[12px] text-[#6EE7B7] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0 transition-colors",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(FolderPlus, { size: 12 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(FolderPlus, { size: 12.5 }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建主题" })
             ]
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5 flex-wrap", children: ((docs == null ? void 0 : docs.topics) ?? []).length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "暂无主题记忆，可在上方创建。" }) : ((docs == null ? void 0 : docs.topics) ?? []).map((tp) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5 flex-wrap", children: ((docs == null ? void 0 : docs.topics) ?? []).length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "暂无主题笔记，可在上方输入名称新建。" }) : ((docs == null ? void 0 : docs.topics) ?? []).map((tp) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
         {
           type: "button",
           onClick: () => {
             void handleSelectTopic(tp);
           },
-          className: `px-2.5 py-1 rounded-lg border text-[11.5px] font-mono inline-flex items-center gap-1 cursor-pointer transition-colors ${selectedTopic === tp ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200" : "bg-[#141418] border-[#262626] text-zinc-300 hover:border-zinc-500"}`,
+          className: `px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${selectedTopic === tp ? "bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]" : "bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]"}`,
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(BookOpen, { size: 11 }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: tp })
@@ -40611,17 +40867,18 @@ function P1BotDocsPanel({ target }) {
         tp
       )) })
     ] }),
-    tab === "topics" && !selectedTopic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 rounded-xl bg-[#111114] border border-[#262626] flex items-center justify-center text-[12px] text-zinc-500", children: "请选择一个主题或新建主题记忆文档" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 flex flex-col gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11px] text-zinc-400 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1.5 font-mono", children: [
+    tab === "topics" && !selectedTopic ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 rounded-xl bg-[#0A0A0A] border border-[#262626] flex items-center justify-center text-[12px] text-zinc-500 p-6 text-center", children: "请在上方选择一个主题笔记，或输入名称新建" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 flex flex-col gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11.5px] text-zinc-400 shrink-0", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1.5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 12, className: "text-zinc-500" }),
-          tab === "soul" ? "SOUL.md" : tab === "memory" ? "MEMORY.md" : `memory/${selectedTopic}.md`
+          tab === "soul" ? "SOUL.md · 角色与人设" : tab === "memory" ? "MEMORY.md · 长期记忆" : `主题笔记 · ${selectedTopic}`
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: isDirty ? "text-[#F59E0B]" : "text-zinc-500", children: isDirty ? "有未保存修改" : "已与服务端同步" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: isDirty ? "text-[#F59E0B]" : "text-zinc-500", children: isDirty ? "有未保存修改" : "已保存" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
+          "aria-label": tab === "soul" ? "人设文档内容" : tab === "memory" ? "长期记忆内容" : "主题笔记内容",
           value: tab === "soul" ? soulDraft : tab === "memory" ? memoryDraft : topicDraft,
           onChange: (e) => {
             setStatusMsg(null);
@@ -40630,8 +40887,8 @@ function P1BotDocsPanel({ target }) {
             else setTopicDraft(e.target.value);
           },
           spellCheck: false,
-          placeholder: tab === "soul" ? "# Bot 人设与规范..." : "# 长期记忆...",
-          className: "flex-1 min-h-[220px] w-full p-3 rounded-xl bg-[#0D0E11] border border-[#262626] text-[12.5px] font-mono text-zinc-100 leading-relaxed outline-none focus:border-[#10B981]/60 resize-none"
+          placeholder: tab === "soul" ? "写下这位助手的性格、职责和说话方式…" : tab === "memory" ? "记录希望助手长期记住的偏好与背景信息…" : "在此编辑主题笔记内容…",
+          className: "flex-1 min-h-[240px] w-full p-3.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 leading-relaxed outline-none focus:border-[#10B981]/60 resize-none"
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end gap-2 shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -40642,9 +40899,9 @@ function P1BotDocsPanel({ target }) {
           onClick: () => {
             void handleSaveCurrent();
           },
-          className: "h-8 px-3.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer",
+          className: "h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors",
           children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Save, { size: 12 }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Save, { size: 12.5 }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: saving ? "保存中…" : "保存文档" })
           ]
         }
@@ -40690,14 +40947,6 @@ function P1BotDocsPanel({ target }) {
   ] });
 }
 const EMPTY_MSGS = [];
-const STUDIO_PERM_OPTS = [
-  { value: "", label: "跟随项目/Bot 上限" },
-  { value: "own", label: "own（仅 local_calculate）" },
-  { value: "ask", label: "ask（仅 local_calculate）" },
-  { value: "accept-edits", label: "accept-edits（允许只读工程文件）" },
-  { value: "auto", label: "auto（允许只读工程文件）" },
-  { value: "full-access", label: "full-access（仍禁止写与命令）" }
-];
 function P1TraceBox({ steps }) {
   const [open, setOpen] = reactExports.useState(false);
   if (steps.length === 0) return null;
@@ -40735,7 +40984,9 @@ function P1ChatPane({
   projectName = null,
   projectPermission = null,
   defaultManagerBotId = null,
-  bot
+  defaultManagerBotName = null,
+  bot,
+  headerActions
 }) {
   const useDefaultManager = workspaceMode === "studio" && bot === null;
   const botId = (bot == null ? void 0 : bot.id) ?? null;
@@ -40781,7 +41032,8 @@ function P1ChatPane({
     if (!bot || bot.provider === "any") return globalApiModels;
     return globalApiModels.filter((m) => !m.provider || m.provider === bot.provider);
   }, [bot, globalApiModels]);
-  const displayMeta = bot ? deriveBotDisplayMeta(bot.id, bot.name) : deriveBotDisplayMeta(defaultManagerBotId || "manager", defaultManagerBotId || "默认管理者");
+  const managerLabel = defaultManagerBotName || "工程大管家";
+  const displayMeta = bot ? deriveBotDisplayMeta(bot.id, bot.name) : deriveBotDisplayMeta(defaultManagerBotId || "manager", managerLabel);
   const canSend = !running && input.trim().length > 0 && (workspaceMode === "flow" ? !!botId : !!projectId);
   async function handleSendText(text) {
     const trimmed = text.trim();
@@ -40827,130 +41079,117 @@ function P1ChatPane({
     });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col h-full min-h-0 bg-[#0A0A0A]", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2.5 border-b border-[#262626] bg-[#0F1013] flex items-center justify-between gap-2 flex-wrap shrink-0", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2.5 border-b border-[#262626] bg-[#161616] flex items-center justify-between gap-2 flex-wrap shrink-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 min-w-0", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "div",
           {
-            className: "w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0",
+            className: "w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-bold shrink-0",
             style: { backgroundColor: displayMeta.avatar_bg, color: displayMeta.avatar_text },
             children: displayMeta.initials
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-semibold text-zinc-100 truncate", children: useDefaultManager ? `默认管理者回退${defaultManagerBotId ? `（${defaultManagerBotId}）` : "（未设置）"}` : (bot == null ? void 0 : bot.name) ?? "未选择 Bot" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13.5px] font-semibold text-zinc-100 truncate", children: useDefaultManager ? defaultManagerBotId ? managerLabel : "默认大管家（待指派）" : (bot == null ? void 0 : bot.name) ?? "未选择助手" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "span",
               {
-                className: `text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${workspaceMode === "flow" ? "bg-[#10B981]/12 border-[#10B981]/35 text-[#6EE7B7]" : "bg-cyan-500/12 border-cyan-500/35 text-cyan-300"}`,
-                children: workspaceMode === "flow" ? "Flow · API" : `Studio · ${projectName || projectId}`
+                className: `text-[10.5px] px-2 py-0.5 rounded-full border shrink-0 ${workspaceMode === "flow" ? "bg-[#10B981]/12 border-[#10B981]/35 text-[#6EE7B7]" : "bg-cyan-500/12 border-cyan-500/35 text-cyan-300"}`,
+                children: workspaceMode === "flow" ? "随行助手" : projectName || "工程舱"
               }
             )
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[10.5px] font-mono text-zinc-500 truncate", children: [
-            "session: ",
-            sessionId,
-            useDefaultManager && " · 省略 bot_id",
-            (bot == null ? void 0 : bot.provider) ? ` · provider: ${bot.provider}` : ""
-          ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 truncate mt-0.5", children: workspaceMode === "flow" ? (bot == null ? void 0 : bot.role) || "轻量随行对话 · 独立人设与记忆" : `权限：${getStudioPermissionLabel(permOverride || projectPermission || "accept-edits")}` })
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "select",
           {
-            "aria-label": "模型覆盖",
+            "aria-label": "选择对话模型",
             value: modelOverride,
             onChange: (e) => setModelOverride(e.target.value),
-            className: "h-7 px-2 rounded-lg bg-[#14151A] border border-[#262626] text-[11px] text-zinc-200 outline-none focus:border-[#10B981]/60 max-w-[170px]",
+            className: "h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-[#10B981]/60 max-w-[168px]",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: "", children: [
                 "模型：默认",
                 (bot == null ? void 0 : bot.default_model) ? ` (${bot.default_model})` : ""
               ] }),
-              filteredModels.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: m.id, children: [
-                m.label,
-                " (",
-                m.id,
-                ")"
-              ] }, m.id))
+              filteredModels.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: m.id, children: m.label }, m.id))
             ]
           }
         ),
-        workspaceMode === "studio" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        workspaceMode === "studio" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "select",
           {
-            "aria-label": "本轮权限上限",
+            "aria-label": "本轮文件权限",
             value: permOverride,
             onChange: (e) => setPermOverride(e.target.value),
-            className: "h-7 px-2 rounded-lg bg-[#14151A] border border-[#262626] text-[11px] text-zinc-200 outline-none focus:border-cyan-500/60 max-w-[180px]",
-            children: STUDIO_PERM_OPTS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: opt.value, children: opt.label }, opt.value || "inherit"))
+            className: "h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-cyan-500/60 max-w-[170px]",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "权限：跟随项目设置" }),
+              STUDIO_PERMISSION_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: opt.value, children: opt.label }, opt.value))
+            ]
           }
-        ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "h-7 px-2 rounded-lg bg-[#111316] border border-[#262626] text-[10.5px] text-zinc-400 inline-flex items-center gap-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Shield, { size: 11, className: "text-[#10B981]" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "仅 local_calculate" })
+        ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "hidden sm:inline-flex h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11px] text-zinc-400 items-center gap-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Shield, { size: 11.5, className: "text-[#10B981]" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "仅对话不碰文件" })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
             onClick: handleResetSession,
-            title: "开启全新隔离会话 ID",
-            className: "h-7 px-2.5 rounded-lg bg-[#161616] hover:bg-[#202026] border border-[#262626] text-[11px] text-zinc-300 inline-flex items-center gap-1 cursor-pointer",
+            title: "开启全新对话",
+            className: "h-8 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 transition-colors cursor-pointer",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11 }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新会话" })
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新对话" })
             ]
           }
-        )
+        ),
+        headerActions
       ] })
     ] }),
-    useDefaultManager && !defaultManagerBotId && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-4 mt-3 px-3 py-2 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11.5px] text-[#FCD34D] shrink-0", children: [
-      "当前项目尚未指派 ",
-      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "default_manager_bot" }),
-      "。你仍可测试发送以验证服务端 422 报错，或前往「项目配置」指派默认管理者。"
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-4", children: [
-      messages.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-auto mx-auto max-w-[440px] text-center flex flex-col items-center gap-2 py-8", children: [
+    useDefaultManager && !defaultManagerBotId && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-4 mt-3 px-3.5 py-2.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[12px] text-[#FCD34D] shrink-0", children: "当前项目尚未指派默认大管家，请在右上角「项目设置」中指定一位成员，或在上方直接点击一位成员开始对话。" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-y-auto px-4 py-5 flex flex-col gap-4", children: [
+      messages.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-auto mx-auto max-w-[440px] text-center flex flex-col items-center gap-2.5 py-8", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "div",
           {
-            className: "w-11 h-11 rounded-2xl flex items-center justify-center text-[15px] font-bold",
+            className: "w-12 h-12 rounded-2xl flex items-center justify-center text-[16px] font-bold shadow-lg",
             style: { backgroundColor: displayMeta.avatar_bg, color: displayMeta.avatar_text },
             children: displayMeta.initials
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[14px] font-medium text-zinc-200", children: workspaceMode === "flow" ? `与个人 Bot「${(bot == null ? void 0 : bot.name) ?? ""}」开始 Flow 对话` : useDefaultManager ? `与项目「${projectName || projectId}」默认管理者对话` : `与项目 Bot「${(bot == null ? void 0 : bot.name) ?? ""}」开始 Studio 对话` }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-zinc-500 leading-relaxed", children: workspaceMode === "flow" ? '使用 P1 Flow 流式通道（workspace_mode: "flow"，不传 project_id，仅 API 通道，自动读取个人 SOUL.md / MEMORY.md）。' : '使用 P1 Studio 流式通道（workspace_mode: "studio"，自动绑定项目目录围栏与权限上限，独立 session_id 隔离）。' })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[15px] font-semibold text-zinc-100", children: workspaceMode === "flow" ? `你好，我是「${(bot == null ? void 0 : bot.name) ?? "随行助手"}」` : useDefaultManager ? `欢迎进入「${projectName || "当前项目"}」工程舱` : `与「${(bot == null ? void 0 : bot.name) ?? "项目成员"}」开始协作` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12.5px] text-zinc-400 leading-relaxed", children: workspaceMode === "flow" ? "随时问我任何问题，我会记住你的偏好与对话上下文，不干扰你的本地代码目录。" : "我已锚定当前项目工作目录，可直接协助梳理结构、阅读代码与推进开发任务。" })
       ] }) : messages.map((msg) => {
         if (msg.kind === "user") {
-          return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-w-[78%] px-3.5 py-2.5 rounded-2xl rounded-tr-sm bg-[#18181D] border border-[#2A2A32] text-[13.5px] text-zinc-100 whitespace-pre-wrap break-words leading-relaxed", children: msg.text }) }, msg.id);
+          return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-w-[78%] px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[#262626] border border-[#343438] text-[13.5px] text-zinc-100 whitespace-pre-wrap break-words leading-relaxed", children: msg.text }) }, msg.id);
         }
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5 max-w-[85%]", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 text-[11.5px] text-zinc-400", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-zinc-200", children: msg.botId || (useDefaultManager ? defaultManagerBotId || "默认管理者" : (bot == null ? void 0 : bot.name) || "Bot") }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-zinc-200", children: useDefaultManager ? managerLabel : (bot == null ? void 0 : bot.name) || msg.botId || "助手" }),
             msg.time && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-600", children: msg.time }),
-            msg.isStreaming && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-cyan-300", children: phase === "tool_running" ? toolDetail ? `工具执行中：${toolDetail}` : "工具执行中…" : phase === "responding" ? "回复中…" : "思考中…" })
+            msg.isStreaming && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-[#6EE7B7]", children: phase === "tool_running" ? toolDetail ? `正在调用工具：${toolDetail}` : "正在调用工具…" : phase === "responding" ? "回复中…" : "思考中…" })
           ] }),
           msg.traceSteps && msg.traceSteps.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(P1TraceBox, { steps: msg.traceSteps }),
-          (msg.text || msg.isStreaming) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-[#111216] border border-[#24262D] text-[13.5px] text-zinc-100 whitespace-pre-wrap break-words leading-relaxed", children: [
+          (msg.text || msg.isStreaming) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-3 rounded-2xl rounded-tl-sm bg-[#161616] border border-[#262626] text-[13.5px] text-zinc-100 whitespace-pre-wrap break-words leading-relaxed", children: [
             msg.text || (msg.isStreaming ? "…" : ""),
-            msg.isStreaming && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-block w-[2px] h-[13px] ml-1 bg-cyan-400 align-middle animate-pulse" })
+            msg.isStreaming && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-block w-[2px] h-[13px] ml-1 bg-[#10B981] align-middle animate-pulse" })
           ] }),
           msg.error && /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "div",
             {
               "data-p1-stream-error": msg.error.source ?? "sse",
-              className: "px-3.5 py-2.5 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-200 flex flex-col gap-2",
+              className: "px-3.5 py-2.5 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 flex flex-col gap-2",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-2", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx(CircleAlert, { size: 14, className: "text-[#EF4444] mt-0.5 shrink-0" }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "font-medium text-rose-300 flex items-center gap-1.5 flex-wrap", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: msg.error.source === "http" ? `开流前 HTTP 报错${msg.error.httpStatus ? ` (${msg.error.httpStatus})` : ""}` : msg.error.source === "stream_interrupted" ? "流式连接提前中断" : "流式 SSE 报错" }),
-                      msg.error.code && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-black/35 font-mono text-[10.5px] text-rose-200", children: msg.error.code })
-                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "font-medium text-rose-300", children: msg.error.source === "http" ? "请求未能发送" : msg.error.source === "stream_interrupted" ? "连接意外中断" : "回复生成中断" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 text-zinc-200 leading-relaxed break-words", children: msg.error.message })
                   ] })
                 ] }),
@@ -40960,8 +41199,8 @@ function P1ChatPane({
                     {
                       type: "button",
                       onClick: handleResetSession,
-                      className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#222228] border border-cyan-500/40 text-[11px] text-cyan-200 cursor-pointer",
-                      children: "换一个新会话 ID"
+                      className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#10B981]/40 text-[11.5px] text-[#6EE7B7] cursor-pointer",
+                      children: "开启新对话"
                     }
                   ),
                   msg.error.retryable && /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -40969,7 +41208,7 @@ function P1ChatPane({
                     {
                       type: "button",
                       onClick: () => handleRetryLastUser(msg.id),
-                      className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#222228] border border-[#262626] text-[11px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer",
+                      className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer",
                       children: [
                         /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 11 }),
                         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "重试" })
@@ -40988,11 +41227,12 @@ function P1ChatPane({
       "form",
       {
         onSubmit: handleSubmit,
-        className: "px-4 py-3 border-t border-[#262626] bg-[#0D0E11] flex items-end gap-2 shrink-0",
+        className: "px-4 py-3 border-t border-[#262626] bg-[#161616] flex items-end gap-2.5 shrink-0",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "textarea",
             {
+              "aria-label": workspaceMode === "flow" ? "输入随行消息" : "输入工程对话消息",
               value: input,
               onChange: (e) => setInput(e.target.value),
               onKeyDown: (e) => {
@@ -41002,8 +41242,8 @@ function P1ChatPane({
                 }
               },
               rows: 2,
-              placeholder: workspaceMode === "flow" ? "输入 Flow 消息（Enter 发送，Shift+Enter 换行）" : "输入 Studio 工程消息（Enter 发送，Shift+Enter 换行）",
-              className: "flex-1 px-3 py-2 rounded-xl bg-[#14151A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60 resize-none"
+              placeholder: workspaceMode === "flow" ? "输入你想聊的内容…（Enter 发送，Shift+Enter 换行）" : "向工程舱发送指令或问题…（Enter 发送，Shift+Enter 换行）",
+              className: "flex-1 px-3.5 py-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60 resize-none"
             }
           ),
           running ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -41011,7 +41251,7 @@ function P1ChatPane({
             {
               type: "button",
               onClick: () => stopStream(scopeKey),
-              className: "h-10 px-3.5 rounded-xl bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/45 text-rose-200 text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0",
+              className: "h-10 px-4 rounded-xl bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/40 text-rose-200 text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Square, { size: 12 }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "停止" })
@@ -41022,7 +41262,7 @@ function P1ChatPane({
             {
               type: "submit",
               disabled: !canSend,
-              className: `h-10 px-4 rounded-xl text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 ${workspaceMode === "flow" ? "bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A]" : "bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A]"}`,
+              className: `h-10 px-4 rounded-xl text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors ${workspaceMode === "flow" ? "bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A]" : "bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A]"}`,
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Send, { size: 13 }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "发送" })
@@ -41034,7 +41274,403 @@ function P1ChatPane({
     )
   ] });
 }
+function P1SidebarShell({
+  icon,
+  title,
+  count,
+  accent,
+  loading = false,
+  onRefresh,
+  refreshTitle = "刷新列表",
+  onCreateClick,
+  createLabel = "新建",
+  createTitle = "新建",
+  error,
+  globalStorageError,
+  warningBanner,
+  children,
+  widthClassName = "w-[268px]"
+}) {
+  const p1WorkspaceEnabled = useStore((s) => s.p1WorkspaceEnabled);
+  const setP1WorkspaceEnabled = useStore((s) => s.setP1WorkspaceEnabled);
+  const setActiveView = useStore((s) => s.setActiveView);
+  const accentBtn = accent === "emerald" ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/40 text-[#6EE7B7]" : "bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-200";
+  const spinColor = accent === "emerald" ? "text-[#10B981]" : "text-cyan-400";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "aside",
+    {
+      className: `${widthClassName} shrink-0 border-r border-[#262626] bg-[#161616] flex flex-col min-h-0`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3.5 h-11 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+            icon,
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-semibold text-zinc-100 truncate", children: title }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 tabular-nums shrink-0", children: count })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: onRefresh,
+                title: refreshTitle,
+                "aria-label": refreshTitle,
+                className: "p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#262626] transition-colors cursor-pointer",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5, className: loading ? `animate-spin ${spinColor}` : "" })
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: onCreateClick,
+                title: createTitle,
+                className: `h-7 px-2.5 rounded-lg border text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${accentBtn}`,
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12 }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: createLabel })
+                ]
+              }
+            )
+          ] })
+        ] }),
+        !globalStorageError && error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-2.5 mt-2.5 px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[11.5px] text-rose-200 leading-relaxed shrink-0", children: error }),
+        warningBanner,
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1", children }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2.5 border-t border-[#262626] bg-[#121214] shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] text-zinc-500 inline-flex items-center gap-1", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowRightLeft, { size: 10.5 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "工作区引擎" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-600", children: "默认双空间" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "div",
+            {
+              "data-p1-engine-switcher": "true",
+              role: "group",
+              "aria-label": "聊天入口切换",
+              className: "grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0A0A0A] border border-[#262626]",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    "data-engine-btn": "p1",
+                    "aria-pressed": p1WorkspaceEnabled,
+                    onClick: () => {
+                      setP1WorkspaceEnabled(true);
+                      setActiveView("chat");
+                    },
+                    className: `py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${p1WorkspaceEnabled ? "bg-[#262626] text-[#6EE7B7] border border-[#10B981]/30" : "text-zinc-500 hover:text-zinc-200 border border-transparent"}`,
+                    children: "P1 双空间"
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    "data-engine-btn": "p0",
+                    "aria-pressed": !p1WorkspaceEnabled,
+                    onClick: () => {
+                      setP1WorkspaceEnabled(false);
+                      setActiveView("chat");
+                    },
+                    className: `py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${!p1WorkspaceEnabled ? "bg-[#262626] text-zinc-100 border border-[#3A3A44]" : "text-zinc-500 hover:text-zinc-200 border border-transparent"}`,
+                    children: "P0 经典"
+                  }
+                )
+              ]
+            }
+          )
+        ] })
+      ]
+    }
+  );
+}
+function P1SlideDrawer({
+  open,
+  title,
+  subtitle,
+  tabs,
+  activeTab,
+  onTabChange,
+  onClose,
+  widthClassName = "w-full max-w-[540px]",
+  children
+}) {
+  reactExports.useEffect(() => {
+    if (!open) return;
+    function onKey(e) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "div",
+    {
+      "data-p1-slide-drawer": "true",
+      className: "fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px]",
+      onMouseDown: (e) => {
+        if (e.target === e.currentTarget) onClose();
+      },
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": title,
+          className: `${widthClassName} h-full bg-[#161616] border-l border-[#262626] shadow-2xl flex flex-col min-h-0 overflow-hidden text-zinc-100`,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-5 py-3.5 border-b border-[#262626] flex items-center justify-between gap-3 shrink-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-[14.5px] font-semibold text-zinc-100 truncate", children: title }),
+                subtitle && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[11.5px] text-zinc-400 truncate mt-0.5", children: subtitle })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: onClose,
+                  "aria-label": "关闭抽屉",
+                  className: "p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#262626] transition-colors cursor-pointer shrink-0",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 16 })
+                }
+              )
+            ] }),
+            tabs && tabs.length > 0 && onTabChange && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-5 py-2.5 border-b border-[#262626] bg-[#121214] flex items-center gap-1.5 overflow-x-auto shrink-0", children: tabs.map((t) => {
+              const active = activeTab === t.id;
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => onTabChange(t.id),
+                  className: `px-3 py-1.5 rounded-lg text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${active ? "bg-[#262626] text-[#6EE7B7] border border-[#10B981]/35 font-medium" : "text-zinc-400 hover:text-zinc-200 hover:bg-[#1E1E22] border border-transparent"}`,
+                  children: [
+                    t.icon,
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t.label })
+                  ]
+                },
+                t.id
+              );
+            }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto p-5 flex flex-col", children })
+          ]
+        }
+      )
+    }
+  );
+}
+function P1ModalShell({
+  open,
+  title,
+  subtitle,
+  onClose,
+  busy = false,
+  maxWidthClassName = "max-w-[480px]",
+  children
+}) {
+  reactExports.useEffect(() => {
+    if (!open) return;
+    function onKey(e) {
+      if (e.key === "Escape" && !busy) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, onClose]);
+  if (!open) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "div",
+    {
+      "data-p1-modal": "true",
+      className: "fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4",
+      onMouseDown: (e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      },
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": title,
+          className: `w-full ${maxWidthClassName} max-h-[88vh] rounded-2xl bg-[#161616] border border-[#262626] shadow-2xl flex flex-col overflow-hidden text-zinc-100`,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-5 py-4 border-b border-[#262626] flex items-start justify-between gap-3 shrink-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-[15px] font-semibold text-zinc-100 truncate", children: title }),
+                subtitle && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-zinc-400 mt-1 leading-relaxed", children: subtitle })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  disabled: busy,
+                  onClick: onClose,
+                  "aria-label": "关闭弹窗",
+                  className: "p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-[#262626] transition-colors cursor-pointer shrink-0",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 16 })
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "p-5 overflow-y-auto flex-1 min-h-0", children })
+          ]
+        }
+      )
+    }
+  );
+}
+function P1EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  compact = false
+}) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      className: `flex flex-col items-center justify-center text-center mx-auto ${compact ? "py-8 px-3 max-w-[240px]" : "my-auto py-12 px-6 max-w-[420px]"}`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-11 h-11 rounded-2xl bg-[#161616] border border-[#262626] flex items-center justify-center text-zinc-400 mb-3", children: icon }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] font-medium text-zinc-200", children: title }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-zinc-500 leading-relaxed mt-1.5", children: description }),
+        action && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: action })
+      ]
+    }
+  );
+}
+function P1BotPresetCreator({
+  presets,
+  nameLabel = "助手名称",
+  namePlaceholder = "例如：紫璃、代码小助手、文案搭档",
+  submitLabel = "立即创建",
+  accent = "emerald",
+  busy = false,
+  error,
+  globalStorageError,
+  onCancel,
+  onSubmit
+}) {
+  var _a, _b;
+  const [name, setName] = reactExports.useState("");
+  const [selectedPresetId, setSelectedPresetId] = reactExports.useState(((_a = presets[0]) == null ? void 0 : _a.id) ?? null);
+  const [soulContent, setSoulContent] = reactExports.useState(((_b = presets[0]) == null ? void 0 : _b.soulTemplate) ?? "");
+  const [showSoulEditor, setShowSoulEditor] = reactExports.useState(false);
+  const selectedPreset = presets.find((p) => p.id === selectedPresetId) ?? null;
+  function handleSelectPreset(preset) {
+    setSelectedPresetId(preset.id);
+    setSoulContent(preset.soulTemplate);
+    if (!name.trim()) {
+      setName(preset.defaultName);
+    }
+  }
+  async function handleFormSubmit(e) {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    await onSubmit({
+      name: name.trim(),
+      preset: selectedPreset,
+      soulContent: soulContent.trim()
+    });
+  }
+  const focusBorder = accent === "emerald" ? "focus:border-[#10B981]/60" : "focus:border-cyan-500/60";
+  const activeTag = accent === "emerald" ? "bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]" : "bg-cyan-500/15 border-cyan-500/45 text-cyan-200";
+  const primaryBtn = accent === "emerald" ? "bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A]" : "bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A]";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleFormSubmit, className: "flex flex-col gap-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+        nameLabel,
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "input",
+        {
+          autoFocus: true,
+          value: name,
+          onChange: (e) => setName(e.target.value),
+          placeholder: namePlaceholder,
+          className: `h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none ${focusBorder}`
+        }
+      )
+    ] }),
+    presets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300 inline-flex items-center gap-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 12.5, className: accent === "emerald" ? "text-[#10B981]" : "text-cyan-400" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "角色预设快捷标签" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            onClick: () => setShowSoulEditor((v) => !v),
+            className: "text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer",
+            children: showSoulEditor ? "收起初始人设" : "预览 / 微调初始人设"
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 sm:grid-cols-3 gap-2", children: presets.map((p) => {
+        const active = selectedPresetId === p.id;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => handleSelectPreset(p),
+            className: `px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${active ? activeTag : "bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] font-medium truncate", children: p.label }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] text-zinc-400 mt-0.5 line-clamp-2 leading-snug", children: p.summary })
+            ]
+          },
+          p.id
+        );
+      }) })
+    ] }),
+    showSoulEditor && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "初始人设说明（将自动写入 SOUL.md，创建后随时可改）" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "textarea",
+        {
+          value: soulContent,
+          onChange: (e) => setSoulContent(e.target.value),
+          rows: 5,
+          placeholder: "描述这位助手的性格、职责和回答偏好…",
+          className: `p-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-200 placeholder:text-zinc-600 leading-relaxed outline-none resize-y ${focusBorder}`
+        }
+      )
+    ] }),
+    !globalStorageError && error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed", children: error }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-2 pt-1", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: onCancel,
+          className: "h-9 px-3.5 rounded-xl bg-[#262626]/70 hover:bg-[#262626] border border-[#262626] text-[12.5px] text-zinc-300 transition-colors cursor-pointer",
+          children: "取消"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "submit",
+          disabled: busy || !name.trim(),
+          className: `h-9 px-4 rounded-xl text-[12.5px] font-semibold transition-colors disabled:opacity-45 cursor-pointer ${primaryBtn}`,
+          children: busy ? "创建中…" : submitLabel
+        }
+      )
+    ] })
+  ] });
+}
+const DEFAULT_FLOW_BOT_ID = "skybot-flow";
+const DEFAULT_FLOW_BOT_NAME = "随行助手";
 function P1FlowWorkspace() {
+  const storageError = useP1WorkspaceStore((s) => s.storageError);
   const flowBots = useP1WorkspaceStore((s) => s.flowBots);
   const flowBotFailures = useP1WorkspaceStore((s) => s.flowBotFailures);
   const flowLoading = useP1WorkspaceStore((s) => s.flowLoading);
@@ -41045,219 +41681,251 @@ function P1FlowWorkspace() {
   const loadFlowBots = useP1WorkspaceStore((s) => s.loadFlowBots);
   const initFlowBot2 = useP1WorkspaceStore((s) => s.initFlowBot);
   const updateFlowBot2 = useP1WorkspaceStore((s) => s.updateFlowBot);
-  const [subTab, setSubTab] = reactExports.useState("chat");
-  const [showCreate, setShowCreate] = reactExports.useState(false);
-  const [newId, setNewId] = reactExports.useState("");
-  const [newName, setNewName] = reactExports.useState("");
+  const saveBotSoul2 = useP1WorkspaceStore((s) => s.saveBotSoul);
+  const [drawerOpen, setDrawerOpen] = reactExports.useState(false);
+  const [drawerTab, setDrawerTab] = reactExports.useState("docs");
+  const [createModalOpen, setCreateModalOpen] = reactExports.useState(false);
   const [creating, setCreating] = reactExports.useState(false);
   const [createErr, setCreateErr] = reactExports.useState(null);
+  const [autoBootstrapping, setAutoBootstrapping] = reactExports.useState(false);
+  const autoInitAttemptedRef = reactExports.useRef(false);
   reactExports.useEffect(() => {
     if (!flowLoaded) {
       void loadFlowBots();
     }
   }, [flowLoaded, loadFlowBots]);
+  reactExports.useEffect(() => {
+    if (!flowLoaded || flowLoading || storageError || flowError || flowBots.length > 0 || autoInitAttemptedRef.current) {
+      return;
+    }
+    autoInitAttemptedRef.current = true;
+    setAutoBootstrapping(true);
+    void (async () => {
+      try {
+        const res = await initFlowBot2({
+          id: DEFAULT_FLOW_BOT_ID,
+          name: DEFAULT_FLOW_BOT_NAME
+        });
+        if (res.ok) {
+          const defaultPreset = FLOW_BOT_PRESETS[0];
+          try {
+            const existingSoul = await getFlowBotSoul(res.data.id);
+            await saveBotSoul2(
+              { scope: "personal", botId: res.data.id },
+              defaultPreset.soulTemplate,
+              existingSoul.etag
+            );
+          } catch {
+          }
+        }
+      } finally {
+        setAutoBootstrapping(false);
+      }
+    })();
+  }, [flowLoaded, flowLoading, storageError, flowError, flowBots.length, initFlowBot2, saveBotSoul2]);
   const selectedBot = flowBots.find((b) => b.id === selectedFlowBotId) ?? flowBots[0] ?? null;
-  async function handleInitBot(e) {
-    e.preventDefault();
-    if (!newId.trim() || !newName.trim() || creating) return;
+  async function handleCreateBot(data) {
+    var _a;
+    if (creating) return;
     setCreating(true);
     setCreateErr(null);
     try {
-      const res = await initFlowBot2({ id: newId.trim(), name: newName.trim() });
-      if (res.ok) {
-        setNewId("");
-        setNewName("");
-        setShowCreate(false);
-      } else if ("conflict" in res) {
-        setCreateErr(res.conflict.userHint);
-      } else {
-        setCreateErr(res.message);
+      const botId = generateP1Id("bot", data.name);
+      const res = await initFlowBot2({ id: botId, name: data.name });
+      if (!res.ok) {
+        if ("conflict" in res) {
+          setCreateErr(res.conflict.userHint);
+        } else {
+          setCreateErr(getLocalErrorMessage(res.error, res.message));
+        }
+        return;
       }
+      const created = res.data;
+      if ((_a = data.preset) == null ? void 0 : _a.role) {
+        try {
+          await updateFlowBot2(created.id, {
+            name: created.name,
+            role: data.preset.role,
+            provider: created.provider,
+            default_model: created.default_model,
+            permission_mode: created.permission_mode,
+            expected_etag: created.etag
+          });
+        } catch {
+        }
+      }
+      if (data.soulContent) {
+        try {
+          const soulView = await getFlowBotSoul(created.id);
+          await saveBotSoul2(
+            { scope: "personal", botId: created.id },
+            data.soulContent,
+            soulView.etag
+          );
+        } catch {
+        }
+      }
+      setCreateModalOpen(false);
     } finally {
       setCreating(false);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-p1-flow-workspace": "true", className: "flex flex-1 min-h-0 overflow-hidden bg-[#0A0A0A]", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: "w-[264px] shrink-0 border-r border-[#262626] bg-[#0D0E11] flex flex-col min-h-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 14, className: "text-[#10B981] shrink-0" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-semibold text-zinc-100 truncate", children: "Flow 个人助手" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] text-zinc-500", children: [
-            "(",
-            flowBots.length,
-            ")"
-          ] })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1SidebarShell,
+      {
+        icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 15, className: "text-[#10B981] shrink-0" }),
+        title: "随行助手",
+        count: flowBots.length,
+        accent: "emerald",
+        loading: flowLoading || autoBootstrapping,
+        onRefresh: () => {
+          void loadFlowBots();
+        },
+        refreshTitle: "刷新助手列表",
+        onCreateClick: () => {
+          setCreateErr(null);
+          setCreateModalOpen(true);
+        },
+        createLabel: "新建",
+        createTitle: "新建个人助手",
+        error: flowError,
+        globalStorageError: storageError,
+        warningBanner: flowBotFailures.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(TriangleAlert, { size: 12, className: "mt-0.5 shrink-0" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "部分助手读取异常，其余已正常加载。" })
+        ] }) : null,
+        children: flowBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+          P1EmptyState,
+          {
+            compact: true,
+            icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 18, className: "text-[#10B981]" }),
+            title: flowLoading || autoBootstrapping ? "正在准备随行助手…" : "暂无个人助手",
+            description: flowLoading || autoBootstrapping ? "正在初始化默认随行助手，马上即可开聊。" : "点击上方「新建」创建你的专属随行助手。"
+          }
+        ) : flowBots.map((bot) => {
+          const meta = deriveBotDisplayMeta(bot.id, bot.name);
+          const active = (selectedBot == null ? void 0 : selectedBot.id) === bot.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "button",
             {
               type: "button",
-              onClick: () => {
-                void loadFlowBots();
-              },
-              title: "刷新个人 Bot 列表",
-              className: "p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] cursor-pointer",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5, className: flowLoading ? "animate-spin text-[#10B981]" : "" })
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              onClick: () => {
-                setShowCreate((v) => !v);
-                setCreateErr(null);
-              },
-              title: "新建 / 初始化个人 Bot",
-              className: "px-2 py-1 rounded-md bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[11px] text-[#6EE7B7] inline-flex items-center gap-1 cursor-pointer",
+              onClick: () => setSelectedFlowBotId(bot.id),
+              className: `w-full px-2.5 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${active ? "bg-[#262626] border-[#10B981]/40 text-zinc-100" : "bg-transparent border-transparent hover:bg-[#262626]/60 text-zinc-300"}`,
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11 }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建" })
-              ]
-            }
-          )
-        ] })
-      ] }),
-      showCreate && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "form",
-        {
-          onSubmit: handleInitBot,
-          className: "p-3 border-b border-[#262626] bg-[#111216] flex flex-col gap-2 shrink-0",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] font-medium text-zinc-200", children: "初始化个人 Bot" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                value: newId,
-                onChange: (e) => setNewId(e.target.value),
-                placeholder: "bot_id（如 sky、zili）",
-                className: "h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                value: newName,
-                onChange: (e) => setNewName(e.target.value),
-                placeholder: "显示名称（如 紫璃）",
-                className: "h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
-              }
-            ),
-            createErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-rose-300 leading-snug", children: createErr }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-1.5", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setShowCreate(false),
-                  className: "px-2.5 py-1 rounded-md text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer",
-                  children: "取消"
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "submit",
-                  disabled: creating || !newId.trim() || !newName.trim(),
-                  className: "px-3 py-1 rounded-md bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[11.5px] font-semibold disabled:opacity-45 cursor-pointer",
-                  children: creating ? "创建中…" : "初始化"
-                }
-              )
-            ] })
-          ]
-        }
-      ),
-      flowError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-2.5 mt-2.5 px-2.5 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[11px] text-rose-300 shrink-0", children: flowError }),
-      flowBotFailures.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(TriangleAlert, { size: 12, className: "mt-0.5 shrink-0" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-          "部分 Bot 详情拉取失败（",
-          flowBotFailures.map((f) => f.id).join(", "),
-          "），其余已正常加载。"
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1", children: flowBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-8 text-center text-[12px] text-zinc-500 leading-relaxed", children: flowLoading ? "正在拉取个人 Bot…" : "暂无个人 Bot，点击右上角「新建」初始化你的第一个随行助手。" }) : flowBots.map((bot) => {
-        const meta = deriveBotDisplayMeta(bot.id, bot.name);
-        const active = (selectedBot == null ? void 0 : selectedBot.id) === bot.id;
-        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => setSelectedFlowBotId(bot.id),
-            className: `w-full px-2.5 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${active ? "bg-[#10B981]/12 border-[#10B981]/45 text-zinc-100" : "bg-transparent border-transparent hover:bg-white/[0.04] text-zinc-300"}`,
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "div",
-                {
-                  className: "w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-bold shrink-0",
-                  style: { backgroundColor: meta.avatar_bg, color: meta.avatar_text },
-                  children: meta.initials
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-1", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium truncate", children: bot.name }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono text-zinc-500 shrink-0", children: bot.provider })
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11px] text-zinc-500 truncate", children: [
-                  bot.role || bot.id,
-                  " · ",
-                  bot.permission_mode
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "div",
+                  {
+                    className: "w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-bold shrink-0",
+                    style: { backgroundColor: meta.avatar_bg, color: meta.avatar_text },
+                    children: meta.initials
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] font-medium truncate", children: bot.name }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-500 truncate mt-0.5", children: bot.role || "个人随行助手" })
                 ] })
-              ] })
-            ]
-          },
-          bot.id
-        );
-      }) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "flex-1 min-w-0 flex flex-col min-h-0", children: !selectedBot ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 flex items-center justify-center text-[13px] text-zinc-500 p-6 text-center", children: "请在左侧选择或初始化一个个人 Bot 开始 Flow 对话、配置与记忆管理。" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 h-10 border-b border-[#262626] bg-[#0D0E11] flex items-center justify-between gap-3 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex items-center gap-1", children: [
-          { id: "chat", label: "Flow 对话", Icon: MessageSquare },
-          { id: "config", label: "Bot 配置", Icon: Settings },
-          { id: "docs", label: "SOUL / MEMORY / 主题", Icon: FileText }
-        ].map(({ id, label, Icon: Icon2 }) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              ]
+            },
+            bot.id
+          );
+        })
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "flex-1 min-w-0 flex flex-col min-h-0 bg-[#0A0A0A]", children: !selectedBot ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1EmptyState,
+      {
+        icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 20, className: "text-[#10B981]" }),
+        title: flowLoading || autoBootstrapping ? "正在为你准备随行助手…" : "开启你的随行对话",
+        description: storageError ? "请先根据顶部提示检查存储目录配置，恢复后即可立即开始对话。" : "随行空间为你提供轻量、独立记忆的个人助手，随时答疑、写作或头脑风暴。",
+        action: !flowLoading && !autoBootstrapping && !storageError ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",
-            onClick: () => setSubTab(id),
-            className: `px-2.5 py-1 rounded-lg text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${subTab === id ? "bg-[#10B981]/15 text-[#6EE7B7] border border-[#10B981]/35 font-medium" : "text-zinc-400 hover:text-zinc-200 border border-transparent"}`,
+            onClick: () => {
+              setCreateErr(null);
+              setCreateModalOpen(true);
+            },
+            className: "h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon2, { size: 12.5 }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: label })
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 14 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建个人助手" })
             ]
-          },
-          id
-        )) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-zinc-500 truncate", children: [
-          "flow/bots/",
-          selectedBot.id
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-hidden", children: [
-        subTab === "chat" && /* @__PURE__ */ jsxRuntimeExports.jsx(P1ChatPane, { workspaceMode: "flow", bot: selectedBot }),
-        subTab === "config" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full overflow-y-auto p-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          }
+        ) : void 0
+      }
+    ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1ChatPane,
+      {
+        workspaceMode: "flow",
+        bot: selectedBot,
+        headerActions: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            "data-flow-persona-drawer-btn": "true",
+            onClick: () => {
+              setDrawerTab("docs");
+              setDrawerOpen(true);
+            },
+            className: "h-8 px-3 rounded-lg bg-[#10B981]/12 hover:bg-[#10B981]/22 border border-[#10B981]/35 text-[11.5px] font-medium text-[#6EE7B7] inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 12.5 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "人设与记忆" })
+            ]
+          }
+        )
+      }
+    ) }),
+    selectedBot && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1SlideDrawer,
+      {
+        open: drawerOpen,
+        title: `${selectedBot.name} · 人设与记忆`,
+        subtitle: "随时调整助手的性格设定、长期记忆与模型偏好",
+        activeTab: drawerTab,
+        onTabChange: (id) => setDrawerTab(id),
+        tabs: [
+          { id: "docs", label: "人设与记忆文档", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 13 }) },
+          { id: "config", label: "助手配置", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 13 }) }
+        ],
+        onClose: () => setDrawerOpen(false),
+        children: drawerTab === "docs" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 flex flex-col", children: /* @__PURE__ */ jsxRuntimeExports.jsx(P1BotDocsPanel, { target: { scope: "personal", botId: selectedBot.id } }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
           P1BotConfigForm,
           {
             bot: selectedBot,
             onSave: (payload) => updateFlowBot2(selectedBot.id, payload)
           }
-        ) }),
-        subTab === "docs" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full p-5 flex flex-col min-h-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(P1BotDocsPanel, { target: { scope: "personal", botId: selectedBot.id } }) })
-      ] })
-    ] }) })
+        )
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1ModalShell,
+      {
+        open: createModalOpen,
+        title: "新建个人助手",
+        subtitle: "只需起个名字并挑选角色预设，即可立即开启专属对话",
+        busy: creating,
+        onClose: () => setCreateModalOpen(false),
+        children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          P1BotPresetCreator,
+          {
+            presets: FLOW_BOT_PRESETS,
+            nameLabel: "助手名称",
+            namePlaceholder: "例如：随行助手、编程搭档、写作顾问",
+            submitLabel: "创建并开始对话",
+            accent: "emerald",
+            busy: creating,
+            error: createErr,
+            globalStorageError: storageError,
+            onCancel: () => setCreateModalOpen(false),
+            onSubmit: handleCreateBot
+          }
+        )
+      }
+    )
   ] });
 }
-const STUDIO_PERM_LEVELS = [
-  { value: "own", label: "own（仅 local_calculate）" },
-  { value: "ask", label: "ask（仅 local_calculate）" },
-  { value: "accept-edits", label: "accept-edits（允许只读工程文件）" },
-  { value: "auto", label: "auto（允许只读工程文件）" },
-  { value: "full-access", label: "full-access（仍禁止写与命令）" }
-];
 function formatProjectSummary(p) {
   return JSON.stringify(
     {
@@ -41278,6 +41946,7 @@ function StudioProjectConfigPanel({
   projectBots
 }) {
   var _a;
+  const storageError = useP1WorkspaceStore((s) => s.storageError);
   const updateStudioProject2 = useP1WorkspaceStore((s) => s.updateStudioProject);
   const [name, setName] = reactExports.useState(project.name);
   const [workspaceRoot, setWorkspaceRoot] = reactExports.useState(project.workspace_root);
@@ -41303,7 +41972,7 @@ function StudioProjectConfigPanel({
     if (picking) return;
     setPicking(true);
     try {
-      const res = await pickLocalFolderApi(workspaceRoot || void 0, "选择项目 workspace_root");
+      const res = await pickLocalFolderApi(workspaceRoot || void 0, "选择项目工作目录");
       if (res.path) setWorkspaceRoot(res.path);
     } catch {
     } finally {
@@ -41319,7 +41988,7 @@ function StudioProjectConfigPanel({
       default_manager_bot: defaultManager.trim() ? defaultManager.trim() : null
     };
     if (!draft.name || !draft.workspace_root) {
-      setErrMsg("项目名称与 workspace_root 均不能为空");
+      setErrMsg("项目名称和工作目录不能为空");
       return;
     }
     setSaving(true);
@@ -41335,29 +42004,22 @@ function StudioProjectConfigPanel({
         setWorkspaceRoot(res.data.workspace_root);
         setDefaultManager(res.data.default_manager_bot ?? "");
         setConflictState(null);
-        setOkMsg("项目配置已保存");
+        setOkMsg("项目设置已保存");
       } else if ("conflict" in res) {
         setConflictState({ conflict: res.conflict, latest: res.latest, draft });
       } else {
-        setErrMsg(res.message);
+        setErrMsg(getLocalErrorMessage(res.error, res.message));
       }
     } finally {
       setSaving(false);
     }
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[620px] flex flex-col gap-3.5", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11px] font-mono text-zinc-500", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "project_id: ",
-        project.project_id
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full flex flex-col gap-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+        "项目名称 ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "etag: ",
-        baseEtag.slice(0, 12)
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "项目名称 (name) *" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
@@ -41366,12 +42028,16 @@ function StudioProjectConfigPanel({
             setName(e.target.value);
             setOkMsg(null);
           },
-          className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-cyan-500/60"
+          placeholder: "请输入项目名称",
+          className: "h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
         }
       )
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "本地绝对路径 (workspace_root) *" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+        "绑定工作目录 ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
@@ -41381,8 +42047,8 @@ function StudioProjectConfigPanel({
               setWorkspaceRoot(e.target.value);
               setOkMsg(null);
             },
-            placeholder: "例如 D:\\Projects\\Alpha（须位于 SKYBOT_P1_WORKSPACE_BASE 允许根内）",
-            className: "flex-1 h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+            placeholder: "例如 D:\\Projects\\MyApp（需位于允许的工作区目录内）",
+            className: "flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -41393,18 +42059,18 @@ function StudioProjectConfigPanel({
             onClick: () => {
               void handlePickFolder();
             },
-            className: "h-9 px-3 rounded-lg bg-[#161616] hover:bg-[#202026] border border-[#262626] text-[11.5px] text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0",
+            className: "h-9 px-3 rounded-xl bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[12px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 12.5 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 13 }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: picking ? "选择中…" : "浏览" })
             ]
           }
         )
       ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "Studio 权限水位 (permission_mode)" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3.5", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "文件操作权限" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "select",
           {
@@ -41413,13 +42079,13 @@ function StudioProjectConfigPanel({
               setPermissionMode(e.target.value);
               setOkMsg(null);
             },
-            className: "h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60",
-            children: STUDIO_PERM_LEVELS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: opt.value, children: opt.label }, opt.value))
+            className: "h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-[#10B981]/60",
+            children: STUDIO_PERMISSION_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: opt.value, children: opt.label }, opt.value))
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "默认管理者 (default_manager_bot)" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "默认工程大管家" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "select",
           {
@@ -41428,27 +42094,21 @@ function StudioProjectConfigPanel({
               setDefaultManager(e.target.value);
               setOkMsg(null);
             },
-            className: "h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60",
+            className: "h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-[#10B981]/60",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "不指定（null）" }),
-              projectBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: b.id, children: [
-                b.name,
-                " (",
-                b.id,
-                ")"
-              ] }, b.id))
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "暂不指定" }),
+              projectBots.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: b.id, children: b.name }, b.id))
             ]
           }
         )
       ] })
     ] }),
-    projectBots.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500", children: "提示：请先在「项目 Bot」页签中初始化本项目专属 Bot，才能在此指派为默认管理者。" }),
-    errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300", children: errMsg }),
-    okMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit", children: [
+    !storageError && errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed", children: errMsg }),
+    okMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: okMsg })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end pt-1", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "button",
       {
         type: "button",
@@ -41456,10 +42116,10 @@ function StudioProjectConfigPanel({
         onClick: () => {
           void submitWithEtag(baseEtag);
         },
-        className: "h-9 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer",
+        className: "h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Save, { size: 13 }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: saving ? "保存中…" : "保存项目配置" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: saving ? "保存中…" : "保存项目设置" })
         ]
       }
     ) }),
@@ -41467,7 +42127,7 @@ function StudioProjectConfigPanel({
       P1ConflictModal,
       {
         open: !!conflictState,
-        title: `项目配置 (${project.project_id})`,
+        title: `项目设置（${project.name}）`,
         conflict: (conflictState == null ? void 0 : conflictState.conflict) ?? null,
         localSummary: conflictState ? formatProjectSummary(conflictState.draft) : "",
         serverSummary: (conflictState == null ? void 0 : conflictState.latest) ? formatProjectSummary(conflictState.latest) : null,
@@ -41482,7 +42142,7 @@ function StudioProjectConfigPanel({
             setBaseEtag(l.etag);
           }
           setConflictState(null);
-          setOkMsg("已采用服务端最新项目配置");
+          setOkMsg("已采用服务端最新项目设置");
         },
         onConfirmMergedSave: async () => {
           if (!(conflictState == null ? void 0 : conflictState.latest)) {
@@ -41503,12 +42163,12 @@ function StudioGroupsPanel({
   loading
 }) {
   var _a, _b;
+  const storageError = useP1WorkspaceStore((s) => s.storageError);
   const loadStudioProjectGroups = useP1WorkspaceStore((s) => s.loadStudioProjectGroups);
   const createStudioProjectGroup2 = useP1WorkspaceStore((s) => s.createStudioProjectGroup);
   const updateStudioProjectGroup2 = useP1WorkspaceStore((s) => s.updateStudioProjectGroup);
   const [selectedGroupId, setSelectedGroupId] = reactExports.useState(((_a = groups[0]) == null ? void 0 : _a.group_id) ?? null);
-  const [creatingMode, setCreatingMode] = reactExports.useState(false);
-  const [newGroupId, setNewGroupId] = reactExports.useState("");
+  const [createModalOpen, setCreateModalOpen] = reactExports.useState(false);
   const [newGroupName, setNewGroupName] = reactExports.useState("");
   const [newBotIds, setNewBotIds] = reactExports.useState([]);
   const selectedGroup = groups.find((g) => g.group_id === selectedGroupId) ?? groups[0] ?? null;
@@ -41535,27 +42195,26 @@ function StudioGroupsPanel({
   }
   async function handleCreateGroup(e) {
     e.preventDefault();
-    if (!newGroupId.trim() || !newGroupName.trim() || busy) return;
+    if (!newGroupName.trim() || busy) return;
     setBusy(true);
     setErrMsg(null);
     setOkMsg(null);
     try {
       const res = await createStudioProjectGroup2(projectId, {
-        group_id: newGroupId.trim(),
+        group_id: generateP1Id("grp", newGroupName),
         name: newGroupName.trim(),
         bot_ids: newBotIds
       });
       if (res.ok) {
-        setNewGroupId("");
         setNewGroupName("");
         setNewBotIds([]);
-        setCreatingMode(false);
+        setCreateModalOpen(false);
         setSelectedGroupId(res.data.group_id);
-        setOkMsg(`群组 ${res.data.group_id} 已创建`);
+        setOkMsg(`群组「${res.data.name}」已创建`);
       } else if ("conflict" in res) {
-        setErrMsg(`409 冲突：${res.conflict.userHint}`);
+        setErrMsg(res.conflict.userHint);
       } else {
-        setErrMsg(res.message);
+        setErrMsg(getLocalErrorMessage(res.error, res.message));
       }
     } finally {
       setBusy(false);
@@ -41586,217 +42245,211 @@ function StudioGroupsPanel({
       } else if ("conflict" in res) {
         setConflictState({ conflict: res.conflict, latest: res.latest, draft });
       } else {
-        setErrMsg(res.message);
+        setErrMsg(getLocalErrorMessage(res.error, res.message));
       }
     } finally {
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-1 min-h-0 h-full overflow-hidden", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-[230px] shrink-0 border-r border-[#262626] p-3 flex flex-col gap-2 overflow-y-auto", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-200", children: [
-          "项目群组 (",
-          groups.length,
-          ")"
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              onClick: () => {
-                void loadStudioProjectGroups(projectId);
-              },
-              className: "p-1 rounded text-zinc-400 hover:text-zinc-100 cursor-pointer",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12, className: loading ? "animate-spin text-cyan-400" : "" })
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              onClick: () => {
-                setCreatingMode(true);
-                setErrMsg(null);
-                setOkMsg(null);
-              },
-              className: "px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11 }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建" })
-              ]
-            }
-          )
-        ] })
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12.5px] font-medium text-zinc-200", children: [
+        "项目协作群组 (",
+        groups.length,
+        ")"
       ] }),
-      groups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500 py-4 text-center", children: "暂无群组" }) : groups.map((g) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => {
-            setCreatingMode(false);
-            setSelectedGroupId(g.group_id);
-          },
-          className: `w-full px-2.5 py-2 rounded-lg border text-left cursor-pointer ${!creatingMode && (selectedGroup == null ? void 0 : selectedGroup.group_id) === g.group_id ? "bg-cyan-500/12 border-cyan-500/40 text-zinc-100" : "border-transparent hover:bg-white/[0.04] text-zinc-300"}`,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] font-medium truncate", children: g.name }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[10.5px] font-mono text-zinc-500 truncate", children: [
-              g.group_id,
-              " · ",
-              g.bot_ids.length,
-              " 位成员"
-            ] })
-          ]
-        },
-        g.group_id
-      ))
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-w-0 p-5 overflow-y-auto", children: creatingMode ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleCreateGroup, className: "max-w-[520px] flex flex-col gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[14px] font-semibold text-zinc-100", children: "新建项目群组" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "群组 ID (group_id) *" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "input",
-            {
-              value: newGroupId,
-              onChange: (e) => setNewGroupId(e.target.value),
-              placeholder: "例如 team",
-              className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12px] font-mono text-zinc-100 outline-none focus:border-cyan-500/60"
-            }
-          )
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "群组名称 (name) *" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "input",
-            {
-              value: newGroupName,
-              onChange: (e) => setNewGroupName(e.target.value),
-              placeholder: "例如 研发组",
-              className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60"
-            }
-          )
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "选择本项目成员 Bot (bot_ids)" }),
-        projectBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500", children: "当前项目尚无专属 Bot，可先创建空成员群或先初始化项目 Bot。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: projectBots.map((b) => {
-          const checked = newBotIds.includes(b.id);
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              onClick: () => setNewBotIds((prev) => toggleId(prev, b.id)),
-              className: `px-2.5 py-1.5 rounded-lg border text-[12px] cursor-pointer ${checked ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200" : "bg-[#111216] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
-              children: [
-                b.name,
-                " (",
-                b.id,
-                ")"
-              ]
-            },
-            b.id
-          );
-        }) })
-      ] }),
-      errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300", children: errMsg }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
-            onClick: () => setCreatingMode(false),
-            className: "px-3 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-[12px] text-zinc-300 cursor-pointer",
-            children: "取消"
+            onClick: () => {
+              void loadStudioProjectGroups(projectId);
+            },
+            title: "刷新群组",
+            className: "p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#262626] cursor-pointer",
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5, className: loading ? "animate-spin text-cyan-400" : "" })
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
-            type: "submit",
-            disabled: busy || !newGroupId.trim() || !newGroupName.trim(),
-            className: "px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12px] font-semibold disabled:opacity-45 cursor-pointer",
-            children: busy ? "创建中…" : "创建群组"
+            type: "button",
+            onClick: () => {
+              setNewGroupName("");
+              setNewBotIds(projectBots.map((b) => b.id));
+              setErrMsg(null);
+              setCreateModalOpen(true);
+            },
+            className: "h-7 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11.5px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建群组" })
+            ]
           }
         )
       ] })
-    ] }) : !selectedGroup ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] text-zinc-500 py-8 text-center", children: "请选择左侧群组或点击「新建」创建项目群组。" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-[520px] flex flex-col gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11px] font-mono text-zinc-500", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-          "group_id: ",
-          selectedGroup.group_id
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-          "etag: ",
-          editEtag.slice(0, 12)
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "群组名称 (name) *" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "input",
+    ] }),
+    groups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1EmptyState,
+      {
+        compact: true,
+        icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 18, className: "text-cyan-400" }),
+        title: "暂无项目群组",
+        description: "将多个项目成员编入同一个群组，便于统一管理协作分工。"
+      }
+    ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5 flex-wrap", children: groups.map((g) => {
+        const active = (selectedGroup == null ? void 0 : selectedGroup.group_id) === g.group_id;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
           {
-            value: editName,
-            onChange: (e) => {
-              setEditName(e.target.value);
-              setOkMsg(null);
-            },
-            className: "h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-cyan-500/60"
-          }
-        )
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "群组成员 (bot_ids，仅限本项目 Bot)" }),
-        projectBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500", children: "当前项目暂无专属 Bot。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: projectBots.map((b) => {
-          const checked = editBotIds.includes(b.id);
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
+            type: "button",
+            onClick: () => setSelectedGroupId(g.group_id),
+            className: `px-3 py-1.5 rounded-xl border text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${active ? "bg-[#262626] border-cyan-500/45 text-cyan-200 font-medium" : "bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 12 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: g.name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] text-zinc-500", children: [
+                g.bot_ids.length,
+                "人"
+              ] })
+            ]
+          },
+          g.group_id
+        );
+      }) }),
+      selectedGroup && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-4 rounded-xl bg-[#0A0A0A] border border-[#262626] flex flex-col gap-3.5", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+            "群组名称 ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "input",
             {
-              type: "button",
-              onClick: () => {
-                setEditBotIds((prev) => toggleId(prev, b.id));
+              value: editName,
+              onChange: (e) => {
+                setEditName(e.target.value);
                 setOkMsg(null);
               },
-              className: `px-2.5 py-1.5 rounded-lg border text-[12px] cursor-pointer ${checked ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200" : "bg-[#111216] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
-              children: [
-                b.name,
-                " (",
-                b.id,
-                ")"
-              ]
+              placeholder: "例如：核心研发群、前端攻坚组",
+              className: "h-9 px-3 rounded-xl bg-[#161616] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "群组成员（仅限本项目成员）" }),
+          projectBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500", children: "当前项目暂无可选成员。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: projectBots.map((b) => {
+            const checked = editBotIds.includes(b.id);
+            return /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  setEditBotIds((prev) => toggleId(prev, b.id));
+                  setOkMsg(null);
+                },
+                className: `px-3 py-1.5 rounded-xl border text-[12px] cursor-pointer transition-colors ${checked ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium" : "bg-[#161616] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
+                children: b.name
+              },
+              b.id
+            );
+          }) })
+        ] }),
+        !storageError && errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200", children: errMsg }),
+        okMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: okMsg })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            disabled: busy || !editName.trim(),
+            onClick: () => {
+              void handleSaveGroup(editEtag);
             },
-            b.id
-          );
-        }) })
-      ] }),
-      errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300", children: errMsg }),
-      okMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: okMsg })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          disabled: busy || !editName.trim(),
-          onClick: () => {
-            void handleSaveGroup(editEtag);
-          },
-          className: "h-9 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Save, { size: 13 }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: busy ? "保存中…" : "保存群组" })
-          ]
-        }
-      ) })
-    ] }) }),
+            className: "h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Save, { size: 13 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: busy ? "保存中…" : "保存群组" })
+            ]
+          }
+        ) })
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1ModalShell,
+      {
+        open: createModalOpen,
+        title: "新建项目群组",
+        subtitle: "输入群组名称并勾选需要加入的项目成员",
+        busy,
+        onClose: () => setCreateModalOpen(false),
+        children: /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleCreateGroup, className: "flex flex-col gap-4", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+              "群组名称 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                autoFocus: true,
+                value: newGroupName,
+                onChange: (e) => setNewGroupName(e.target.value),
+                placeholder: "例如：核心研发组、需求评审群",
+                className: "h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "勾选群组成员" }),
+            projectBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500", children: "当前项目尚无成员，可先建群后补充。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: projectBots.map((b) => {
+              const checked = newBotIds.includes(b.id);
+              return /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setNewBotIds((prev) => toggleId(prev, b.id)),
+                  className: `px-3 py-1.5 rounded-xl border text-[12px] cursor-pointer transition-colors ${checked ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium" : "bg-[#0A0A0A] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
+                  children: b.name
+                },
+                b.id
+              );
+            }) })
+          ] }),
+          !storageError && errMsg && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200", children: errMsg }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-2 pt-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                disabled: busy,
+                onClick: () => setCreateModalOpen(false),
+                className: "h-9 px-3.5 rounded-xl bg-[#262626]/70 hover:bg-[#262626] border border-[#262626] text-[12.5px] text-zinc-300 cursor-pointer",
+                children: "取消"
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "submit",
+                disabled: busy || !newGroupName.trim(),
+                className: "h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold disabled:opacity-45 cursor-pointer",
+                children: busy ? "创建中…" : "创建群组"
+              }
+            )
+          ] })
+        ] })
+      }
+    ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       P1ConflictModal,
       {
         open: !!conflictState,
-        title: `项目群组 (${(selectedGroup == null ? void 0 : selectedGroup.group_id) ?? ""})`,
+        title: `项目群组（${(selectedGroup == null ? void 0 : selectedGroup.name) ?? ""}）`,
         conflict: (conflictState == null ? void 0 : conflictState.conflict) ?? null,
         localSummary: conflictState ? formatGroupSummary(conflictState.draft) : "",
         serverSummary: (conflictState == null ? void 0 : conflictState.latest) ? formatGroupSummary(conflictState.latest) : null,
@@ -41823,6 +42476,7 @@ function StudioGroupsPanel({
   ] });
 }
 function P1StudioWorkspace() {
+  const storageError = useP1WorkspaceStore((s) => s.storageError);
   const studioProjects = useP1WorkspaceStore((s) => s.studioProjects);
   const studioProjectFailures = useP1WorkspaceStore((s) => s.studioProjectFailures);
   const studioProjectsLoading = useP1WorkspaceStore((s) => s.studioProjectsLoading);
@@ -41832,31 +42486,33 @@ function P1StudioWorkspace() {
   const setSelectedStudioProjectId = useP1WorkspaceStore((s) => s.setSelectedStudioProjectId);
   const loadStudioProjects = useP1WorkspaceStore((s) => s.loadStudioProjects);
   const createStudioProject2 = useP1WorkspaceStore((s) => s.createStudioProject);
+  const updateStudioProject2 = useP1WorkspaceStore((s) => s.updateStudioProject);
   const studioBotsByProject = useP1WorkspaceStore((s) => s.studioBotsByProject);
   const studioBotFailuresByProject = useP1WorkspaceStore((s) => s.studioBotFailuresByProject);
-  const studioBotsLoadingByProject = useP1WorkspaceStore((s) => s.studioBotsLoadingByProject);
   const selectedStudioBotIdByProject = useP1WorkspaceStore((s) => s.selectedStudioBotIdByProject);
   const setSelectedStudioBotId = useP1WorkspaceStore((s) => s.setSelectedStudioBotId);
   const loadStudioProjectBots = useP1WorkspaceStore((s) => s.loadStudioProjectBots);
   const initStudioProjectBot2 = useP1WorkspaceStore((s) => s.initStudioProjectBot);
   const updateStudioProjectBot2 = useP1WorkspaceStore((s) => s.updateStudioProjectBot);
+  const saveBotSoul2 = useP1WorkspaceStore((s) => s.saveBotSoul);
   const studioGroupsByProject = useP1WorkspaceStore((s) => s.studioGroupsByProject);
   const studioGroupsLoadingByProject = useP1WorkspaceStore((s) => s.studioGroupsLoadingByProject);
   const loadStudioProjectGroups = useP1WorkspaceStore((s) => s.loadStudioProjectGroups);
-  const [subTab, setSubTab] = reactExports.useState("chat");
-  const [botPanelMode, setBotPanelMode] = reactExports.useState("config");
+  const [drawerOpen, setDrawerOpen] = reactExports.useState(false);
+  const [drawerTab, setDrawerTab] = reactExports.useState("project_config");
+  const [botPanelMode, setBotPanelMode] = reactExports.useState("docs");
   const [editingBotId, setEditingBotId] = reactExports.useState(null);
-  const [showCreateProject, setShowCreateProject] = reactExports.useState(false);
-  const [newProjId, setNewProjId] = reactExports.useState("");
+  const [createProjModalOpen, setCreateProjModalOpen] = reactExports.useState(false);
   const [newProjName, setNewProjName] = reactExports.useState("");
-  const [newProjRoot, setNewProjRoot] = reactExports.useState("");
+  const [createDirMode, setCreateDirMode] = reactExports.useState("auto_create");
+  const [workspaceBase, setWorkspaceBase] = reactExports.useState("");
+  const [existingProjRoot, setExistingProjRoot] = reactExports.useState("");
   const [newProjPerm, setNewProjPerm] = reactExports.useState("accept-edits");
   const [pickingRoot, setPickingRoot] = reactExports.useState(false);
   const [creatingProj, setCreatingProj] = reactExports.useState(false);
+  const [createProjStep, setCreateProjStep] = reactExports.useState("立即创建并进入工程舱");
   const [createProjErr, setCreateProjErr] = reactExports.useState(null);
-  const [showCreateBot, setShowCreateBot] = reactExports.useState(false);
-  const [newBotId, setNewBotId] = reactExports.useState("");
-  const [newBotName, setNewBotName] = reactExports.useState("");
+  const [createBotModalOpen, setCreateBotModalOpen] = reactExports.useState(false);
   const [creatingBot, setCreatingBot] = reactExports.useState(false);
   const [createBotErr, setCreateBotErr] = reactExports.useState(null);
   reactExports.useEffect(() => {
@@ -41880,95 +42536,290 @@ function P1StudioWorkspace() {
   const projectGroups = activeProjectId ? studioGroupsByProject[activeProjectId] ?? [] : [];
   const chatSelectedBotId = activeProjectId ? selectedStudioBotIdByProject[activeProjectId] ?? null : null;
   const chatSelectedBot = chatSelectedBotId ? projectBots.find((b) => b.id === chatSelectedBotId) ?? null : null;
+  const defaultManagerBotObj = (selectedProject == null ? void 0 : selectedProject.default_manager_bot) ? projectBots.find((b) => b.id === selectedProject.default_manager_bot) ?? null : null;
   const activeManagedBot = projectBots.find((b) => b.id === editingBotId) ?? projectBots[0] ?? null;
-  async function handlePickNewProjectRoot() {
+  function openCreateProjectModal() {
+    setNewProjName("");
+    setCreateDirMode("auto_create");
+    setWorkspaceBase(getDefaultWorkspaceBase(studioProjects));
+    setExistingProjRoot("");
+    setNewProjPerm("accept-edits");
+    setCreateProjErr(null);
+    setCreateProjStep("立即创建并进入工程舱");
+    setCreateProjModalOpen(true);
+  }
+  async function handlePickWorkspaceBase() {
     if (pickingRoot) return;
     setPickingRoot(true);
     try {
-      const res = await pickLocalFolderApi(newProjRoot || void 0, "选择项目 workspace_root");
+      const res = await pickLocalFolderApi(workspaceBase || void 0, "选择默认工作区根目录");
       if (res.path) {
-        setNewProjRoot(res.path);
-        if (!newProjName.trim() && res.name) setNewProjName(res.name);
+        setWorkspaceBase(res.path);
+        saveDefaultWorkspaceBase(res.path);
       }
     } catch {
     } finally {
       setPickingRoot(false);
     }
   }
-  async function handleCreateProject(e) {
+  async function handlePickExistingFolder() {
+    if (pickingRoot) return;
+    setPickingRoot(true);
+    try {
+      const res = await pickLocalFolderApi(existingProjRoot || workspaceBase || void 0, "选择本地已有项目文件夹");
+      if (res.path) {
+        setExistingProjRoot(res.path);
+        if (!newProjName.trim() && res.name) {
+          setNewProjName(res.name);
+        }
+      }
+    } catch {
+    } finally {
+      setPickingRoot(false);
+    }
+  }
+  const autoDirPreview = reactExports.useMemo(() => {
+    const folder = sanitizeFolderName(newProjName, "new-project");
+    return workspaceBase ? joinWorkspacePath(workspaceBase, folder) : "";
+  }, [workspaceBase, newProjName]);
+  const effectiveCreateRoot = createDirMode === "auto_create" ? autoDirPreview : existingProjRoot.trim();
+  async function handleOneStepCreateProject(e) {
     e.preventDefault();
-    if (!newProjId.trim() || !newProjName.trim() || !newProjRoot.trim() || creatingProj) return;
+    const cleanName = newProjName.trim();
+    if (!cleanName || !effectiveCreateRoot || creatingProj) return;
     setCreatingProj(true);
     setCreateProjErr(null);
     try {
-      const res = await createStudioProject2({
-        project_id: newProjId.trim(),
-        name: newProjName.trim(),
-        workspace_root: newProjRoot.trim(),
-        permission_mode: newProjPerm
+      const projectId = generateP1Id("proj", cleanName);
+      setCreateProjStep("正在创建项目…");
+      const projRes = await createStudioProject2({
+        project_id: projectId,
+        name: cleanName,
+        workspace_root: effectiveCreateRoot,
+        permission_mode: newProjPerm,
+        ...createDirMode === "auto_create" ? { auto_create_workspace: true } : {}
       });
-      if (res.ok) {
-        setNewProjId("");
-        setNewProjName("");
-        setNewProjRoot("");
-        setNewProjPerm("accept-edits");
-        setShowCreateProject(false);
-      } else if ("conflict" in res) {
-        setCreateProjErr(`409 冲突：${res.conflict.userHint}`);
-      } else {
-        setCreateProjErr(res.message);
+      if (!projRes.ok) {
+        if ("conflict" in projRes) {
+          setCreateProjErr(projRes.conflict.userHint);
+        } else {
+          setCreateProjErr(getLocalErrorMessage(projRes.error, projRes.message));
+        }
+        return;
       }
+      const createdProj = projRes.data;
+      setCreateProjStep("正在初始化工程大管家…");
+      const managerPreset = STUDIO_BOT_PRESETS[0];
+      const botRes = await initStudioProjectBot2(createdProj.project_id, {
+        id: "manager",
+        name: "工程大管家"
+      });
+      if (botRes.ok) {
+        const managerBot = botRes.data;
+        try {
+          await updateStudioProjectBot2(createdProj.project_id, managerBot.id, {
+            name: managerBot.name,
+            role: managerPreset.role,
+            provider: managerBot.provider,
+            default_model: managerBot.default_model,
+            permission_mode: "same_as_chat",
+            expected_etag: managerBot.etag
+          });
+          const soulView = await getStudioProjectBotSoul(createdProj.project_id, managerBot.id);
+          await saveBotSoul2(
+            { scope: "project", projectId: createdProj.project_id, botId: managerBot.id },
+            managerPreset.soulTemplate,
+            soulView.etag
+          );
+        } catch {
+        }
+        setCreateProjStep("正在绑定默认管理者…");
+        await updateStudioProject2(createdProj.project_id, {
+          name: createdProj.name,
+          workspace_root: createdProj.workspace_root,
+          permission_mode: createdProj.permission_mode,
+          default_manager_bot: managerBot.id,
+          expected_etag: createdProj.etag
+        });
+      }
+      setSelectedStudioProjectId(createdProj.project_id);
+      setSelectedStudioBotId(createdProj.project_id, null);
+      setCreateProjModalOpen(false);
     } finally {
       setCreatingProj(false);
+      setCreateProjStep("立即创建并进入工程舱");
     }
   }
-  async function handleInitProjectBot(e) {
-    e.preventDefault();
-    if (!activeProjectId || !newBotId.trim() || !newBotName.trim() || creatingBot) return;
+  async function handleCreateProjectBot(data) {
+    var _a;
+    if (!activeProjectId || creatingBot) return;
     setCreatingBot(true);
     setCreateBotErr(null);
     try {
+      const botId = generateP1Id("bot", data.name);
       const res = await initStudioProjectBot2(activeProjectId, {
-        id: newBotId.trim(),
-        name: newBotName.trim()
+        id: botId,
+        name: data.name
       });
-      if (res.ok) {
-        setNewBotId("");
-        setNewBotName("");
-        setShowCreateBot(false);
-        setEditingBotId(res.data.id);
-      } else if ("conflict" in res) {
-        setCreateBotErr(res.conflict.userHint);
-      } else {
-        setCreateBotErr(res.message);
+      if (!res.ok) {
+        if ("conflict" in res) {
+          setCreateBotErr(res.conflict.userHint);
+        } else {
+          setCreateBotErr(getLocalErrorMessage(res.error, res.message));
+        }
+        return;
       }
+      const created = res.data;
+      if ((_a = data.preset) == null ? void 0 : _a.role) {
+        try {
+          await updateStudioProjectBot2(activeProjectId, created.id, {
+            name: created.name,
+            role: data.preset.role,
+            provider: created.provider,
+            default_model: created.default_model,
+            permission_mode: "same_as_chat",
+            expected_etag: created.etag
+          });
+        } catch {
+        }
+      }
+      if (data.soulContent) {
+        try {
+          const soulView = await getStudioProjectBotSoul(activeProjectId, created.id);
+          await saveBotSoul2(
+            { scope: "project", projectId: activeProjectId, botId: created.id },
+            data.soulContent,
+            soulView.etag
+          );
+        } catch {
+        }
+      }
+      setEditingBotId(created.id);
+      setCreateBotModalOpen(false);
     } finally {
       setCreatingBot(false);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-p1-studio-workspace": "true", className: "flex flex-1 min-h-0 overflow-hidden bg-[#0A0A0A]", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: "w-[276px] shrink-0 border-r border-[#262626] bg-[#0D0E11] flex flex-col min-h-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 14, className: "text-cyan-400 shrink-0" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-semibold text-zinc-100 truncate", children: "Studio 工程项目" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] text-zinc-500", children: [
-            "(",
-            studioProjects.length,
-            ")"
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1SidebarShell,
+      {
+        icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 15, className: "text-cyan-400 shrink-0" }),
+        title: "工程项目",
+        count: studioProjects.length,
+        accent: "cyan",
+        loading: studioProjectsLoading,
+        onRefresh: () => {
+          void loadStudioProjects();
+        },
+        refreshTitle: "刷新项目列表",
+        onCreateClick: openCreateProjectModal,
+        createLabel: "新建项目",
+        createTitle: "一步新建工程项目",
+        error: studioError,
+        globalStorageError: storageError,
+        widthClassName: "w-[276px]",
+        warningBanner: studioProjectFailures.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(TriangleAlert, { size: 12, className: "mt-0.5 shrink-0" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "部分项目读取异常，其余已正常加载。" })
+        ] }) : null,
+        children: studioProjects.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+          P1EmptyState,
+          {
+            compact: true,
+            icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FolderPlus, { size: 18, className: "text-cyan-400" }),
+            title: studioProjectsLoading ? "正在加载项目…" : "暂无工程项目",
+            description: studioProjectsLoading ? "正在同步你的工程舱项目列表。" : "点击上方「新建项目」，1 步自动建目录并配好工程大管家。"
+          }
+        ) : studioProjects.map((proj) => {
+          const active = (selectedProject == null ? void 0 : selectedProject.project_id) === proj.project_id;
+          const leafDir = extractLeafFolderName(proj.workspace_root);
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setSelectedStudioProjectId(proj.project_id),
+              className: `w-full px-3 py-2.5 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${active ? "bg-[#262626] border-cyan-500/45 text-zinc-100" : "bg-transparent border-transparent hover:bg-[#262626]/60 text-zinc-300"}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium truncate", children: proj.name }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] px-1.5 py-0.5 rounded-md bg-[#0A0A0A] border border-[#262626] text-cyan-300/90 shrink-0", children: getStudioPermissionLabel(proj.permission_mode) })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "div",
+                  {
+                    className: "text-[11px] text-zinc-500 truncate inline-flex items-center gap-1",
+                    title: proj.workspace_root,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 11, className: "shrink-0 text-zinc-500" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: leafDir || proj.workspace_root })
+                    ]
+                  }
+                )
+              ]
+            },
+            proj.project_id
+          );
+        })
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "flex-1 min-w-0 flex flex-col min-h-0 bg-[#0A0A0A]", children: !selectedProject ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1EmptyState,
+      {
+        icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 22, className: "text-cyan-400" }),
+        title: "开启你的 Studio 工程舱",
+        description: storageError ? "请先根据顶部提示检查工作区目录配置，恢复后即可一键立项。" : "输入项目名称即可 1 步创建项目目录并自动配置专属「工程大管家」，直接开始代码协作。",
+        action: !storageError ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: openCreateProjectModal,
+            className: "h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 14 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "一步新建工程项目" })
+            ]
+          }
+        ) : void 0
+      }
+    ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 border-b border-[#262626] bg-[#161616] flex items-center justify-between gap-3 flex-wrap shrink-0", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0 flex-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "span",
+            {
+              "data-studio-workspace-capsule": "true",
+              title: `已绑定工作目录：${selectedProject.workspace_root}`,
+              className: "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0A0A0A] border border-cyan-500/35 text-[11.5px] text-cyan-200 max-w-[300px]",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 12, className: "text-cyan-400 shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate font-mono text-[11px]", children: selectedProject.workspace_root })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0A0A0A] border border-[#262626] text-[11px] text-zinc-300 shrink-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Shield, { size: 11, className: "text-[#10B981]" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: getStudioPermissionLabel(selectedProject.permission_mode) })
           ] })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "button",
             {
               type: "button",
               onClick: () => {
-                void loadStudioProjects();
+                setDrawerTab("bots");
+                setDrawerOpen(true);
               },
-              title: "刷新项目列表",
-              className: "p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] cursor-pointer",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5, className: studioProjectsLoading ? "animate-spin text-cyan-400" : "" })
+              className: "h-7 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 12, className: "text-cyan-400" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                  "成员 (",
+                  projectBots.length,
+                  ")"
+                ] })
+              ]
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -41976,399 +42827,419 @@ function P1StudioWorkspace() {
             {
               type: "button",
               onClick: () => {
-                setShowCreateProject((v) => !v);
-                setCreateProjErr(null);
+                setDrawerTab("groups");
+                setDrawerOpen(true);
               },
-              title: "新建 Studio 项目",
-              className: "px-2 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer",
+              className: "h-7 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors",
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11 }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新建" })
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 12, className: "text-cyan-400" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                  "群组 (",
+                  projectGroups.length,
+                  ")"
+                ] })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => {
+                setDrawerTab("project_config");
+                setDrawerOpen(true);
+              },
+              className: "h-7 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 12, className: "text-zinc-400" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "项目设置" })
               ]
             }
           )
         ] })
       ] }),
-      showCreateProject && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "form",
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 border-b border-[#262626] bg-[#121214] flex items-center gap-2 overflow-x-auto shrink-0", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 shrink-0", children: "当前成员：" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => setSelectedStudioBotId(selectedProject.project_id, null),
+            className: `px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${chatSelectedBotId === null ? "bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7] font-medium" : "bg-[#161616] border-[#262626] text-zinc-300 hover:bg-[#262626]"}`,
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Crown, { size: 11.5, className: "text-[#F59E0B]" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                (defaultManagerBotObj == null ? void 0 : defaultManagerBotObj.name) || "工程大管家",
+                "（默认）"
+              ] })
+            ]
+          }
+        ),
+        projectBots.map((b) => {
+          const meta = deriveBotDisplayMeta(b.id, b.name);
+          const active = chatSelectedBotId === b.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setSelectedStudioBotId(selectedProject.project_id, b.id),
+              className: `px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${active ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium" : "bg-[#161616] border-[#262626] text-zinc-300 hover:bg-[#262626]"}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "span",
+                  {
+                    className: "w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center",
+                    style: { backgroundColor: meta.avatar_bg, color: meta.avatar_text },
+                    children: meta.initials.slice(0, 1)
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: b.name })
+              ]
+            },
+            b.id
+          );
+        }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => {
+              setCreateBotErr(null);
+              setCreateBotModalOpen(true);
+            },
+            className: "px-2.5 py-1 rounded-lg border border-dashed border-[#262626] hover:border-cyan-500/50 text-[11.5px] text-zinc-400 hover:text-cyan-200 inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11.5 }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "添加成员" })
+            ]
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        P1ChatPane,
         {
-          onSubmit: handleCreateProject,
-          className: "p-3 border-b border-[#262626] bg-[#111216] flex flex-col gap-2 shrink-0",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] font-medium text-zinc-200", children: "新建 Studio 项目" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
+          workspaceMode: "studio",
+          projectId: selectedProject.project_id,
+          projectName: selectedProject.name,
+          projectPermission: selectedProject.permission_mode,
+          defaultManagerBotId: selectedProject.default_manager_bot,
+          defaultManagerBotName: (defaultManagerBotObj == null ? void 0 : defaultManagerBotObj.name) ?? "工程大管家",
+          bot: chatSelectedBot,
+          headerActions: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => {
+                const targetBot = chatSelectedBot ?? defaultManagerBotObj ?? projectBots[0] ?? null;
+                if (targetBot) setEditingBotId(targetBot.id);
+                setBotPanelMode("docs");
+                setDrawerTab("bots");
+                setDrawerOpen(true);
+              },
+              className: "h-8 px-3 rounded-lg bg-[#10B981]/12 hover:bg-[#10B981]/22 border border-[#10B981]/35 text-[11.5px] font-medium text-[#6EE7B7] inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 12.5 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "成员人设" })
+              ]
+            }
+          )
+        }
+      ) })
+    ] }) }),
+    selectedProject && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      P1SlideDrawer,
+      {
+        open: drawerOpen,
+        title: `${selectedProject.name} · 工程舱管理`,
+        subtitle: selectedProject.workspace_root,
+        widthClassName: "w-full max-w-[600px]",
+        activeTab: drawerTab,
+        onTabChange: (id) => setDrawerTab(id),
+        tabs: [
+          { id: "project_config", label: "项目设置", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 13 }) },
+          { id: "bots", label: `项目成员 (${projectBots.length})`, icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 13 }) },
+          { id: "groups", label: `项目群组 (${projectGroups.length})`, icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { size: 13 }) }
+        ],
+        onClose: () => setDrawerOpen(false),
+        children: [
+          drawerTab === "project_config" && /* @__PURE__ */ jsxRuntimeExports.jsx(StudioProjectConfigPanel, { project: selectedProject, projectBots }),
+          drawerTab === "bots" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-4 flex-1 min-h-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 shrink-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1.5 flex-wrap", children: projectBots.map((b) => {
+                const active = (activeManagedBot == null ? void 0 : activeManagedBot.id) === b.id;
+                const isMgr = selectedProject.default_manager_bot === b.id;
+                return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setEditingBotId(b.id),
+                    className: `px-2.5 py-1.5 rounded-xl border text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${active ? "bg-[#262626] border-cyan-500/45 text-cyan-200 font-medium" : "bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60"}`,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: b.name }),
+                      isMgr && /* @__PURE__ */ jsxRuntimeExports.jsx(Crown, { size: 11, className: "text-[#F59E0B]" })
+                    ]
+                  },
+                  b.id
+                );
+              }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => {
+                    setCreateBotErr(null);
+                    setCreateBotModalOpen(true);
+                  },
+                  className: "h-7 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11.5px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer shrink-0",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 12 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "新增成员" })
+                  ]
+                }
+              )
+            ] }),
+            projectBotFailures.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11.5px] text-[#FCD34D] shrink-0", children: "部分项目成员信息读取异常，其余成员正常可用。" }),
+            !activeManagedBot ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+              P1EmptyState,
               {
-                value: newProjId,
-                onChange: (e) => setNewProjId(e.target.value),
-                placeholder: "project_id（如 alpha）",
-                className: "h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+                compact: true,
+                icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 18, className: "text-cyan-400" }),
+                title: "暂无项目成员",
+                description: "点击右上角「新增成员」为当前项目添加专属协作助手。"
               }
-            ),
+            ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 flex-1 min-h-0", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#0A0A0A] border border-[#262626] w-fit shrink-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setBotPanelMode("docs"),
+                    className: `px-3 py-1 rounded-lg text-[11.5px] cursor-pointer transition-colors ${botPanelMode === "docs" ? "bg-[#262626] text-zinc-100 font-medium" : "text-zinc-400 hover:text-zinc-200"}`,
+                    children: "人设与记忆文档"
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setBotPanelMode("config"),
+                    className: `px-3 py-1 rounded-lg text-[11.5px] cursor-pointer transition-colors ${botPanelMode === "config" ? "bg-[#262626] text-zinc-100 font-medium" : "text-zinc-400 hover:text-zinc-200"}`,
+                    children: "成员配置"
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 flex flex-col", children: botPanelMode === "docs" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                P1BotDocsPanel,
+                {
+                  target: {
+                    scope: "project",
+                    projectId: selectedProject.project_id,
+                    botId: activeManagedBot.id
+                  }
+                }
+              ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                P1BotConfigForm,
+                {
+                  bot: activeManagedBot,
+                  onSave: (payload) => updateStudioProjectBot2(selectedProject.project_id, activeManagedBot.id, payload)
+                }
+              ) })
+            ] })
+          ] }),
+          drawerTab === "groups" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            StudioGroupsPanel,
+            {
+              projectId: selectedProject.project_id,
+              projectBots,
+              groups: projectGroups,
+              loading: !!studioGroupsLoadingByProject[selectedProject.project_id]
+            }
+          )
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1ModalShell,
+      {
+        open: createProjModalOpen,
+        title: "新建工程项目",
+        subtitle: "输入名称并选择目录方式，系统将自动创建项目并配好「工程大管家」",
+        busy: creatingProj,
+        maxWidthClassName: "max-w-[520px]",
+        onClose: () => setCreateProjModalOpen(false),
+        children: /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleOneStepCreateProject, className: "flex flex-col gap-4", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+              "项目名称 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+            ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
               {
+                autoFocus: true,
                 value: newProjName,
                 onChange: (e) => setNewProjName(e.target.value),
-                placeholder: "项目名称（如 示例工程）",
-                className: "h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+                placeholder: "例如：个人博客、智能笔记应用",
+                className: "h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
               }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "input",
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "工作目录方式" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
                 {
-                  value: newProjRoot,
-                  onChange: (e) => setNewProjRoot(e.target.value),
-                  placeholder: "本地绝对路径 workspace_root",
-                  className: "flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[11.5px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+                  type: "button",
+                  onClick: () => {
+                    setCreateDirMode("auto_create");
+                    setCreateProjErr(null);
+                  },
+                  className: `p-3 rounded-xl border text-left transition-colors cursor-pointer ${createDirMode === "auto_create" ? "bg-cyan-500/12 border-cyan-500/45 text-cyan-100" : "bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60"}`,
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[12.5px] font-medium flex items-center gap-1.5", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(FolderPlus, { size: 13.5, className: "text-cyan-400 shrink-0" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "在默认工作区自动创建" })
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 mt-1 leading-snug", children: "自动新建同名文件夹，开箱即用" })
+                  ]
                 }
               ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => {
+                    setCreateDirMode("pick_existing");
+                    setCreateProjErr(null);
+                  },
+                  className: `p-3 rounded-xl border text-left transition-colors cursor-pointer ${createDirMode === "pick_existing" ? "bg-cyan-500/12 border-cyan-500/45 text-cyan-100" : "bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60"}`,
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[12.5px] font-medium flex items-center gap-1.5", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 13.5, className: "text-cyan-400 shrink-0" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "选择本地已有文件夹" })
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 mt-1 leading-snug", children: "绑定本机已存在的工程代码目录" })
+                  ]
+                }
+              )
+            ] })
+          ] }),
+          createDirMode === "auto_create" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-3 rounded-xl bg-[#0A0A0A] border border-[#262626] flex flex-col gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-400", children: "将自动创建并绑定目录" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
                   type: "button",
                   disabled: pickingRoot,
                   onClick: () => {
-                    void handlePickNewProjectRoot();
+                    void handlePickWorkspaceBase();
                   },
-                  title: "选择本地目录",
-                  className: "h-8 px-2 rounded-lg bg-[#161616] border border-[#262626] text-zinc-300 hover:text-zinc-100 cursor-pointer shrink-0",
-                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 12.5 })
+                  className: "text-[11.5px] text-cyan-300 hover:text-cyan-200 cursor-pointer",
+                  children: pickingRoot ? "选择中…" : "更改父目录"
                 }
               )
             ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] font-mono text-zinc-200 break-all leading-relaxed", children: autoDirPreview || "请先点击右上角「更改父目录」选择工作区根目录" })
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[12px] font-medium text-zinc-300", children: [
+              "本地文件夹路径 ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-rose-400", children: "*" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "input",
+                {
+                  value: existingProjRoot,
+                  onChange: (e) => setExistingProjRoot(e.target.value),
+                  placeholder: "点击右侧按钮选择，或粘贴本地绝对路径",
+                  className: "flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: pickingRoot,
+                  onClick: () => {
+                    void handlePickExistingFolder();
+                  },
+                  className: "h-10 px-3.5 rounded-xl bg-[#262626] hover:bg-[#323238] border border-[#34343B] text-[12px] text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 13.5 }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: pickingRoot ? "选择中…" : "浏览" })
+                  ]
+                }
+              )
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex flex-col gap-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-300", children: "初始文件权限" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "select",
               {
                 value: newProjPerm,
                 onChange: (e) => setNewProjPerm(e.target.value),
-                className: "h-8 px-2 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-cyan-500/60",
-                children: STUDIO_PERM_LEVELS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: opt.value, children: opt.label }, opt.value))
+                className: "h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-cyan-500/60",
+                children: STUDIO_PERMISSION_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: opt.value, children: [
+                  opt.label,
+                  " — ",
+                  opt.hint
+                ] }, opt.value))
               }
-            ),
-            createProjErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-rose-300 leading-snug", children: createProjErr }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-1.5", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setShowCreateProject(false),
-                  className: "px-2.5 py-1 rounded-md text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer",
-                  children: "取消"
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "submit",
-                  disabled: creatingProj || !newProjId.trim() || !newProjName.trim() || !newProjRoot.trim(),
-                  className: "px-3 py-1 rounded-md bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[11.5px] font-semibold disabled:opacity-45 cursor-pointer",
-                  children: creatingProj ? "创建中…" : "创建"
-                }
-              )
-            ] })
-          ]
-        }
-      ),
-      studioError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-2.5 mt-2.5 px-2.5 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[11px] text-rose-300 shrink-0", children: studioError }),
-      studioProjectFailures.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(TriangleAlert, { size: 12, className: "mt-0.5 shrink-0" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-          "部分项目详情拉取失败（",
-          studioProjectFailures.map((f) => f.id).join(", "),
-          "）。"
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1", children: studioProjects.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-8 text-center text-[12px] text-zinc-500 leading-relaxed", children: studioProjectsLoading ? "正在拉取 Studio 项目…" : "暂无 Studio 项目，点击右上角「新建」绑定本地工程目录。" }) : studioProjects.map((proj) => {
-        const active = (selectedProject == null ? void 0 : selectedProject.project_id) === proj.project_id;
-        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => setSelectedStudioProjectId(proj.project_id),
-            className: `w-full px-2.5 py-2 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${active ? "bg-cyan-500/12 border-cyan-500/45 text-zinc-100" : "bg-transparent border-transparent hover:bg-white/[0.04] text-zinc-300"}`,
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-1.5", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium truncate", children: proj.name }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] font-mono text-cyan-300/80 shrink-0", children: proj.permission_mode })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] font-mono text-zinc-500 truncate", title: proj.workspace_root, children: proj.workspace_root }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[10.5px] text-zinc-500 truncate", children: [
-                "id: ",
-                proj.project_id,
-                proj.default_manager_bot ? ` · 管理者: ${proj.default_manager_bot}` : " · 未设管理者"
-              ] })
-            ]
-          },
-          proj.project_id
-        );
-      }) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("main", { className: "flex-1 min-w-0 flex flex-col min-h-0", children: !selectedProject ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 flex items-center justify-center text-[13px] text-zinc-500 p-6 text-center", children: "请在左侧选择或新建一个 Studio 项目。" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 h-11 border-b border-[#262626] bg-[#0D0E11] flex items-center justify-between gap-3 shrink-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex items-center gap-1", children: [
-          { id: "chat", label: "工程对话", Icon: MessageSquare },
-          { id: "bots", label: `项目 Bot (${projectBots.length})`, Icon: Bot },
-          { id: "groups", label: `项目群组 (${projectGroups.length})`, Icon: Users },
-          { id: "project_config", label: "项目配置", Icon: Settings }
-        ].map(({ id, label, Icon: Icon2 }) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
-          {
-            type: "button",
-            onClick: () => setSubTab(id),
-            className: `px-2.5 py-1 rounded-lg text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${subTab === id ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/35 font-medium" : "text-zinc-400 hover:text-zinc-200 border border-transparent"}`,
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon2, { size: 12.5 }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: label })
-            ]
-          },
-          id
-        )) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] font-mono text-zinc-500 truncate hidden md:block", children: selectedProject.workspace_root })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 overflow-hidden flex flex-col", children: [
-        subTab === "chat" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 min-h-0", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 border-b border-[#262626] bg-[#0B0C0F] flex items-center gap-2 overflow-x-auto shrink-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-zinc-500 shrink-0", children: "对话对象：" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            )
+          ] }),
+          !storageError && createProjErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed", children: createProjErr }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-end gap-2 pt-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
                 type: "button",
-                onClick: () => setSelectedStudioBotId(selectedProject.project_id, null),
-                className: `px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${chatSelectedBotId === null ? "bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FCD34D] font-medium" : "bg-[#14151A] border-[#262626] text-zinc-300 hover:border-zinc-500"}`,
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Crown, { size: 11 }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    "默认管理者",
-                    selectedProject.default_manager_bot ? ` (${selectedProject.default_manager_bot})` : " (省略 bot_id)"
-                  ] })
-                ]
+                disabled: creatingProj,
+                onClick: () => setCreateProjModalOpen(false),
+                className: "h-9 px-3.5 rounded-xl bg-[#262626]/70 hover:bg-[#262626] border border-[#262626] text-[12.5px] text-zinc-300 cursor-pointer",
+                children: "取消"
               }
             ),
-            projectBots.map((b) => {
-              const meta = deriveBotDisplayMeta(b.id, b.name);
-              const active = chatSelectedBotId === b.id;
-              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setSelectedStudioBotId(selectedProject.project_id, b.id),
-                  className: `px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${active ? "bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium" : "bg-[#14151A] border-[#262626] text-zinc-300 hover:border-zinc-500"}`,
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "span",
-                      {
-                        className: "w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center",
-                        style: { backgroundColor: meta.avatar_bg, color: meta.avatar_text },
-                        children: meta.initials.slice(0, 1)
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: b.name })
-                  ]
-                },
-                b.id
-              );
-            })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-            P1ChatPane,
-            {
-              workspaceMode: "studio",
-              projectId: selectedProject.project_id,
-              projectName: selectedProject.name,
-              projectPermission: selectedProject.permission_mode,
-              defaultManagerBotId: selectedProject.default_manager_bot,
-              bot: chatSelectedBot
-            }
-          ) })
-        ] }),
-        subTab === "project_config" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto p-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(StudioProjectConfigPanel, { project: selectedProject, projectBots }) }),
-        subTab === "bots" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-1 min-h-0 overflow-hidden", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-[240px] shrink-0 border-r border-[#262626] p-3 flex flex-col gap-2 overflow-y-auto", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-200", children: "项目专属 Bot" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => {
-                      void loadStudioProjectBots(selectedProject.project_id);
-                    },
-                    className: "p-1 rounded text-zinc-400 hover:text-zinc-100 cursor-pointer",
-                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      RefreshCw,
-                      {
-                        size: 12,
-                        className: studioBotsLoadingByProject[selectedProject.project_id] ? "animate-spin text-cyan-400" : ""
-                      }
-                    )
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => {
-                      setShowCreateBot((v) => !v);
-                      setCreateBotErr(null);
-                    },
-                    className: "px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer",
-                    children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 11 }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "初始化" })
-                    ]
-                  }
-                )
-              ] })
-            ] }),
-            showCreateBot && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "form",
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
               {
-                onSubmit: handleInitProjectBot,
-                className: "p-2.5 rounded-xl bg-[#111216] border border-[#262626] flex flex-col gap-2",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "input",
-                    {
-                      value: newBotId,
-                      onChange: (e) => setNewBotId(e.target.value),
-                      placeholder: "bot_id（如 dev、pm）",
-                      className: "h-8 px-2 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] font-mono text-zinc-100 outline-none focus:border-cyan-500/60"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "input",
-                    {
-                      value: newBotName,
-                      onChange: (e) => setNewBotName(e.target.value),
-                      placeholder: "显示名（如 前端工程师）",
-                      className: "h-8 px-2 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60"
-                    }
-                  ),
-                  createBotErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-rose-300", children: createBotErr }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-end gap-1.5", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        onClick: () => setShowCreateBot(false),
-                        className: "px-2 py-1 text-[11px] text-zinc-400 cursor-pointer",
-                        children: "取消"
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "submit",
-                        disabled: creatingBot || !newBotId.trim() || !newBotName.trim(),
-                        className: "px-2.5 py-1 rounded bg-cyan-500 text-[#0A0A0A] text-[11px] font-semibold disabled:opacity-45 cursor-pointer",
-                        children: creatingBot ? "创建中…" : "确定"
-                      }
-                    )
-                  ] })
-                ]
+                type: "submit",
+                disabled: creatingProj || !newProjName.trim() || !effectiveCreateRoot,
+                className: "h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold disabled:opacity-45 cursor-pointer transition-colors",
+                children: creatingProj ? createProjStep : "创建并进入工程舱"
               }
-            ),
-            projectBotFailures.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2 py-1.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D]", children: [
-              "部分项目 Bot 读取失败：",
-              projectBotFailures.map((f) => f.id).join(", ")
-            ] }),
-            projectBots.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-zinc-500 py-4 text-center", children: "暂无项目专属 Bot" }) : projectBots.map((b) => {
-              const meta = deriveBotDisplayMeta(b.id, b.name);
-              const active = (activeManagedBot == null ? void 0 : activeManagedBot.id) === b.id;
-              const isMgr = selectedProject.default_manager_bot === b.id;
-              return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => setEditingBotId(b.id),
-                  className: `w-full px-2.5 py-2 rounded-lg border text-left flex items-center gap-2 cursor-pointer ${active ? "bg-cyan-500/12 border-cyan-500/40 text-zinc-100" : "border-transparent hover:bg-white/[0.04] text-zinc-300"}`,
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "div",
-                      {
-                        className: "w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0",
-                        style: { backgroundColor: meta.avatar_bg, color: meta.avatar_text },
-                        children: meta.initials
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 min-w-0", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium truncate", children: b.name }),
-                        isMgr && /* @__PURE__ */ jsxRuntimeExports.jsx(Crown, { size: 11, className: "text-[#F59E0B] shrink-0" })
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[10.5px] font-mono text-zinc-500 truncate", children: [
-                        b.id,
-                        " · ",
-                        b.permission_mode
-                      ] })
-                    ] })
-                  ]
-                },
-                b.id
-              );
-            })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-w-0 flex flex-col min-h-0", children: !activeManagedBot ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 flex items-center justify-center text-[12.5px] text-zinc-500", children: "请选择或初始化一个项目专属 Bot。" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-5 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#111114] border border-[#262626]", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => setBotPanelMode("config"),
-                    className: `px-2.5 py-1 rounded-md text-[11.5px] cursor-pointer ${botPanelMode === "config" ? "bg-[#22222A] text-zinc-100 font-medium" : "text-zinc-400"}`,
-                    children: "Bot 配置 (bot.json)"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => setBotPanelMode("docs"),
-                    className: `px-2.5 py-1 rounded-md text-[11.5px] cursor-pointer ${botPanelMode === "docs" ? "bg-[#22222A] text-zinc-100 font-medium" : "text-zinc-400"}`,
-                    children: "SOUL / MEMORY / 主题记忆"
-                  }
-                )
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-zinc-500", children: [
-                "studio/projects/",
-                selectedProject.project_id,
-                "/bots/",
-                activeManagedBot.id
-              ] })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-hidden p-5", children: botPanelMode === "config" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full overflow-y-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-              P1BotConfigForm,
-              {
-                bot: activeManagedBot,
-                onSave: (payload) => updateStudioProjectBot2(selectedProject.project_id, activeManagedBot.id, payload)
-              }
-            ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-              P1BotDocsPanel,
-              {
-                target: {
-                  scope: "project",
-                  projectId: selectedProject.project_id,
-                  botId: activeManagedBot.id
-                }
-              }
-            ) })
-          ] }) })
-        ] }),
-        subTab === "groups" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-          StudioGroupsPanel,
+            )
+          ] })
+        ] })
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      P1ModalShell,
+      {
+        open: createBotModalOpen,
+        title: "添加项目专属成员",
+        subtitle: "为当前项目新增一位协作助手，自动隔离在当前工程舱内",
+        busy: creatingBot,
+        onClose: () => setCreateBotModalOpen(false),
+        children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          P1BotPresetCreator,
           {
-            projectId: selectedProject.project_id,
-            projectBots,
-            groups: projectGroups,
-            loading: !!studioGroupsLoadingByProject[selectedProject.project_id]
+            presets: STUDIO_BOT_PRESETS,
+            nameLabel: "成员名称",
+            namePlaceholder: "例如：前端工程师、后端架构师、测试搭档",
+            submitLabel: "添加成员",
+            accent: "cyan",
+            busy: creatingBot,
+            error: createBotErr,
+            globalStorageError: storageError,
+            onCancel: () => setCreateBotModalOpen(false),
+            onSubmit: handleCreateProjectBot
           }
         )
-      ] })
-    ] }) })
+      }
+    )
   ] });
 }
 function P1DualWorkspaceShell() {
@@ -42404,7 +43275,7 @@ function P1DualWorkspaceShell() {
               {
                 type: "button",
                 onClick: handleRetryCheck,
-                className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#222228] border border-rose-500/40 text-[11.5px] text-rose-200 inline-flex items-center gap-1 cursor-pointer",
+                className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-rose-500/40 text-[11.5px] text-rose-200 inline-flex items-center gap-1 cursor-pointer transition-colors",
                 children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 11 }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "重新检测" })
@@ -42416,7 +43287,7 @@ function P1DualWorkspaceShell() {
               {
                 type: "button",
                 onClick: () => setP1WorkspaceEnabled(false),
-                className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#222228] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer",
+                className: "px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors",
                 children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowRightLeft, { size: 11 }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "切换到 P0 经典聊天" })

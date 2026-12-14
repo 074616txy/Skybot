@@ -4,16 +4,22 @@ import {
   Bot,
   Check,
   Crown,
+  FileText,
   FolderGit2,
   FolderOpen,
-  MessageSquare,
+  FolderPlus,
   Plus,
   RefreshCw,
   Save,
   Settings,
+  Shield,
   Users,
 } from 'lucide-react'
-import { deriveBotDisplayMeta, type P1VersionConflictError } from '../../api/p1Api'
+import {
+  deriveBotDisplayMeta,
+  getStudioProjectBotSoul,
+  type P1VersionConflictError,
+} from '../../api/p1Api'
 import { pickLocalFolderApi } from '../../api/skybotApi'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
 import type {
@@ -28,16 +34,29 @@ import { P1BotConfigForm } from './P1BotConfigForm'
 import { P1BotDocsPanel } from './P1BotDocsPanel'
 import { P1ChatPane } from './P1ChatPane'
 import { P1ConflictModal } from './P1ConflictModal'
+import {
+  STUDIO_BOT_PRESETS,
+  STUDIO_PERMISSION_OPTIONS,
+  extractLeafFolderName,
+  generateP1Id,
+  getDefaultWorkspaceBase,
+  getLocalErrorMessage,
+  getStudioPermissionLabel,
+  joinWorkspacePath,
+  sanitizeFolderName,
+  saveDefaultWorkspaceBase,
+  type BotRolePreset,
+} from './p1Helpers'
+import {
+  P1BotPresetCreator,
+  P1EmptyState,
+  P1ModalShell,
+  P1SidebarShell,
+  P1SlideDrawer,
+} from './P1SharedUI'
 
-type StudioSubTab = 'chat' | 'project_config' | 'bots' | 'groups'
-
-const STUDIO_PERM_LEVELS: ReadonlyArray<{ value: P1StudioPermissionMode; label: string }> = [
-  { value: 'own', label: 'own（仅 local_calculate）' },
-  { value: 'ask', label: 'ask（仅 local_calculate）' },
-  { value: 'accept-edits', label: 'accept-edits（允许只读工程文件）' },
-  { value: 'auto', label: 'auto（允许只读工程文件）' },
-  { value: 'full-access', label: 'full-access（仍禁止写与命令）' },
-]
+type StudioDrawerTab = 'project_config' | 'bots' | 'groups'
+type WorkspaceCreateMode = 'auto_create' | 'pick_existing'
 
 function formatProjectSummary(p: {
   name: string
@@ -61,6 +80,8 @@ function formatGroupSummary(g: { name: string; bot_ids: string[] }): string {
   return JSON.stringify({ name: g.name, bot_ids: g.bot_ids }, null, 2)
 }
 
+// ── Studio Project Config Panel (Inside Slide Drawer) ───────────────────────
+
 function StudioProjectConfigPanel({
   project,
   projectBots,
@@ -68,6 +89,7 @@ function StudioProjectConfigPanel({
   project: P1ProjectView
   projectBots: P1BotView[]
 }) {
+  const storageError = useP1WorkspaceStore(s => s.storageError)
   const updateStudioProject = useP1WorkspaceStore(s => s.updateStudioProject)
 
   const [name, setName] = useState(project.name)
@@ -101,10 +123,10 @@ function StudioProjectConfigPanel({
     if (picking) return
     setPicking(true)
     try {
-      const res = await pickLocalFolderApi(workspaceRoot || undefined, '选择项目 workspace_root')
+      const res = await pickLocalFolderApi(workspaceRoot || undefined, '选择项目工作目录')
       if (res.path) setWorkspaceRoot(res.path)
     } catch {
-      // ignore picker errors
+      // ignore cancelled picker
     } finally {
       setPicking(false)
     }
@@ -122,7 +144,7 @@ function StudioProjectConfigPanel({
       default_manager_bot: defaultManager.trim() ? defaultManager.trim() : null,
     }
     if (!draft.name || !draft.workspace_root) {
-      setErrMsg('项目名称与 workspace_root 均不能为空')
+      setErrMsg('项目名称和工作目录不能为空')
       return
     }
     setSaving(true)
@@ -138,11 +160,11 @@ function StudioProjectConfigPanel({
         setWorkspaceRoot(res.data.workspace_root)
         setDefaultManager(res.data.default_manager_bot ?? '')
         setConflictState(null)
-        setOkMsg('项目配置已保存')
+        setOkMsg('项目设置已保存')
       } else if ('conflict' in res) {
         setConflictState({ conflict: res.conflict, latest: res.latest, draft })
       } else {
-        setErrMsg(res.message)
+        setErrMsg(getLocalErrorMessage(res.error, res.message))
       }
     } finally {
       setSaving(false)
@@ -150,107 +172,103 @@ function StudioProjectConfigPanel({
   }
 
   return (
-    <div className="max-w-[620px] flex flex-col gap-3.5">
-      <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
-        <span>project_id: {project.project_id}</span>
-        <span>etag: {baseEtag.slice(0, 12)}</span>
-      </div>
-
-      <label className="flex flex-col gap-1">
-        <span className="text-[11.5px] text-zinc-400">项目名称 (name) *</span>
+    <div className="w-full flex flex-col gap-4">
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-medium text-zinc-300">
+          项目名称 <span className="text-rose-400">*</span>
+        </span>
         <input
           value={name}
           onChange={e => { setName(e.target.value); setOkMsg(null) }}
-          className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-cyan-500/60"
+          placeholder="请输入项目名称"
+          className="h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
         />
       </label>
 
-      <label className="flex flex-col gap-1">
-        <span className="text-[11.5px] text-zinc-400">本地绝对路径 (workspace_root) *</span>
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-medium text-zinc-300">
+          绑定工作目录 <span className="text-rose-400">*</span>
+        </span>
         <div className="flex items-center gap-2">
           <input
             value={workspaceRoot}
             onChange={e => { setWorkspaceRoot(e.target.value); setOkMsg(null) }}
-            placeholder="例如 D:\Projects\Alpha（须位于 SKYBOT_P1_WORKSPACE_BASE 允许根内）"
-            className="flex-1 h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+            placeholder="例如 D:\Projects\MyApp（需位于允许的工作区目录内）"
+            className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
           />
           <button
             type="button"
             disabled={picking}
             onClick={() => { void handlePickFolder() }}
-            className="h-9 px-3 rounded-lg bg-[#161616] hover:bg-[#202026] border border-[#262626] text-[11.5px] text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="h-9 px-3 rounded-xl bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[12px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
           >
-            <FolderOpen size={12.5} />
+            <FolderOpen size={13} />
             <span>{picking ? '选择中…' : '浏览'}</span>
           </button>
         </div>
       </label>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-[11.5px] text-zinc-400">Studio 权限水位 (permission_mode)</span>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[12px] font-medium text-zinc-300">文件操作权限</span>
           <select
             value={permissionMode}
             onChange={e => { setPermissionMode(e.target.value as P1StudioPermissionMode); setOkMsg(null) }}
-            className="h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60"
+            className="h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-[#10B981]/60"
           >
-            {STUDIO_PERM_LEVELS.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            {STUDIO_PERMISSION_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
             ))}
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-[11.5px] text-zinc-400">默认管理者 (default_manager_bot)</span>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[12px] font-medium text-zinc-300">默认工程大管家</span>
           <select
             value={defaultManager}
             onChange={e => { setDefaultManager(e.target.value); setOkMsg(null) }}
-            className="h-9 px-2.5 rounded-lg bg-[#111216] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60"
+            className="h-9 px-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-[#10B981]/60"
           >
-            <option value="">不指定（null）</option>
+            <option value="">暂不指定</option>
             {projectBots.map(b => (
               <option key={b.id} value={b.id}>
-                {b.name} ({b.id})
+                {b.name}
               </option>
             ))}
           </select>
         </label>
       </div>
 
-      {projectBots.length === 0 && (
-        <div className="text-[11.5px] text-zinc-500">
-          提示：请先在「项目 Bot」页签中初始化本项目专属 Bot，才能在此指派为默认管理者。
-        </div>
-      )}
-
-      {errMsg && (
-        <div className="px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300">
+      {!storageError && errMsg && (
+        <div className="px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed">
           {errMsg}
         </div>
       )}
 
       {okMsg && (
-        <div className="px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit">
+        <div className="px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit">
           <Check size={12} />
           <span>{okMsg}</span>
         </div>
       )}
 
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-end pt-1">
         <button
           type="button"
           disabled={saving || !name.trim() || !workspaceRoot.trim()}
           onClick={() => { void submitWithEtag(baseEtag) }}
-          className="h-9 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+          className="h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors"
         >
           <Save size={13} />
-          <span>{saving ? '保存中…' : '保存项目配置'}</span>
+          <span>{saving ? '保存中…' : '保存项目设置'}</span>
         </button>
       </div>
 
       <P1ConflictModal
         open={!!conflictState}
-        title={`项目配置 (${project.project_id})`}
+        title={`项目设置（${project.name}）`}
         conflict={conflictState?.conflict ?? null}
         localSummary={conflictState ? formatProjectSummary(conflictState.draft) : ''}
         serverSummary={conflictState?.latest ? formatProjectSummary(conflictState.latest) : null}
@@ -265,7 +283,7 @@ function StudioProjectConfigPanel({
             setBaseEtag(l.etag)
           }
           setConflictState(null)
-          setOkMsg('已采用服务端最新项目配置')
+          setOkMsg('已采用服务端最新项目设置')
         }}
         onConfirmMergedSave={async () => {
           if (!conflictState?.latest) {
@@ -280,6 +298,8 @@ function StudioProjectConfigPanel({
   )
 }
 
+// ── Studio Groups Panel (Inside Slide Drawer, Zero group_id input) ──────────
+
 function StudioGroupsPanel({
   projectId,
   projectBots,
@@ -291,19 +311,16 @@ function StudioGroupsPanel({
   groups: P1GroupView[]
   loading: boolean
 }) {
+  const storageError = useP1WorkspaceStore(s => s.storageError)
   const loadStudioProjectGroups = useP1WorkspaceStore(s => s.loadStudioProjectGroups)
   const createStudioProjectGroup = useP1WorkspaceStore(s => s.createStudioProjectGroup)
   const updateStudioProjectGroup = useP1WorkspaceStore(s => s.updateStudioProjectGroup)
 
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(groups[0]?.group_id ?? null)
-  const [creatingMode, setCreatingMode] = useState(false)
-
-  // Create form
-  const [newGroupId, setNewGroupId] = useState('')
+  const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')
   const [newBotIds, setNewBotIds] = useState<string[]>([])
 
-  // Edit form
   const selectedGroup = groups.find(g => g.group_id === selectedGroupId) ?? groups[0] ?? null
   const [editName, setEditName] = useState(selectedGroup?.name ?? '')
   const [editBotIds, setEditBotIds] = useState<string[]>(selectedGroup?.bot_ids ?? [])
@@ -336,27 +353,26 @@ function StudioGroupsPanel({
 
   async function handleCreateGroup(e: React.FormEvent) {
     e.preventDefault()
-    if (!newGroupId.trim() || !newGroupName.trim() || busy) return
+    if (!newGroupName.trim() || busy) return
     setBusy(true)
     setErrMsg(null)
     setOkMsg(null)
     try {
       const res = await createStudioProjectGroup(projectId, {
-        group_id: newGroupId.trim(),
+        group_id: generateP1Id('grp', newGroupName),
         name: newGroupName.trim(),
         bot_ids: newBotIds,
       })
       if (res.ok) {
-        setNewGroupId('')
         setNewGroupName('')
         setNewBotIds([])
-        setCreatingMode(false)
+        setCreateModalOpen(false)
         setSelectedGroupId(res.data.group_id)
-        setOkMsg(`群组 ${res.data.group_id} 已创建`)
+        setOkMsg(`群组「${res.data.name}」已创建`)
       } else if ('conflict' in res) {
-        setErrMsg(`409 冲突：${res.conflict.userHint}`)
+        setErrMsg(res.conflict.userHint)
       } else {
-        setErrMsg(res.message)
+        setErrMsg(getLocalErrorMessage(res.error, res.message))
       }
     } finally {
       setBusy(false)
@@ -391,7 +407,7 @@ function StudioGroupsPanel({
       } else if ('conflict' in res) {
         setConflictState({ conflict: res.conflict, latest: res.latest, draft })
       } else {
-        setErrMsg(res.message)
+        setErrMsg(getLocalErrorMessage(res.error, res.message))
       }
     } finally {
       setBusy(false)
@@ -399,204 +415,214 @@ function StudioGroupsPanel({
   }
 
   return (
-    <div className="flex flex-1 min-h-0 h-full overflow-hidden">
-      <div className="w-[230px] shrink-0 border-r border-[#262626] p-3 flex flex-col gap-2 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-medium text-zinc-200">项目群组 ({groups.length})</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => { void loadStudioProjectGroups(projectId) }}
-              className="p-1 rounded text-zinc-400 hover:text-zinc-100 cursor-pointer"
-            >
-              <RefreshCw size={12} className={loading ? 'animate-spin text-cyan-400' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={() => { setCreatingMode(true); setErrMsg(null); setOkMsg(null) }}
-              className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Plus size={11} />
-              <span>新建</span>
-            </button>
-          </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] font-medium text-zinc-200">
+          项目协作群组 ({groups.length})
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => { void loadStudioProjectGroups(projectId) }}
+            title="刷新群组"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#262626] cursor-pointer"
+          >
+            <RefreshCw size={12.5} className={loading ? 'animate-spin text-cyan-400' : ''} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNewGroupName('')
+              setNewBotIds(projectBots.map(b => b.id))
+              setErrMsg(null)
+              setCreateModalOpen(true)
+            }}
+            className="h-7 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11.5px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <Plus size={12} />
+            <span>新建群组</span>
+          </button>
         </div>
+      </div>
 
-        {groups.length === 0 ? (
-          <div className="text-[11.5px] text-zinc-500 py-4 text-center">暂无群组</div>
-        ) : (
-          groups.map(g => (
+      {groups.length === 0 ? (
+        <P1EmptyState
+          compact
+          icon={<Users size={18} className="text-cyan-400" />}
+          title="暂无项目群组"
+          description="将多个项目成员编入同一个群组，便于统一管理协作分工。"
+        />
+      ) : (
+        <>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {groups.map(g => {
+              const active = selectedGroup?.group_id === g.group_id
+              return (
+                <button
+                  key={g.group_id}
+                  type="button"
+                  onClick={() => setSelectedGroupId(g.group_id)}
+                  className={`px-3 py-1.5 rounded-xl border text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#262626] border-cyan-500/45 text-cyan-200 font-medium'
+                      : 'bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60'
+                  }`}
+                >
+                  <Users size={12} />
+                  <span>{g.name}</span>
+                  <span className="text-[10.5px] text-zinc-500">{g.bot_ids.length}人</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {selectedGroup && (
+            <div className="p-4 rounded-xl bg-[#0A0A0A] border border-[#262626] flex flex-col gap-3.5">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-medium text-zinc-300">
+                  群组名称 <span className="text-rose-400">*</span>
+                </span>
+                <input
+                  value={editName}
+                  onChange={e => { setEditName(e.target.value); setOkMsg(null) }}
+                  placeholder="例如：核心研发群、前端攻坚组"
+                  className="h-9 px-3 rounded-xl bg-[#161616] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+                />
+              </label>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-medium text-zinc-300">群组成员（仅限本项目成员）</span>
+                {projectBots.length === 0 ? (
+                  <div className="text-[11.5px] text-zinc-500">当前项目暂无可选成员。</div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {projectBots.map(b => {
+                      const checked = editBotIds.includes(b.id)
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => { setEditBotIds(prev => toggleId(prev, b.id)); setOkMsg(null) }}
+                          className={`px-3 py-1.5 rounded-xl border text-[12px] cursor-pointer transition-colors ${
+                            checked
+                              ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium'
+                              : 'bg-[#161616] border-[#262626] text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {b.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {!storageError && errMsg && (
+                <div className="px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200">
+                  {errMsg}
+                </div>
+              )}
+              {okMsg && (
+                <div className="px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit">
+                  <Check size={12} />
+                  <span>{okMsg}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  disabled={busy || !editName.trim()}
+                  onClick={() => { void handleSaveGroup(editEtag) }}
+                  className="h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors"
+                >
+                  <Save size={13} />
+                  <span>{busy ? '保存中…' : '保存群组'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Zero-ID Create Group Modal */}
+      <P1ModalShell
+        open={createModalOpen}
+        title="新建项目群组"
+        subtitle="输入群组名称并勾选需要加入的项目成员"
+        busy={busy}
+        onClose={() => setCreateModalOpen(false)}
+      >
+        <form onSubmit={handleCreateGroup} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-zinc-300">
+              群组名称 <span className="text-rose-400">*</span>
+            </span>
+            <input
+              autoFocus
+              value={newGroupName}
+              onChange={e => setNewGroupName(e.target.value)}
+              placeholder="例如：核心研发组、需求评审群"
+              className="h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+            />
+          </label>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-zinc-300">勾选群组成员</span>
+            {projectBots.length === 0 ? (
+              <div className="text-[11.5px] text-zinc-500">当前项目尚无成员，可先建群后补充。</div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {projectBots.map(b => {
+                  const checked = newBotIds.includes(b.id)
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setNewBotIds(prev => toggleId(prev, b.id))}
+                      className={`px-3 py-1.5 rounded-xl border text-[12px] cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium'
+                          : 'bg-[#0A0A0A] border-[#262626] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {b.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {!storageError && errMsg && (
+            <div className="px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200">
+              {errMsg}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
-              key={g.group_id}
               type="button"
-              onClick={() => { setCreatingMode(false); setSelectedGroupId(g.group_id) }}
-              className={`w-full px-2.5 py-2 rounded-lg border text-left cursor-pointer ${
-                !creatingMode && selectedGroup?.group_id === g.group_id
-                  ? 'bg-cyan-500/12 border-cyan-500/40 text-zinc-100'
-                  : 'border-transparent hover:bg-white/[0.04] text-zinc-300'
-              }`}
+              disabled={busy}
+              onClick={() => setCreateModalOpen(false)}
+              className="h-9 px-3.5 rounded-xl bg-[#262626]/70 hover:bg-[#262626] border border-[#262626] text-[12.5px] text-zinc-300 cursor-pointer"
             >
-              <div className="text-[12.5px] font-medium truncate">{g.name}</div>
-              <div className="text-[10.5px] font-mono text-zinc-500 truncate">
-                {g.group_id} · {g.bot_ids.length} 位成员
-              </div>
+              取消
             </button>
-          ))
-        )}
-      </div>
-
-      <div className="flex-1 min-w-0 p-5 overflow-y-auto">
-        {creatingMode ? (
-          <form onSubmit={handleCreateGroup} className="max-w-[520px] flex flex-col gap-3">
-            <div className="text-[14px] font-semibold text-zinc-100">新建项目群组</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] text-zinc-400">群组 ID (group_id) *</span>
-                <input
-                  value={newGroupId}
-                  onChange={e => setNewGroupId(e.target.value)}
-                  placeholder="例如 team"
-                  className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12px] font-mono text-zinc-100 outline-none focus:border-cyan-500/60"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] text-zinc-400">群组名称 (name) *</span>
-                <input
-                  value={newGroupName}
-                  onChange={e => setNewGroupName(e.target.value)}
-                  placeholder="例如 研发组"
-                  className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60"
-                />
-              </label>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11.5px] text-zinc-400">选择本项目成员 Bot (bot_ids)</span>
-              {projectBots.length === 0 ? (
-                <div className="text-[11.5px] text-zinc-500">当前项目尚无专属 Bot，可先创建空成员群或先初始化项目 Bot。</div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {projectBots.map(b => {
-                    const checked = newBotIds.includes(b.id)
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => setNewBotIds(prev => toggleId(prev, b.id))}
-                        className={`px-2.5 py-1.5 rounded-lg border text-[12px] cursor-pointer ${
-                          checked
-                            ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
-                            : 'bg-[#111216] border-[#262626] text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {b.name} ({b.id})
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            {errMsg && (
-              <div className="px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300">
-                {errMsg}
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCreatingMode(false)}
-                className="px-3 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-[12px] text-zinc-300 cursor-pointer"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={busy || !newGroupId.trim() || !newGroupName.trim()}
-                className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12px] font-semibold disabled:opacity-45 cursor-pointer"
-              >
-                {busy ? '创建中…' : '创建群组'}
-              </button>
-            </div>
-          </form>
-        ) : !selectedGroup ? (
-          <div className="text-[12.5px] text-zinc-500 py-8 text-center">
-            请选择左侧群组或点击「新建」创建项目群组。
+            <button
+              type="submit"
+              disabled={busy || !newGroupName.trim()}
+              className="h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold disabled:opacity-45 cursor-pointer"
+            >
+              {busy ? '创建中…' : '创建群组'}
+            </button>
           </div>
-        ) : (
-          <div className="max-w-[520px] flex flex-col gap-3">
-            <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
-              <span>group_id: {selectedGroup.group_id}</span>
-              <span>etag: {editEtag.slice(0, 12)}</span>
-            </div>
-
-            <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] text-zinc-400">群组名称 (name) *</span>
-              <input
-                value={editName}
-                onChange={e => { setEditName(e.target.value); setOkMsg(null) }}
-                className="h-9 px-3 rounded-lg bg-[#111216] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-cyan-500/60"
-              />
-            </label>
-
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11.5px] text-zinc-400">群组成员 (bot_ids，仅限本项目 Bot)</span>
-              {projectBots.length === 0 ? (
-                <div className="text-[11.5px] text-zinc-500">当前项目暂无专属 Bot。</div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {projectBots.map(b => {
-                    const checked = editBotIds.includes(b.id)
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => { setEditBotIds(prev => toggleId(prev, b.id)); setOkMsg(null) }}
-                        className={`px-2.5 py-1.5 rounded-lg border text-[12px] cursor-pointer ${
-                          checked
-                            ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
-                            : 'bg-[#111216] border-[#262626] text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {b.name} ({b.id})
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            {errMsg && (
-              <div className="px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300">
-                {errMsg}
-              </div>
-            )}
-            {okMsg && (
-              <div className="px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 w-fit">
-                <Check size={12} />
-                <span>{okMsg}</span>
-              </div>
-            )}
-
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                disabled={busy || !editName.trim()}
-                onClick={() => { void handleSaveGroup(editEtag) }}
-                className="h-9 px-4 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
-              >
-                <Save size={13} />
-                <span>{busy ? '保存中…' : '保存群组'}</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+        </form>
+      </P1ModalShell>
 
       <P1ConflictModal
         open={!!conflictState}
-        title={`项目群组 (${selectedGroup?.group_id ?? ''})`}
+        title={`项目群组（${selectedGroup?.name ?? ''}）`}
         conflict={conflictState?.conflict ?? null}
         localSummary={conflictState ? formatGroupSummary(conflictState.draft) : ''}
         serverSummary={conflictState?.latest ? formatGroupSummary(conflictState.latest) : null}
@@ -623,7 +649,10 @@ function StudioGroupsPanel({
   )
 }
 
+// ── Main P1StudioWorkspace Component ────────────────────────────────────────
+
 export function P1StudioWorkspace() {
+  const storageError = useP1WorkspaceStore(s => s.storageError)
   const studioProjects = useP1WorkspaceStore(s => s.studioProjects)
   const studioProjectFailures = useP1WorkspaceStore(s => s.studioProjectFailures)
   const studioProjectsLoading = useP1WorkspaceStore(s => s.studioProjectsLoading)
@@ -633,38 +662,41 @@ export function P1StudioWorkspace() {
   const setSelectedStudioProjectId = useP1WorkspaceStore(s => s.setSelectedStudioProjectId)
   const loadStudioProjects = useP1WorkspaceStore(s => s.loadStudioProjects)
   const createStudioProject = useP1WorkspaceStore(s => s.createStudioProject)
+  const updateStudioProject = useP1WorkspaceStore(s => s.updateStudioProject)
 
   const studioBotsByProject = useP1WorkspaceStore(s => s.studioBotsByProject)
   const studioBotFailuresByProject = useP1WorkspaceStore(s => s.studioBotFailuresByProject)
-  const studioBotsLoadingByProject = useP1WorkspaceStore(s => s.studioBotsLoadingByProject)
   const selectedStudioBotIdByProject = useP1WorkspaceStore(s => s.selectedStudioBotIdByProject)
   const setSelectedStudioBotId = useP1WorkspaceStore(s => s.setSelectedStudioBotId)
   const loadStudioProjectBots = useP1WorkspaceStore(s => s.loadStudioProjectBots)
   const initStudioProjectBot = useP1WorkspaceStore(s => s.initStudioProjectBot)
   const updateStudioProjectBot = useP1WorkspaceStore(s => s.updateStudioProjectBot)
+  const saveBotSoul = useP1WorkspaceStore(s => s.saveBotSoul)
 
   const studioGroupsByProject = useP1WorkspaceStore(s => s.studioGroupsByProject)
   const studioGroupsLoadingByProject = useP1WorkspaceStore(s => s.studioGroupsLoadingByProject)
   const loadStudioProjectGroups = useP1WorkspaceStore(s => s.loadStudioProjectGroups)
 
-  const [subTab, setSubTab] = useState<StudioSubTab>('chat')
-  const [botPanelMode, setBotPanelMode] = useState<'config' | 'docs'>('config')
+  // Slide-over drawer for Project Config / Bots / Groups (chat-first main canvas)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawerTab, setDrawerTab] = useState<StudioDrawerTab>('project_config')
+  const [botPanelMode, setBotPanelMode] = useState<'docs' | 'config'>('docs')
   const [editingBotId, setEditingBotId] = useState<string | null>(null)
 
-  // New project form
-  const [showCreateProject, setShowCreateProject] = useState(false)
-  const [newProjId, setNewProjId] = useState('')
+  // 1-step Orca-style create project modal
+  const [createProjModalOpen, setCreateProjModalOpen] = useState(false)
   const [newProjName, setNewProjName] = useState('')
-  const [newProjRoot, setNewProjRoot] = useState('')
+  const [createDirMode, setCreateDirMode] = useState<WorkspaceCreateMode>('auto_create')
+  const [workspaceBase, setWorkspaceBase] = useState('')
+  const [existingProjRoot, setExistingProjRoot] = useState('')
   const [newProjPerm, setNewProjPerm] = useState<P1StudioPermissionMode>('accept-edits')
   const [pickingRoot, setPickingRoot] = useState(false)
   const [creatingProj, setCreatingProj] = useState(false)
+  const [createProjStep, setCreateProjStep] = useState<string>('立即创建并进入工程舱')
   const [createProjErr, setCreateProjErr] = useState<string | null>(null)
 
-  // New project bot form
-  const [showCreateBot, setShowCreateBot] = useState(false)
-  const [newBotId, setNewBotId] = useState('')
-  const [newBotName, setNewBotName] = useState('')
+  // Create project bot modal
+  const [createBotModalOpen, setCreateBotModalOpen] = useState(false)
   const [creatingBot, setCreatingBot] = useState(false)
   const [createBotErr, setCreateBotErr] = useState<string | null>(null)
 
@@ -691,24 +723,37 @@ export function P1StudioWorkspace() {
   const projectBotFailures = activeProjectId ? (studioBotFailuresByProject[activeProjectId] ?? []) : []
   const projectGroups = activeProjectId ? (studioGroupsByProject[activeProjectId] ?? []) : []
 
-  // null => omit bot_id (default_manager_bot fallback)
   const chatSelectedBotId = activeProjectId
     ? (selectedStudioBotIdByProject[activeProjectId] ?? null)
     : null
   const chatSelectedBot = chatSelectedBotId
     ? (projectBots.find(b => b.id === chatSelectedBotId) ?? null)
     : null
+  const defaultManagerBotObj = selectedProject?.default_manager_bot
+    ? (projectBots.find(b => b.id === selectedProject.default_manager_bot) ?? null)
+    : null
 
   const activeManagedBot = projectBots.find(b => b.id === editingBotId) ?? projectBots[0] ?? null
 
-  async function handlePickNewProjectRoot() {
+  function openCreateProjectModal() {
+    setNewProjName('')
+    setCreateDirMode('auto_create')
+    setWorkspaceBase(getDefaultWorkspaceBase(studioProjects))
+    setExistingProjRoot('')
+    setNewProjPerm('accept-edits')
+    setCreateProjErr(null)
+    setCreateProjStep('立即创建并进入工程舱')
+    setCreateProjModalOpen(true)
+  }
+
+  async function handlePickWorkspaceBase() {
     if (pickingRoot) return
     setPickingRoot(true)
     try {
-      const res = await pickLocalFolderApi(newProjRoot || undefined, '选择项目 workspace_root')
+      const res = await pickLocalFolderApi(workspaceBase || undefined, '选择默认工作区根目录')
       if (res.path) {
-        setNewProjRoot(res.path)
-        if (!newProjName.trim() && res.name) setNewProjName(res.name)
+        setWorkspaceBase(res.path)
+        saveDefaultWorkspaceBase(res.path)
       }
     } catch {
       // ignore
@@ -717,54 +762,169 @@ export function P1StudioWorkspace() {
     }
   }
 
-  async function handleCreateProject(e: React.FormEvent) {
-    e.preventDefault()
-    if (!newProjId.trim() || !newProjName.trim() || !newProjRoot.trim() || creatingProj) return
-    setCreatingProj(true)
-    setCreateProjErr(null)
+  async function handlePickExistingFolder() {
+    if (pickingRoot) return
+    setPickingRoot(true)
     try {
-      const res = await createStudioProject({
-        project_id: newProjId.trim(),
-        name: newProjName.trim(),
-        workspace_root: newProjRoot.trim(),
-        permission_mode: newProjPerm,
-      })
-      if (res.ok) {
-        setNewProjId('')
-        setNewProjName('')
-        setNewProjRoot('')
-        setNewProjPerm('accept-edits')
-        setShowCreateProject(false)
-      } else if ('conflict' in res) {
-        setCreateProjErr(`409 冲突：${res.conflict.userHint}`)
-      } else {
-        setCreateProjErr(res.message)
+      const res = await pickLocalFolderApi(existingProjRoot || workspaceBase || undefined, '选择本地已有项目文件夹')
+      if (res.path) {
+        setExistingProjRoot(res.path)
+        if (!newProjName.trim() && res.name) {
+          setNewProjName(res.name)
+        }
       }
+    } catch {
+      // ignore
     } finally {
-      setCreatingProj(false)
+      setPickingRoot(false)
     }
   }
 
-  async function handleInitProjectBot(e: React.FormEvent) {
+  const autoDirPreview = useMemo(() => {
+    const folder = sanitizeFolderName(newProjName, 'new-project')
+    return workspaceBase ? joinWorkspacePath(workspaceBase, folder) : ''
+  }, [workspaceBase, newProjName])
+
+  const effectiveCreateRoot = createDirMode === 'auto_create' ? autoDirPreview : existingProjRoot.trim()
+
+  /**
+   * 1-step Orca-grade project bootstrap:
+   * 1. POST /api/p1/studio/projects (with auto_create_workspace: true in auto_create mode)
+   * 2. POST /api/p1/studio/projects/{id}/bots -> init default「工程大管家」
+   * 3. PUT /api/p1/studio/projects/{id} -> bind default_manager_bot
+   * 4. Immediately enter Studio chat with the new project!
+   */
+  async function handleOneStepCreateProject(e: React.FormEvent) {
     e.preventDefault()
-    if (!activeProjectId || !newBotId.trim() || !newBotName.trim() || creatingBot) return
+    const cleanName = newProjName.trim()
+    if (!cleanName || !effectiveCreateRoot || creatingProj) return
+
+    setCreatingProj(true)
+    setCreateProjErr(null)
+    try {
+      const projectId = generateP1Id('proj', cleanName)
+
+      // Step 1: Create project
+      setCreateProjStep('正在创建项目…')
+      const projRes = await createStudioProject({
+        project_id: projectId,
+        name: cleanName,
+        workspace_root: effectiveCreateRoot,
+        permission_mode: newProjPerm,
+        ...(createDirMode === 'auto_create' ? { auto_create_workspace: true } : {}),
+      })
+      if (!projRes.ok) {
+        if ('conflict' in projRes) {
+          setCreateProjErr(projRes.conflict.userHint)
+        } else {
+          setCreateProjErr(getLocalErrorMessage(projRes.error, projRes.message))
+        }
+        return
+      }
+      const createdProj = projRes.data
+
+      // Step 2: Init default「工程大管家」Bot
+      setCreateProjStep('正在初始化工程大管家…')
+      const managerPreset = STUDIO_BOT_PRESETS[0]
+      const botRes = await initStudioProjectBot(createdProj.project_id, {
+        id: 'manager',
+        name: '工程大管家',
+      })
+
+      if (botRes.ok) {
+        const managerBot = botRes.data
+        // Best-effort role & SOUL preset
+        try {
+          await updateStudioProjectBot(createdProj.project_id, managerBot.id, {
+            name: managerBot.name,
+            role: managerPreset.role,
+            provider: managerBot.provider,
+            default_model: managerBot.default_model,
+            permission_mode: 'same_as_chat',
+            expected_etag: managerBot.etag,
+          })
+          const soulView = await getStudioProjectBotSoul(createdProj.project_id, managerBot.id)
+          await saveBotSoul(
+            { scope: 'project', projectId: createdProj.project_id, botId: managerBot.id },
+            managerPreset.soulTemplate,
+            soulView.etag,
+          )
+        } catch {
+          // non-fatal
+        }
+
+        // Step 3: Bind default_manager_bot
+        setCreateProjStep('正在绑定默认管理者…')
+        await updateStudioProject(createdProj.project_id, {
+          name: createdProj.name,
+          workspace_root: createdProj.workspace_root,
+          permission_mode: createdProj.permission_mode,
+          default_manager_bot: managerBot.id,
+          expected_etag: createdProj.etag,
+        })
+      }
+
+      // Step 4: Enter Studio chat directly
+      setSelectedStudioProjectId(createdProj.project_id)
+      setSelectedStudioBotId(createdProj.project_id, null)
+      setCreateProjModalOpen(false)
+    } finally {
+      setCreatingProj(false)
+      setCreateProjStep('立即创建并进入工程舱')
+    }
+  }
+
+  async function handleCreateProjectBot(data: {
+    name: string
+    preset: BotRolePreset | null
+    soulContent: string
+  }) {
+    if (!activeProjectId || creatingBot) return
     setCreatingBot(true)
     setCreateBotErr(null)
     try {
+      const botId = generateP1Id('bot', data.name)
       const res = await initStudioProjectBot(activeProjectId, {
-        id: newBotId.trim(),
-        name: newBotName.trim(),
+        id: botId,
+        name: data.name,
       })
-      if (res.ok) {
-        setNewBotId('')
-        setNewBotName('')
-        setShowCreateBot(false)
-        setEditingBotId(res.data.id)
-      } else if ('conflict' in res) {
-        setCreateBotErr(res.conflict.userHint)
-      } else {
-        setCreateBotErr(res.message)
+      if (!res.ok) {
+        if ('conflict' in res) {
+          setCreateBotErr(res.conflict.userHint)
+        } else {
+          setCreateBotErr(getLocalErrorMessage(res.error, res.message))
+        }
+        return
       }
+      const created = res.data
+      if (data.preset?.role) {
+        try {
+          await updateStudioProjectBot(activeProjectId, created.id, {
+            name: created.name,
+            role: data.preset.role,
+            provider: created.provider,
+            default_model: created.default_model,
+            permission_mode: 'same_as_chat',
+            expected_etag: created.etag,
+          })
+        } catch {
+          // non-fatal
+        }
+      }
+      if (data.soulContent) {
+        try {
+          const soulView = await getStudioProjectBotSoul(activeProjectId, created.id)
+          await saveBotSoul(
+            { scope: 'project', projectId: activeProjectId, botId: created.id },
+            data.soulContent,
+            soulView.etag,
+          )
+        } catch {
+          // non-fatal
+        }
+      }
+      setEditingBotId(created.id)
+      setCreateBotModalOpen(false)
     } finally {
       setCreatingBot(false)
     }
@@ -772,439 +932,526 @@ export function P1StudioWorkspace() {
 
   return (
     <div data-p1-studio-workspace="true" className="flex flex-1 min-h-0 overflow-hidden bg-[#0A0A0A]">
-      {/* Left column: Studio Projects */}
-      <aside className="w-[276px] shrink-0 border-r border-[#262626] bg-[#0D0E11] flex flex-col min-h-0">
-        <div className="px-3 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <FolderGit2 size={14} className="text-cyan-400 shrink-0" />
-            <span className="text-[12.5px] font-semibold text-zinc-100 truncate">Studio 工程项目</span>
-            <span className="text-[10.5px] text-zinc-500">({studioProjects.length})</span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => { void loadStudioProjects() }}
-              title="刷新项目列表"
-              className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] cursor-pointer"
-            >
-              <RefreshCw size={12.5} className={studioProjectsLoading ? 'animate-spin text-cyan-400' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={() => { setShowCreateProject(v => !v); setCreateProjErr(null) }}
-              title="新建 Studio 项目"
-              className="px-2 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Plus size={11} />
-              <span>新建</span>
-            </button>
-          </div>
-        </div>
-
-        {showCreateProject && (
-          <form
-            onSubmit={handleCreateProject}
-            className="p-3 border-b border-[#262626] bg-[#111216] flex flex-col gap-2 shrink-0"
-          >
-            <div className="text-[11.5px] font-medium text-zinc-200">新建 Studio 项目</div>
-            <input
-              value={newProjId}
-              onChange={e => setNewProjId(e.target.value)}
-              placeholder="project_id（如 alpha）"
-              className="h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
-            />
-            <input
-              value={newProjName}
-              onChange={e => setNewProjName(e.target.value)}
-              placeholder="项目名称（如 示例工程）"
-              className="h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
-            />
-            <div className="flex items-center gap-1.5">
-              <input
-                value={newProjRoot}
-                onChange={e => setNewProjRoot(e.target.value)}
-                placeholder="本地绝对路径 workspace_root"
-                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[11.5px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
-              />
+      {/* Left column: Shared P1SidebarShell */}
+      <P1SidebarShell
+        icon={<FolderGit2 size={15} className="text-cyan-400 shrink-0" />}
+        title="工程项目"
+        count={studioProjects.length}
+        accent="cyan"
+        loading={studioProjectsLoading}
+        onRefresh={() => { void loadStudioProjects() }}
+        refreshTitle="刷新项目列表"
+        onCreateClick={openCreateProjectModal}
+        createLabel="新建项目"
+        createTitle="一步新建工程项目"
+        error={studioError}
+        globalStorageError={storageError}
+        widthClassName="w-[276px]"
+        warningBanner={
+          studioProjectFailures.length > 0 ? (
+            <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0">
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+              <span>部分项目读取异常，其余已正常加载。</span>
+            </div>
+          ) : null
+        }
+      >
+        {studioProjects.length === 0 ? (
+          <P1EmptyState
+            compact
+            icon={<FolderPlus size={18} className="text-cyan-400" />}
+            title={studioProjectsLoading ? '正在加载项目…' : '暂无工程项目'}
+            description={
+              studioProjectsLoading
+                ? '正在同步你的工程舱项目列表。'
+                : '点击上方「新建项目」，1 步自动建目录并配好工程大管家。'
+            }
+          />
+        ) : (
+          studioProjects.map(proj => {
+            const active = selectedProject?.project_id === proj.project_id
+            const leafDir = extractLeafFolderName(proj.workspace_root)
+            return (
               <button
+                key={proj.project_id}
                 type="button"
-                disabled={pickingRoot}
-                onClick={() => { void handlePickNewProjectRoot() }}
-                title="选择本地目录"
-                className="h-8 px-2 rounded-lg bg-[#161616] border border-[#262626] text-zinc-300 hover:text-zinc-100 cursor-pointer shrink-0"
+                onClick={() => setSelectedStudioProjectId(proj.project_id)}
+                className={`w-full px-3 py-2.5 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#262626] border-cyan-500/45 text-zinc-100'
+                    : 'bg-transparent border-transparent hover:bg-[#262626]/60 text-zinc-300'
+                }`}
               >
-                <FolderOpen size={12.5} />
-              </button>
-            </div>
-            <select
-              value={newProjPerm}
-              onChange={e => setNewProjPerm(e.target.value as P1StudioPermissionMode)}
-              className="h-8 px-2 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-cyan-500/60"
-            >
-              {STUDIO_PERM_LEVELS.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-            {createProjErr && <div className="text-[11px] text-rose-300 leading-snug">{createProjErr}</div>}
-            <div className="flex items-center justify-end gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowCreateProject(false)}
-                className="px-2.5 py-1 rounded-md text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={creatingProj || !newProjId.trim() || !newProjName.trim() || !newProjRoot.trim()}
-                className="px-3 py-1 rounded-md bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[11.5px] font-semibold disabled:opacity-45 cursor-pointer"
-              >
-                {creatingProj ? '创建中…' : '创建'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {studioError && (
-          <div className="mx-2.5 mt-2.5 px-2.5 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[11px] text-rose-300 shrink-0">
-            {studioError}
-          </div>
-        )}
-
-        {studioProjectFailures.length > 0 && (
-          <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0">
-            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-            <span>部分项目详情拉取失败（{studioProjectFailures.map(f => f.id).join(', ')}）。</span>
-          </div>
-        )}
-
-        <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1">
-          {studioProjects.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[12px] text-zinc-500 leading-relaxed">
-              {studioProjectsLoading ? '正在拉取 Studio 项目…' : '暂无 Studio 项目，点击右上角「新建」绑定本地工程目录。'}
-            </div>
-          ) : (
-            studioProjects.map(proj => {
-              const active = selectedProject?.project_id === proj.project_id
-              return (
-                <button
-                  key={proj.project_id}
-                  type="button"
-                  onClick={() => setSelectedStudioProjectId(proj.project_id)}
-                  className={`w-full px-2.5 py-2 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-cyan-500/12 border-cyan-500/45 text-zinc-100'
-                      : 'bg-transparent border-transparent hover:bg-white/[0.04] text-zinc-300'
-                  }`}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-medium truncate">{proj.name}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#0A0A0A] border border-[#262626] text-cyan-300/90 shrink-0">
+                    {getStudioPermissionLabel(proj.permission_mode)}
+                  </span>
+                </div>
+                <div
+                  className="text-[11px] text-zinc-500 truncate inline-flex items-center gap-1"
+                  title={proj.workspace_root}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[12.5px] font-medium truncate">{proj.name}</span>
-                    <span className="text-[10px] font-mono text-cyan-300/80 shrink-0">{proj.permission_mode}</span>
-                  </div>
-                  <div className="text-[10.5px] font-mono text-zinc-500 truncate" title={proj.workspace_root}>
-                    {proj.workspace_root}
-                  </div>
-                  <div className="text-[10.5px] text-zinc-500 truncate">
-                    id: {proj.project_id}
-                    {proj.default_manager_bot ? ` · 管理者: ${proj.default_manager_bot}` : ' · 未设管理者'}
-                  </div>
-                </button>
-              )
-            })
-          )}
-        </div>
-      </aside>
+                  <FolderOpen size={11} className="shrink-0 text-zinc-500" />
+                  <span className="truncate">{leafDir || proj.workspace_root}</span>
+                </div>
+              </button>
+            )
+          })
+        )}
+      </P1SidebarShell>
 
       {/* Main project workspace */}
-      <main className="flex-1 min-w-0 flex flex-col min-h-0">
+      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#0A0A0A]">
         {!selectedProject ? (
-          <div className="flex-1 flex items-center justify-center text-[13px] text-zinc-500 p-6 text-center">
-            请在左侧选择或新建一个 Studio 项目。
-          </div>
+          <P1EmptyState
+            icon={<FolderGit2 size={22} className="text-cyan-400" />}
+            title="开启你的 Studio 工程舱"
+            description={
+              storageError
+                ? '请先根据顶部提示检查工作区目录配置，恢复后即可一键立项。'
+                : '输入项目名称即可 1 步创建项目目录并自动配置专属「工程大管家」，直接开始代码协作。'
+            }
+            action={
+              !storageError ? (
+                <button
+                  type="button"
+                  onClick={openCreateProjectModal}
+                  className="h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Plus size={14} />
+                  <span>一步新建工程项目</span>
+                </button>
+              ) : undefined
+            }
+          />
         ) : (
           <>
-            {/* Project header & sub-tabs */}
-            <div className="px-4 h-11 border-b border-[#262626] bg-[#0D0E11] flex items-center justify-between gap-3 shrink-0">
-              <div className="inline-flex items-center gap-1">
-                {(
-                  [
-                    { id: 'chat', label: '工程对话', Icon: MessageSquare },
-                    { id: 'bots', label: `项目 Bot (${projectBots.length})`, Icon: Bot },
-                    { id: 'groups', label: `项目群组 (${projectGroups.length})`, Icon: Users },
-                    { id: 'project_config', label: '项目配置', Icon: Settings },
-                  ] as const
-                ).map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSubTab(id)}
-                    className={`px-2.5 py-1 rounded-lg text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      subTab === id
-                        ? 'bg-cyan-500/15 text-cyan-200 border border-cyan-500/35 font-medium'
-                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
-                    }`}
-                  >
-                    <Icon size={12.5} />
-                    <span>{label}</span>
-                  </button>
-                ))}
+            {/* Top Workspace Boundary Capsule & Member Switcher Bar */}
+            <div className="px-4 py-2 border-b border-[#262626] bg-[#161616] flex items-center justify-between gap-3 flex-wrap shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                {/* Bound workspace directory capsule */}
+                <span
+                  data-studio-workspace-capsule="true"
+                  title={`已绑定工作目录：${selectedProject.workspace_root}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0A0A0A] border border-cyan-500/35 text-[11.5px] text-cyan-200 max-w-[300px]"
+                >
+                  <FolderOpen size={12} className="text-cyan-400 shrink-0" />
+                  <span className="truncate font-mono text-[11px]">{selectedProject.workspace_root}</span>
+                </span>
+
+                {/* Plain-Chinese permission badge */}
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0A0A0A] border border-[#262626] text-[11px] text-zinc-300 shrink-0">
+                  <Shield size={11} className="text-[#10B981]" />
+                  <span>{getStudioPermissionLabel(selectedProject.permission_mode)}</span>
+                </span>
               </div>
-              <div className="text-[11px] font-mono text-zinc-500 truncate hidden md:block">
-                {selectedProject.workspace_root}
+
+              {/* Drawer quick triggers */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => { setDrawerTab('bots'); setDrawerOpen(true) }}
+                  className="h-7 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Bot size={12} className="text-cyan-400" />
+                  <span>成员 ({projectBots.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setDrawerTab('groups'); setDrawerOpen(true) }}
+                  className="h-7 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Users size={12} className="text-cyan-400" />
+                  <span>群组 ({projectGroups.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setDrawerTab('project_config'); setDrawerOpen(true) }}
+                  className="h-7 px-2.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Settings size={12} className="text-zinc-400" />
+                  <span>项目设置</span>
+                </button>
               </div>
             </div>
 
-            {/* Tab body */}
-            <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-              {subTab === 'chat' && (
-                <div className="flex flex-col flex-1 min-h-0">
-                  {/* Studio bot picker strip: supports omitting bot_id (default_manager_bot) or picking a project bot */}
-                  <div className="px-4 py-2 border-b border-[#262626] bg-[#0B0C0F] flex items-center gap-2 overflow-x-auto shrink-0">
-                    <span className="text-[11px] text-zinc-500 shrink-0">对话对象：</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStudioBotId(selectedProject.project_id, null)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                        chatSelectedBotId === null
-                          ? 'bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FCD34D] font-medium'
-                          : 'bg-[#14151A] border-[#262626] text-zinc-300 hover:border-zinc-500'
-                      }`}
+            {/* Member switcher strip */}
+            <div className="px-4 py-2 border-b border-[#262626] bg-[#121214] flex items-center gap-2 overflow-x-auto shrink-0">
+              <span className="text-[11px] text-zinc-500 shrink-0">当前成员：</span>
+              <button
+                type="button"
+                onClick={() => setSelectedStudioBotId(selectedProject.project_id, null)}
+                className={`px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                  chatSelectedBotId === null
+                    ? 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7] font-medium'
+                    : 'bg-[#161616] border-[#262626] text-zinc-300 hover:bg-[#262626]'
+                }`}
+              >
+                <Crown size={11.5} className="text-[#F59E0B]" />
+                <span>{defaultManagerBotObj?.name || '工程大管家'}（默认）</span>
+              </button>
+
+              {projectBots.map(b => {
+                const meta = deriveBotDisplayMeta(b.id, b.name)
+                const active = chatSelectedBotId === b.id
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setSelectedStudioBotId(selectedProject.project_id, b.id)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium'
+                        : 'bg-[#161616] border-[#262626] text-zinc-300 hover:bg-[#262626]'
+                    }`}
+                  >
+                    <span
+                      className="w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center"
+                      style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
                     >
-                      <Crown size={11} />
-                      <span>
-                        默认管理者{selectedProject.default_manager_bot ? ` (${selectedProject.default_manager_bot})` : ' (省略 bot_id)'}
-                      </span>
-                    </button>
+                      {meta.initials.slice(0, 1)}
+                    </span>
+                    <span>{b.name}</span>
+                  </button>
+                )
+              })}
 
-                    {projectBots.map(b => {
-                      const meta = deriveBotDisplayMeta(b.id, b.name)
-                      const active = chatSelectedBotId === b.id
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => setSelectedStudioBotId(selectedProject.project_id, b.id)}
-                          className={`px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                            active
-                              ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200 font-medium'
-                              : 'bg-[#14151A] border-[#262626] text-zinc-300 hover:border-zinc-500'
-                          }`}
-                        >
-                          <span
-                            className="w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center"
-                            style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
-                          >
-                            {meta.initials.slice(0, 1)}
-                          </span>
-                          <span>{b.name}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
+              <button
+                type="button"
+                onClick={() => { setCreateBotErr(null); setCreateBotModalOpen(true) }}
+                className="px-2.5 py-1 rounded-lg border border-dashed border-[#262626] hover:border-cyan-500/50 text-[11.5px] text-zinc-400 hover:text-cyan-200 inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+              >
+                <Plus size={11.5} />
+                <span>添加成员</span>
+              </button>
+            </div>
 
-                  <div className="flex-1 min-h-0">
-                    <P1ChatPane
-                      workspaceMode="studio"
-                      projectId={selectedProject.project_id}
-                      projectName={selectedProject.name}
-                      projectPermission={selectedProject.permission_mode}
-                      defaultManagerBotId={selectedProject.default_manager_bot}
-                      bot={chatSelectedBot}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {subTab === 'project_config' && (
-                <div className="flex-1 overflow-y-auto p-5">
-                  <StudioProjectConfigPanel project={selectedProject} projectBots={projectBots} />
-                </div>
-              )}
-
-              {subTab === 'bots' && (
-                <div className="flex flex-1 min-h-0 overflow-hidden">
-                  {/* Project Bot List */}
-                  <div className="w-[240px] shrink-0 border-r border-[#262626] p-3 flex flex-col gap-2 overflow-y-auto">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[12px] font-medium text-zinc-200">项目专属 Bot</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => { void loadStudioProjectBots(selectedProject.project_id) }}
-                          className="p-1 rounded text-zinc-400 hover:text-zinc-100 cursor-pointer"
-                        >
-                          <RefreshCw
-                            size={12}
-                            className={studioBotsLoadingByProject[selectedProject.project_id] ? 'animate-spin text-cyan-400' : ''}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setShowCreateBot(v => !v); setCreateBotErr(null) }}
-                          className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus size={11} />
-                          <span>初始化</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {showCreateBot && (
-                      <form
-                        onSubmit={handleInitProjectBot}
-                        className="p-2.5 rounded-xl bg-[#111216] border border-[#262626] flex flex-col gap-2"
-                      >
-                        <input
-                          value={newBotId}
-                          onChange={e => setNewBotId(e.target.value)}
-                          placeholder="bot_id（如 dev、pm）"
-                          className="h-8 px-2 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] font-mono text-zinc-100 outline-none focus:border-cyan-500/60"
-                        />
-                        <input
-                          value={newBotName}
-                          onChange={e => setNewBotName(e.target.value)}
-                          placeholder="显示名（如 前端工程师）"
-                          className="h-8 px-2 rounded-lg bg-[#0B0C0E] border border-[#262626] text-[12px] text-zinc-100 outline-none focus:border-cyan-500/60"
-                        />
-                        {createBotErr && <div className="text-[11px] text-rose-300">{createBotErr}</div>}
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setShowCreateBot(false)}
-                            className="px-2 py-1 text-[11px] text-zinc-400 cursor-pointer"
-                          >
-                            取消
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={creatingBot || !newBotId.trim() || !newBotName.trim()}
-                            className="px-2.5 py-1 rounded bg-cyan-500 text-[#0A0A0A] text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
-                          >
-                            {creatingBot ? '创建中…' : '确定'}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    {projectBotFailures.length > 0 && (
-                      <div className="px-2 py-1.5 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D]">
-                        部分项目 Bot 读取失败：{projectBotFailures.map(f => f.id).join(', ')}
-                      </div>
-                    )}
-
-                    {projectBots.length === 0 ? (
-                      <div className="text-[11.5px] text-zinc-500 py-4 text-center">
-                        暂无项目专属 Bot
-                      </div>
-                    ) : (
-                      projectBots.map(b => {
-                        const meta = deriveBotDisplayMeta(b.id, b.name)
-                        const active = activeManagedBot?.id === b.id
-                        const isMgr = selectedProject.default_manager_bot === b.id
-                        return (
-                          <button
-                            key={b.id}
-                            type="button"
-                            onClick={() => setEditingBotId(b.id)}
-                            className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center gap-2 cursor-pointer ${
-                              active
-                                ? 'bg-cyan-500/12 border-cyan-500/40 text-zinc-100'
-                                : 'border-transparent hover:bg-white/[0.04] text-zinc-300'
-                            }`}
-                          >
-                            <div
-                              className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0"
-                              style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
-                            >
-                              {meta.initials}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-1 min-w-0">
-                                <span className="text-[12px] font-medium truncate">{b.name}</span>
-                                {isMgr && <Crown size={11} className="text-[#F59E0B] shrink-0" />}
-                              </div>
-                              <div className="text-[10.5px] font-mono text-zinc-500 truncate">
-                                {b.id} · {b.permission_mode}
-                              </div>
-                            </div>
-                          </button>
-                        )
-                      })
-                    )}
-                  </div>
-
-                  {/* Selected Project Bot Config / Docs */}
-                  <div className="flex-1 min-w-0 flex flex-col min-h-0">
-                    {!activeManagedBot ? (
-                      <div className="flex-1 flex items-center justify-center text-[12.5px] text-zinc-500">
-                        请选择或初始化一个项目专属 Bot。
-                      </div>
-                    ) : (
-                      <>
-                        <div className="px-5 py-2.5 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0">
-                          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#111114] border border-[#262626]">
-                            <button
-                              type="button"
-                              onClick={() => setBotPanelMode('config')}
-                              className={`px-2.5 py-1 rounded-md text-[11.5px] cursor-pointer ${
-                                botPanelMode === 'config' ? 'bg-[#22222A] text-zinc-100 font-medium' : 'text-zinc-400'
-                              }`}
-                            >
-                              Bot 配置 (bot.json)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setBotPanelMode('docs')}
-                              className={`px-2.5 py-1 rounded-md text-[11.5px] cursor-pointer ${
-                                botPanelMode === 'docs' ? 'bg-[#22222A] text-zinc-100 font-medium' : 'text-zinc-400'
-                              }`}
-                            >
-                              SOUL / MEMORY / 主题记忆
-                            </button>
-                          </div>
-                          <span className="text-[11px] font-mono text-zinc-500">
-                            studio/projects/{selectedProject.project_id}/bots/{activeManagedBot.id}
-                          </span>
-                        </div>
-
-                        <div className="flex-1 min-h-0 overflow-hidden p-5">
-                          {botPanelMode === 'config' ? (
-                            <div className="h-full overflow-y-auto">
-                              <P1BotConfigForm
-                                bot={activeManagedBot}
-                                onSave={payload =>
-                                  updateStudioProjectBot(selectedProject.project_id, activeManagedBot.id, payload)
-                                }
-                              />
-                            </div>
-                          ) : (
-                            <P1BotDocsPanel
-                              target={{
-                                scope: 'project',
-                                projectId: selectedProject.project_id,
-                                botId: activeManagedBot.id,
-                              }}
-                            />
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {subTab === 'groups' && (
-                <StudioGroupsPanel
-                  projectId={selectedProject.project_id}
-                  projectBots={projectBots}
-                  groups={projectGroups}
-                  loading={!!studioGroupsLoadingByProject[selectedProject.project_id]}
-                />
-              )}
+            {/* Chat canvas */}
+            <div className="flex-1 min-h-0">
+              <P1ChatPane
+                workspaceMode="studio"
+                projectId={selectedProject.project_id}
+                projectName={selectedProject.name}
+                projectPermission={selectedProject.permission_mode}
+                defaultManagerBotId={selectedProject.default_manager_bot}
+                defaultManagerBotName={defaultManagerBotObj?.name ?? '工程大管家'}
+                bot={chatSelectedBot}
+                headerActions={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetBot = chatSelectedBot ?? defaultManagerBotObj ?? projectBots[0] ?? null
+                      if (targetBot) setEditingBotId(targetBot.id)
+                      setBotPanelMode('docs')
+                      setDrawerTab('bots')
+                      setDrawerOpen(true)
+                    }}
+                    className="h-8 px-3 rounded-lg bg-[#10B981]/12 hover:bg-[#10B981]/22 border border-[#10B981]/35 text-[11.5px] font-medium text-[#6EE7B7] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <FileText size={12.5} />
+                    <span>成员人设</span>
+                  </button>
+                }
+              />
             </div>
           </>
         )}
       </main>
+
+      {/* Slide-over drawer for Project Config / Project Bots / Groups */}
+      {selectedProject && (
+        <P1SlideDrawer
+          open={drawerOpen}
+          title={`${selectedProject.name} · 工程舱管理`}
+          subtitle={selectedProject.workspace_root}
+          widthClassName="w-full max-w-[600px]"
+          activeTab={drawerTab}
+          onTabChange={id => setDrawerTab(id as StudioDrawerTab)}
+          tabs={[
+            { id: 'project_config', label: '项目设置', icon: <Settings size={13} /> },
+            { id: 'bots', label: `项目成员 (${projectBots.length})`, icon: <Bot size={13} /> },
+            { id: 'groups', label: `项目群组 (${projectGroups.length})`, icon: <Users size={13} /> },
+          ]}
+          onClose={() => setDrawerOpen(false)}
+        >
+          {drawerTab === 'project_config' && (
+            <StudioProjectConfigPanel project={selectedProject} projectBots={projectBots} />
+          )}
+
+          {drawerTab === 'bots' && (
+            <div className="flex flex-col gap-4 flex-1 min-h-0">
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {projectBots.map(b => {
+                    const active = activeManagedBot?.id === b.id
+                    const isMgr = selectedProject.default_manager_bot === b.id
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setEditingBotId(b.id)}
+                        className={`px-2.5 py-1.5 rounded-xl border text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#262626] border-cyan-500/45 text-cyan-200 font-medium'
+                            : 'bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60'
+                        }`}
+                      >
+                        <span>{b.name}</span>
+                        {isMgr && <Crown size={11} className="text-[#F59E0B]" />}
+                      </button>
+                    )
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setCreateBotErr(null); setCreateBotModalOpen(true) }}
+                  className="h-7 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11.5px] text-cyan-200 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>新增成员</span>
+                </button>
+              </div>
+
+              {projectBotFailures.length > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11.5px] text-[#FCD34D] shrink-0">
+                  部分项目成员信息读取异常，其余成员正常可用。
+                </div>
+              )}
+
+              {!activeManagedBot ? (
+                <P1EmptyState
+                  compact
+                  icon={<Bot size={18} className="text-cyan-400" />}
+                  title="暂无项目成员"
+                  description="点击右上角「新增成员」为当前项目添加专属协作助手。"
+                />
+              ) : (
+                <div className="flex flex-col gap-3 flex-1 min-h-0">
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#0A0A0A] border border-[#262626] w-fit shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setBotPanelMode('docs')}
+                      className={`px-3 py-1 rounded-lg text-[11.5px] cursor-pointer transition-colors ${
+                        botPanelMode === 'docs' ? 'bg-[#262626] text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      人设与记忆文档
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBotPanelMode('config')}
+                      className={`px-3 py-1 rounded-lg text-[11.5px] cursor-pointer transition-colors ${
+                        botPanelMode === 'config' ? 'bg-[#262626] text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      成员配置
+                    </button>
+                  </div>
+
+                  <div className="flex-1 min-h-0 flex flex-col">
+                    {botPanelMode === 'docs' ? (
+                      <P1BotDocsPanel
+                        target={{
+                          scope: 'project',
+                          projectId: selectedProject.project_id,
+                          botId: activeManagedBot.id,
+                        }}
+                      />
+                    ) : (
+                      <P1BotConfigForm
+                        bot={activeManagedBot}
+                        onSave={payload =>
+                          updateStudioProjectBot(selectedProject.project_id, activeManagedBot.id, payload)
+                        }
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {drawerTab === 'groups' && (
+            <StudioGroupsPanel
+              projectId={selectedProject.project_id}
+              projectBots={projectBots}
+              groups={projectGroups}
+              loading={!!studioGroupsLoadingByProject[selectedProject.project_id]}
+            />
+          )}
+        </P1SlideDrawer>
+      )}
+
+      {/* 1-Step Orca-Style Create Studio Project Modal (Zero project_id input) */}
+      <P1ModalShell
+        open={createProjModalOpen}
+        title="新建工程项目"
+        subtitle="输入名称并选择目录方式，系统将自动创建项目并配好「工程大管家」"
+        busy={creatingProj}
+        maxWidthClassName="max-w-[520px]"
+        onClose={() => setCreateProjModalOpen(false)}
+      >
+        <form onSubmit={handleOneStepCreateProject} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-zinc-300">
+              项目名称 <span className="text-rose-400">*</span>
+            </span>
+            <input
+              autoFocus
+              value={newProjName}
+              onChange={e => setNewProjName(e.target.value)}
+              placeholder="例如：个人博客、智能笔记应用"
+              className="h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+            />
+          </label>
+
+          {/* Directory Mode Selector */}
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-medium text-zinc-300">工作目录方式</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => { setCreateDirMode('auto_create'); setCreateProjErr(null) }}
+                className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                  createDirMode === 'auto_create'
+                    ? 'bg-cyan-500/12 border-cyan-500/45 text-cyan-100'
+                    : 'bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60'
+                }`}
+              >
+                <div className="text-[12.5px] font-medium flex items-center gap-1.5">
+                  <FolderPlus size={13.5} className="text-cyan-400 shrink-0" />
+                  <span>在默认工作区自动创建</span>
+                </div>
+                <div className="text-[11px] text-zinc-400 mt-1 leading-snug">
+                  自动新建同名文件夹，开箱即用
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setCreateDirMode('pick_existing'); setCreateProjErr(null) }}
+                className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                  createDirMode === 'pick_existing'
+                    ? 'bg-cyan-500/12 border-cyan-500/45 text-cyan-100'
+                    : 'bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]/60'
+                }`}
+              >
+                <div className="text-[12.5px] font-medium flex items-center gap-1.5">
+                  <FolderOpen size={13.5} className="text-cyan-400 shrink-0" />
+                  <span>选择本地已有文件夹</span>
+                </div>
+                <div className="text-[11px] text-zinc-400 mt-1 leading-snug">
+                  绑定本机已存在的工程代码目录
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {createDirMode === 'auto_create' ? (
+            <div className="p-3 rounded-xl bg-[#0A0A0A] border border-[#262626] flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] text-zinc-400">将自动创建并绑定目录</span>
+                <button
+                  type="button"
+                  disabled={pickingRoot}
+                  onClick={() => { void handlePickWorkspaceBase() }}
+                  className="text-[11.5px] text-cyan-300 hover:text-cyan-200 cursor-pointer"
+                >
+                  {pickingRoot ? '选择中…' : '更改父目录'}
+                </button>
+              </div>
+              <div className="text-[12px] font-mono text-zinc-200 break-all leading-relaxed">
+                {autoDirPreview || '请先点击右上角「更改父目录」选择工作区根目录'}
+              </div>
+            </div>
+          ) : (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-zinc-300">
+                本地文件夹路径 <span className="text-rose-400">*</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  value={existingProjRoot}
+                  onChange={e => setExistingProjRoot(e.target.value)}
+                  placeholder="点击右侧按钮选择，或粘贴本地绝对路径"
+                  className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-cyan-500/60"
+                />
+                <button
+                  type="button"
+                  disabled={pickingRoot}
+                  onClick={() => { void handlePickExistingFolder() }}
+                  className="h-10 px-3.5 rounded-xl bg-[#262626] hover:bg-[#323238] border border-[#34343B] text-[12px] text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                >
+                  <FolderOpen size={13.5} />
+                  <span>{pickingRoot ? '选择中…' : '浏览'}</span>
+                </button>
+              </div>
+            </label>
+          )}
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-zinc-300">初始文件权限</span>
+            <select
+              value={newProjPerm}
+              onChange={e => setNewProjPerm(e.target.value as P1StudioPermissionMode)}
+              className="h-10 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 outline-none focus:border-cyan-500/60"
+            >
+              {STUDIO_PERMISSION_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label} — {opt.hint}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {!storageError && createProjErr && (
+            <div className="px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 leading-relaxed">
+              {createProjErr}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={creatingProj}
+              onClick={() => setCreateProjModalOpen(false)}
+              className="h-9 px-3.5 rounded-xl bg-[#262626]/70 hover:bg-[#262626] border border-[#262626] text-[12.5px] text-zinc-300 cursor-pointer"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={creatingProj || !newProjName.trim() || !effectiveCreateRoot}
+              className="h-9 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A] text-[12.5px] font-semibold disabled:opacity-45 cursor-pointer transition-colors"
+            >
+              {creatingProj ? createProjStep : '创建并进入工程舱'}
+            </button>
+          </div>
+        </form>
+      </P1ModalShell>
+
+      {/* Zero-ID Create Studio Project Bot Modal */}
+      <P1ModalShell
+        open={createBotModalOpen}
+        title="添加项目专属成员"
+        subtitle="为当前项目新增一位协作助手，自动隔离在当前工程舱内"
+        busy={creatingBot}
+        onClose={() => setCreateBotModalOpen(false)}
+      >
+        <P1BotPresetCreator
+          presets={STUDIO_BOT_PRESETS}
+          nameLabel="成员名称"
+          namePlaceholder="例如：前端工程师、后端架构师、测试搭档"
+          submitLabel="添加成员"
+          accent="cyan"
+          busy={creatingBot}
+          error={createBotErr}
+          globalStorageError={storageError}
+          onCancel={() => setCreateBotModalOpen(false)}
+          onSubmit={handleCreateProjectBot}
+        />
+      </P1ModalShell>
     </div>
   )
 }

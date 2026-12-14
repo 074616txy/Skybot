@@ -39,7 +39,7 @@ export function P1DualWorkspaceShell() {
             <button
               type="button"
               onClick={handleRetryCheck}
-              className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#222228] border border-rose-500/40 text-[11.5px] text-rose-200 inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-rose-500/40 text-[11.5px] text-rose-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <RefreshCw size={11} />
               <span>重新检测</span>
@@ -47,7 +47,7 @@ export function P1DualWorkspaceShell() {
             <button
               type="button"
               onClick={() => setP1WorkspaceEnabled(false)}
-              className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#222228] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <ArrowRightLeft size={11} />
               <span>切换到 P0 经典聊天</span>

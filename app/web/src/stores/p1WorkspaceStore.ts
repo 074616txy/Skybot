@@ -250,7 +250,8 @@ export const useP1WorkspaceStore = create<P1WorkspaceState>((set, get) => {
         return res.items
       } catch (err) {
         captureStorageError(err)
-        const msg = getErrorMessage(err)
+        const is503 = isP1StorageNotConfiguredError(err)
+        const msg = is503 ? null : getErrorMessage(err)
         set({ flowLoading: false, flowLoaded: true, flowError: msg })
         return get().flowBots
       }
@@ -350,7 +351,8 @@ export const useP1WorkspaceStore = create<P1WorkspaceState>((set, get) => {
         return res.items
       } catch (err) {
         captureStorageError(err)
-        const msg = getErrorMessage(err)
+        const is503 = isP1StorageNotConfiguredError(err)
+        const msg = is503 ? null : getErrorMessage(err)
         set({ studioProjectsLoading: false, studioProjectsLoaded: true, studioError: msg })
         return get().studioProjects
       }
@@ -613,8 +615,8 @@ export const useP1WorkspaceStore = create<P1WorkspaceState>((set, get) => {
         soul = soulRes.value
       } else {
         captureStorageError(soulRes.reason)
-        if (!(isP1ApiError(soulRes.reason) && soulRes.reason.status === 404)) {
-          errors.push(`SOUL.md: ${getErrorMessage(soulRes.reason)}`)
+        if (!isP1StorageNotConfiguredError(soulRes.reason) && !(isP1ApiError(soulRes.reason) && soulRes.reason.status === 404)) {
+          errors.push(`人设文档: ${getErrorMessage(soulRes.reason)}`)
         }
       }
 
@@ -623,8 +625,8 @@ export const useP1WorkspaceStore = create<P1WorkspaceState>((set, get) => {
         memory = memRes.value
       } else {
         captureStorageError(memRes.reason)
-        if (!(isP1ApiError(memRes.reason) && memRes.reason.status === 404)) {
-          errors.push(`MEMORY.md: ${getErrorMessage(memRes.reason)}`)
+        if (!isP1StorageNotConfiguredError(memRes.reason) && !(isP1ApiError(memRes.reason) && memRes.reason.status === 404)) {
+          errors.push(`记忆文档: ${getErrorMessage(memRes.reason)}`)
         }
       }
 
@@ -633,8 +635,8 @@ export const useP1WorkspaceStore = create<P1WorkspaceState>((set, get) => {
         topics = topicsRes.value.topics
       } else {
         captureStorageError(topicsRes.reason)
-        if (!(isP1ApiError(topicsRes.reason) && topicsRes.reason.status === 404)) {
-          errors.push(`memory/topics: ${getErrorMessage(topicsRes.reason)}`)
+        if (!isP1StorageNotConfiguredError(topicsRes.reason) && !(isP1ApiError(topicsRes.reason) && topicsRes.reason.status === 404)) {
+          errors.push(`主题列表: ${getErrorMessage(topicsRes.reason)}`)
         }
       }
 

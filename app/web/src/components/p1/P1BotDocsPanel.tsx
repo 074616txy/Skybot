@@ -7,6 +7,7 @@ import {
   type P1BotTarget,
 } from '../../stores/p1WorkspaceStore'
 import type { P1TextView } from '../../types/p1Api'
+import { getLocalErrorMessage } from './p1Helpers'
 import { P1ConflictModal } from './P1ConflictModal'
 
 type DocTab = 'soul' | 'memory' | 'topics'
@@ -21,6 +22,7 @@ interface DocConflictState {
 
 export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
   const key = p1BotTargetKey(target)
+  const storageError = useP1WorkspaceStore(s => s.storageError)
   const docs = useP1WorkspaceStore(s => s.docsByBot[key])
   const loadBotDocuments = useP1WorkspaceStore(s => s.loadBotDocuments)
   const loadBotTopicDoc = useP1WorkspaceStore(s => s.loadBotTopicDoc)
@@ -82,7 +84,7 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
       const loaded = await loadBotTopicDoc(stableTarget, topic)
       setTopicDraft(loaded?.content ?? '')
     } catch (err) {
-      setErrMsg(isP1ApiError(err) ? err.userHint : (err as Error).message)
+      setErrMsg(getLocalErrorMessage(err, isP1ApiError(err) ? err.userHint : (err as Error).message))
     } finally {
       setTopicLoading(false)
     }
@@ -110,7 +112,7 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
           mergedDraft: `# ${clean}\n`,
         })
       } else {
-        setErrMsg(res.message)
+        setErrMsg(getLocalErrorMessage(res.error, res.message))
       }
     } finally {
       setSaving(false)
@@ -131,11 +133,11 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
         if (res.ok) {
           setSoulDraft(res.data.content)
           setConflictState(null)
-          setStatusMsg('SOUL.md 已保存')
+          setStatusMsg('人设文档（SOUL.md）已保存')
         } else if ('conflict' in res) {
           setConflictState({ kind: 'soul', conflict: res.conflict, latest: res.latest, mergedDraft: content })
         } else {
-          setErrMsg(res.message)
+          setErrMsg(getLocalErrorMessage(res.error, res.message))
         }
       } else if (activeKind === 'memory') {
         const content = override ? override.content : memoryDraft
@@ -144,11 +146,11 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
         if (res.ok) {
           setMemoryDraft(res.data.content)
           setConflictState(null)
-          setStatusMsg('MEMORY.md 已保存')
+          setStatusMsg('长期记忆（MEMORY.md）已保存')
         } else if ('conflict' in res) {
           setConflictState({ kind: 'memory', conflict: res.conflict, latest: res.latest, mergedDraft: content })
         } else {
-          setErrMsg(res.message)
+          setErrMsg(getLocalErrorMessage(res.error, res.message))
         }
       } else {
         const topic = override?.topic ?? selectedTopic
@@ -161,11 +163,11 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
           setSelectedTopic(topic)
           setTopicDraft(res.data.content)
           setConflictState(null)
-          setStatusMsg(`memory/${topic}.md 已保存`)
+          setStatusMsg(`主题笔记「${topic}」已保存`)
         } else if ('conflict' in res) {
           setConflictState({ kind: 'topics', topic, conflict: res.conflict, latest: res.latest, mergedDraft: content })
         } else {
-          setErrMsg(res.message)
+          setErrMsg(getLocalErrorMessage(res.error, res.message))
         }
       }
     } finally {
@@ -188,21 +190,21 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
   return (
     <div className="flex flex-col gap-3 h-full min-h-0">
       <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-        <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#111114] border border-[#262626]">
+        <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#0A0A0A] border border-[#262626]">
           {(
             [
-              { id: 'soul', label: 'SOUL.md' },
-              { id: 'memory', label: 'MEMORY.md' },
-              { id: 'topics', label: `主题记忆 (${docs?.topics.length ?? 0})` },
+              { id: 'soul', label: '人设 (SOUL)' },
+              { id: 'memory', label: '长期记忆' },
+              { id: 'topics', label: `主题笔记 (${docs?.topics.length ?? 0})` },
             ] as const
           ).map(item => (
             <button
               key={item.id}
               type="button"
               onClick={() => { setTab(item.id); setErrMsg(null); setStatusMsg(null) }}
-              className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-[11.5px] transition-colors cursor-pointer ${
                 tab === item.id
-                  ? 'bg-[#22222A] text-zinc-100 font-medium'
+                  ? 'bg-[#262626] text-zinc-100 font-medium'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -212,8 +214,8 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[10.5px] font-mono text-zinc-500">
-            etag: {activeEtag ? activeEtag.slice(0, 10) : '未创建 (null)'}
+          <span className="text-[11px] text-zinc-500">
+            {activeEtag ? '已同步' : '待首次保存'}
           </span>
           <button
             type="button"
@@ -224,21 +226,22 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
               }
             }}
             title="刷新文档"
-            className="p-1.5 rounded-lg bg-[#161616] border border-[#262626] text-zinc-400 hover:text-zinc-100 cursor-pointer"
+            aria-label="刷新文档"
+            className="p-1.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] border border-[#262626] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
           >
             <RefreshCw size={12} className={docs?.loading || topicLoading ? 'animate-spin text-[#10B981]' : ''} />
           </button>
         </div>
       </div>
 
-      {(docs?.error || errMsg) && (
-        <div className="px-3 py-2 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-[12px] text-rose-300 shrink-0">
+      {!storageError && (docs?.error || errMsg) && (
+        <div className="px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[12px] text-rose-200 shrink-0 leading-relaxed">
           {errMsg || docs?.error}
         </div>
       )}
 
       {statusMsg && (
-        <div className="px-3 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0">
+        <div className="px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/35 text-[11.5px] text-[#6EE7B7] inline-flex items-center gap-1.5 shrink-0 w-fit">
           <Check size={12} />
           <span>{statusMsg}</span>
         </div>
@@ -246,8 +249,12 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
 
       {tab === 'topics' && (
         <div className="flex flex-col gap-2 shrink-0">
+          <label className="text-[11.5px] text-zinc-400" htmlFor="p1-new-topic-input">
+            新建主题笔记
+          </label>
           <div className="flex items-center gap-2">
             <input
+              id="p1-new-topic-input"
               value={newTopicName}
               onChange={e => setNewTopicName(e.target.value)}
               onKeyDown={e => {
@@ -256,33 +263,33 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
                   void handleCreateTopic()
                 }
               }}
-              placeholder="输入新主题名（不含 .md，支持字母数字短横线下划线或中文）"
-              className="flex-1 h-8 px-2.5 rounded-lg bg-[#111114] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
+              placeholder="输入主题名称（如：偏好设置、项目规范）"
+              className="flex-1 h-9 px-3 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60"
             />
             <button
               type="button"
               disabled={!newTopicName.trim() || saving}
               onClick={() => { void handleCreateTopic() }}
-              className="h-8 px-3 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[12px] text-[#6EE7B7] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+              className="h-9 px-3 rounded-xl bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[12px] text-[#6EE7B7] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0 transition-colors"
             >
-              <FolderPlus size={12} />
+              <FolderPlus size={12.5} />
               <span>新建主题</span>
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {(docs?.topics ?? []).length === 0 ? (
-              <span className="text-[11.5px] text-zinc-500">暂无主题记忆，可在上方创建。</span>
+              <span className="text-[11.5px] text-zinc-500">暂无主题笔记，可在上方输入名称新建。</span>
             ) : (
               (docs?.topics ?? []).map(tp => (
                 <button
                   key={tp}
                   type="button"
                   onClick={() => { void handleSelectTopic(tp) }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11.5px] font-mono inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg border text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                     selectedTopic === tp
-                      ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
-                      : 'bg-[#141418] border-[#262626] text-zinc-300 hover:border-zinc-500'
+                      ? 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]'
+                      : 'bg-[#0A0A0A] border-[#262626] text-zinc-300 hover:bg-[#262626]'
                   }`}
                 >
                   <BookOpen size={11} />
@@ -295,21 +302,22 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
       )}
 
       {tab === 'topics' && !selectedTopic ? (
-        <div className="flex-1 rounded-xl bg-[#111114] border border-[#262626] flex items-center justify-center text-[12px] text-zinc-500">
-          请选择一个主题或新建主题记忆文档
+        <div className="flex-1 rounded-xl bg-[#0A0A0A] border border-[#262626] flex items-center justify-center text-[12px] text-zinc-500 p-6 text-center">
+          请在上方选择一个主题笔记，或输入名称新建
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2">
-          <div className="flex items-center justify-between text-[11px] text-zinc-400 shrink-0">
-            <span className="inline-flex items-center gap-1.5 font-mono">
+          <div className="flex items-center justify-between text-[11.5px] text-zinc-400 shrink-0">
+            <span className="inline-flex items-center gap-1.5">
               <FileText size={12} className="text-zinc-500" />
-              {tab === 'soul' ? 'SOUL.md' : tab === 'memory' ? 'MEMORY.md' : `memory/${selectedTopic}.md`}
+              {tab === 'soul' ? 'SOUL.md · 角色与人设' : tab === 'memory' ? 'MEMORY.md · 长期记忆' : `主题笔记 · ${selectedTopic}`}
             </span>
             <span className={isDirty ? 'text-[#F59E0B]' : 'text-zinc-500'}>
-              {isDirty ? '有未保存修改' : '已与服务端同步'}
+              {isDirty ? '有未保存修改' : '已保存'}
             </span>
           </div>
           <textarea
+            aria-label={tab === 'soul' ? '人设文档内容' : tab === 'memory' ? '长期记忆内容' : '主题笔记内容'}
             value={tab === 'soul' ? soulDraft : tab === 'memory' ? memoryDraft : topicDraft}
             onChange={e => {
               setStatusMsg(null)
@@ -318,17 +326,23 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
               else setTopicDraft(e.target.value)
             }}
             spellCheck={false}
-            placeholder={tab === 'soul' ? '# Bot 人设与规范...' : '# 长期记忆...'}
-            className="flex-1 min-h-[220px] w-full p-3 rounded-xl bg-[#0D0E11] border border-[#262626] text-[12.5px] font-mono text-zinc-100 leading-relaxed outline-none focus:border-[#10B981]/60 resize-none"
+            placeholder={
+              tab === 'soul'
+                ? '写下这位助手的性格、职责和说话方式…'
+                : tab === 'memory'
+                  ? '记录希望助手长期记住的偏好与背景信息…'
+                  : '在此编辑主题笔记内容…'
+            }
+            className="flex-1 min-h-[240px] w-full p-3.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[12.5px] text-zinc-100 placeholder:text-zinc-600 leading-relaxed outline-none focus:border-[#10B981]/60 resize-none"
           />
           <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               disabled={saving || topicLoading}
               onClick={() => { void handleSaveCurrent() }}
-              className="h-8 px-3.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+              className="h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors"
             >
-              <Save size={12} />
+              <Save size={12.5} />
               <span>{saving ? '保存中…' : '保存文档'}</span>
             </button>
           </div>

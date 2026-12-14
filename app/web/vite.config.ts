@@ -1,13 +1,25 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { resolve } from 'path'
+import { delimiter, resolve } from 'path'
+
+const defaultP1WorkspaceBase = (() => {
+  const envBase = process.env.SKYBOT_P1_WORKSPACE_BASE
+  if (envBase && envBase.trim()) {
+    const first = envBase.split(delimiter).map(s => s.trim()).find(Boolean)
+    if (first) return first
+  }
+  return resolve(__dirname, '..', '..', 'workspaces')
+})()
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
   ],
+  define: {
+    __SKYBOT_DEFAULT_WORKSPACE_BASE__: JSON.stringify(defaultP1WorkspaceBase),
+  },
   resolve: {
     alias: { '@': resolve(__dirname, 'src') },
   },
