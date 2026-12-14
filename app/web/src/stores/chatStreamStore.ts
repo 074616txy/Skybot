@@ -64,6 +64,7 @@ import {
   updateGroupApi,
 } from '../api/skybotApi'
 import { useBotStore } from './botStore'
+import { useP1WorkspaceStore } from './p1WorkspaceStore'
 import { registerApprovalSyncListener, registerSessionsSyncListener, useInboxStore } from './inboxStore'
 
 export type StreamPhase = 'idle' | 'thinking' | 'tool_running' | 'responding' | 'handoff' | 'error'
@@ -1524,8 +1525,14 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     const resolvedBotId = useDefaultManager
       ? null
       : (options?.targetBotId ?? activeBotId)
-    // Run-key isolates per-bot concurrency even when Studio omits bot_id (default_manager_bot)
-    const runBotKey = resolvedBotId ?? `studio:${activeProjectId ?? 'unknown'}:default-manager`
+    // Run-key isolates per-bot concurrency across Flow / Studio / Project / default_manager_bot / P0
+    const runBotKey = isExplicitP1
+      ? buildP1SessionScopeKey({
+          workspaceMode: explicitWorkspaceMode,
+          projectId: activeProjectId,
+          botId: resolvedBotId,
+        })
+      : (resolvedBotId ?? activeBotId)
 
     const sessionId = options?.targetSessionId
       ?? (isExplicitP1
@@ -1802,6 +1809,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         onHttpError: p1Err => {
           // Pre-stream HTTP non-2xx JSON error (top-level { code, message })
           hadError = true
+          if (p1Err.status === 503 || p1Err.code === 'storage_not_configured') {
+            useP1WorkspaceStore.getState().setStorageError(p1Err.userHint)
+          }
           finish({
             error: {
               message: p1Err.userHint,

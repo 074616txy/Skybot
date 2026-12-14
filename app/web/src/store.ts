@@ -32,6 +32,7 @@ const STUDIO_PERM_STORAGE_KEY = 'skybot.studio_permission_level'
 const STUDIO_PROJECT_STORAGE_KEY = 'skybot.studio_project_id'
 const STUDIO_MONITOR_OPEN_KEY = 'skybot.studio_monitor_open'
 const STUDIO_MONITOR_TAB_KEY = 'skybot.studio_monitor_tab'
+const P1_WORKSPACE_ENABLED_KEY = 'skybot.p1_workspace_enabled'
 export type StudioMonitorTab = 'diff' | 'tasks' | 'audit'
 
 function loadStudioMonitorTab(): StudioMonitorTab {
@@ -120,6 +121,8 @@ interface AppState {
   setSplitRightPane: (pane: SplitRightPane | null) => void
   workspaceMode: WorkspaceMode
   setWorkspaceMode: (mode: WorkspaceMode) => void
+  p1WorkspaceEnabled: boolean
+  setP1WorkspaceEnabled: (enabled: boolean) => void
   islandTheme: IslandThemeId
   setIslandTheme: (theme: IslandThemeId) => void
   studioPermissionLevel: StudioPermissionLevel
@@ -263,6 +266,11 @@ export const useStore = create<AppState>((set, get) => ({
   setWorkspaceMode: (mode) => {
     try { localStorage.setItem(WORKSPACE_MODE_STORAGE_KEY, mode) } catch {}
     set({ workspaceMode: mode })
+  },
+  p1WorkspaceEnabled: loadBool(P1_WORKSPACE_ENABLED_KEY, true),
+  setP1WorkspaceEnabled: (enabled) => {
+    try { localStorage.setItem(P1_WORKSPACE_ENABLED_KEY, String(enabled)) } catch {}
+    set({ p1WorkspaceEnabled: enabled })
   },
   islandTheme: loadIslandTheme(),
   setIslandTheme: (theme) => {

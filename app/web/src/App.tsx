@@ -19,6 +19,7 @@ import { RightDrawer } from './components/RightDrawer'
 import { WorkspaceModeBar } from './components/WorkspaceModeBar'
 import { StudioEntryView } from './components/StudioEntryView'
 import { StudioMonitorPanel } from './components/StudioMonitorPanel'
+import { P1DualWorkspaceShell } from './components/p1/P1DualWorkspaceShell'
 
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 420
@@ -49,6 +50,7 @@ export function App() {
   const enterStudioForProject = useStore(s => s.enterStudioForProject)
   const setWorkspaceMode = useStore(s => s.setWorkspaceMode)
   const workspaceMode = useStore(s => s.workspaceMode)
+  const p1WorkspaceEnabled = useStore(s => s.p1WorkspaceEnabled)
   const studioProjectId = useStore(s => s.studioProjectId)
   const studioMonitorOpen = useStore(s => s.studioMonitorOpen)
   const setStudioMonitorOpen = useStore(s => s.setStudioMonitorOpen)
@@ -226,6 +228,10 @@ export function App() {
         <WorkspaceModeBar />
 
         <div className="flex flex-1 min-h-0 overflow-hidden">
+          {activeView === 'chat' && p1WorkspaceEnabled ? (
+            <P1DualWorkspaceShell />
+          ) : (
+          <>
           {/* ── 可拖拽 SecondarySidebar 容器 ─────────────────────────────── */}
           {!sidebarCollapsed && (
             <div style={{ width: sidebarW, flexShrink: 0 }} className="relative h-full overflow-hidden">
@@ -294,6 +300,8 @@ export function App() {
             resizing={drawerResizing}
             onJumpToBotChat={handleJumpToBotChat}
           />
+          </>
+          )}
         </div>
       </div>
 
