@@ -13,6 +13,7 @@ import type { TeamBot } from './chatData'
 import { useChatStreamStore, DEFAULT_BOT_ID, estimateLocalContextMetrics, type StreamPhase } from '../../stores/chatStreamStore'
 import { useBotStore, toTeamBot } from '../../stores/botStore'
 import { selectTopInProgress, selectTopNeedsYou, useInboxStore } from '../../stores/inboxStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import { useStore } from '../../store'
 import {
   confirmGoalApi,
@@ -164,6 +165,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
 
   const setActiveView = useStore(s => s.setActiveView)
   const openSettings = useStore(s => s.openSettings)
+  const showDynamicIsland = useSettingsStore(s => s.showDynamicIsland)
   const openInboxItem = useStore(s => s.openInboxItem)
   const pendingComposerDraft = useStore(s => s.pendingComposerDraft)
   const clearComposerDraft = useStore(s => s.clearComposerDraft)
@@ -836,7 +838,8 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
       className="flex flex-row h-full overflow-hidden bg-[#0A0A0A] relative"
     >
       <div className="relative flex flex-1 flex-col min-w-0 h-full overflow-hidden">
-      {/* 永远只保留一颗全局居中黑曜石灵动岛，跨中缝悬浮 */}
+      {/* 永远只保留一颗全局居中黑曜石灵动岛，跨中缝悬浮（受设置中心「灵动岛」显隐开关控制） */}
+      {showDynamicIsland && (
       <TopBar
         demo={false}
         bot={islandBot}
@@ -876,6 +879,7 @@ export function ChatWorkspace({ onOpenRightDrawer }: ChatWorkspaceProps) {
         islandTheme={islandTheme}
         studioPermissionLevel={bannerProject?.permission_level ?? studioPermissionLevel}
       />
+      )}
 
       <div
         ref={splitContainerRef}

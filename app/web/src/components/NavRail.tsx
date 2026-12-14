@@ -38,11 +38,13 @@ export function PlacesRail({
   sidebarCollapsed?: boolean
   onExpandSidebar?: () => void
 }) {
-  const { activeView, setActiveView, commandPaletteOpen, setCommandPaletteOpen } = useStore(useShallow(s => ({
+  const { activeView, setActiveView, commandPaletteOpen, setCommandPaletteOpen, settingsModalOpen, openSettings } = useStore(useShallow(s => ({
     activeView: s.activeView,
     setActiveView: s.setActiveView,
     commandPaletteOpen: s.commandPaletteOpen,
     setCommandPaletteOpen: s.setCommandPaletteOpen,
+    settingsModalOpen: s.settingsModalOpen,
+    openSettings: s.openSettings,
   })))
   const inboxCounts = useInboxStore(s => s.counts)
 
@@ -173,17 +175,17 @@ export function PlacesRail({
           <button
             type="button"
             aria-label="设置"
-            onClick={() => setActiveView('setting')}
-            onMouseEnter={e => showTooltip(e, '设置')}
+            onClick={() => openSettings()}
+            onMouseEnter={e => showTooltip(e, '设置 (Ctrl+,)')}
             onMouseLeave={hideTooltip}
-            className={activeView === 'setting' ? ICON_ACTIVE : ICON_BASE}
+            className={settingsModalOpen ? ICON_ACTIVE : ICON_BASE}
           >
             <Settings size={17} strokeWidth={1.75} />
           </button>
           <button
             type="button"
             aria-label="账号与设置"
-            onClick={() => setActiveView('setting')}
+            onClick={() => openSettings('account')}
             onMouseEnter={e => showTooltip(e, '账号与设置')}
             onMouseLeave={hideTooltip}
             className="w-7 h-7 rounded-full bg-[#22222c] bg-cover bg-center border-2 border-[#2e2e3a] cursor-pointer hover:border-[#10B981] transition-colors duration-[180ms] flex-shrink-0"

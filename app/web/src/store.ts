@@ -6,9 +6,47 @@ import type { IslandThemeId, StudioPermissionLevel, WorkspaceMode } from './type
 
 export type ActiveView = 'chat' | 'inbox' | 'map' | 'search' | 'files' | 'idea' | 'note' | 'setting' | 'wardrobe' | 'book' | 'wip'
 export type SettingsPageId =
+  | 'agents' | 'models' | 'plugins' | 'quota'
+  | 'flow' | 'studio'
+  | 'account' | 'appearance' | 'app'
+  // legacy aliases (mapped automatically inside openSettings)
   | 'overview' | 'devices' | 'ai' | 'bots' | 'vault' | 'billing' | 'import' | 'storage' | 'members' | 'workspace' | 'features'
-  | 'account' | 'plan'
-  | 'app' | 'general' | 'appearance'
+  | 'plan' | 'general'
+
+export function normalizeSettingsTab(p?: SettingsPageId): 'agents' | 'models' | 'plugins' | 'quota' | 'flow' | 'studio' | 'account' | 'appearance' | 'app' {
+  switch (p) {
+    case 'agents':
+    case 'models':
+    case 'plugins':
+    case 'quota':
+    case 'flow':
+    case 'studio':
+    case 'account':
+    case 'appearance':
+    case 'app':
+      return p
+    case 'ai':
+    case 'bots':
+    case 'overview':
+    case 'devices':
+      return 'agents'
+    case 'vault':
+    case 'import':
+      return 'models'
+    case 'billing':
+    case 'plan':
+      return 'quota'
+    case 'workspace':
+    case 'members':
+      return 'studio'
+    case 'general':
+    case 'storage':
+    case 'features':
+      return 'app'
+    default:
+      return 'agents'
+  }
+}
 
 export interface SplitRightPane {
   kind: 'chat' | 'file'
@@ -99,6 +137,9 @@ function saveSplitLayout(next: SplitLayoutState): void {
 interface AppState {
   activeView: ActiveView
   setActiveView: (v: ActiveView) => void
+  settingsModalOpen: boolean
+  setSettingsModalOpen: (open: boolean) => void
+  closeSettings: () => void
   settingsPage: SettingsPageId
   setSettingsPage: (p: SettingsPageId) => void
   openSettings: (p?: SettingsPageId) => void
@@ -204,9 +245,15 @@ export function migrateLegacyChatRoute() {
 export const useStore = create<AppState>((set, get) => ({
   activeView: 'chat',
   setActiveView: (v) => set({ activeView: v }),
-  settingsPage: 'overview',
-  setSettingsPage: (p) => set({ settingsPage: p }),
-  openSettings: (p) => set(s => ({ activeView: 'setting', settingsPage: p ?? s.settingsPage })),
+  settingsModalOpen: false,
+  setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
+  closeSettings: () => set({ settingsModalOpen: false }),
+  settingsPage: 'agents',
+  setSettingsPage: (p) => set({ settingsPage: normalizeSettingsTab(p) }),
+  openSettings: (p) => set(s => ({
+    settingsModalOpen: true,
+    settingsPage: p ? normalizeSettingsTab(p) : normalizeSettingsTab(s.settingsPage),
+  })),
   focusedInboxItemId: null,
   setFocusedInboxItemId: (id) => set({ focusedInboxItemId: id }),
   openInboxItem: (id) => set({ activeView: 'inbox', focusedInboxItemId: id }),

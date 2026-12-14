@@ -20,6 +20,7 @@ import { WorkspaceModeBar } from './components/WorkspaceModeBar'
 import { StudioEntryView } from './components/StudioEntryView'
 import { StudioMonitorPanel } from './components/StudioMonitorPanel'
 import { P1DualWorkspaceShell } from './components/p1/P1DualWorkspaceShell'
+import { SettingsModal } from './components/settings/SettingsModal'
 
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 420
@@ -306,6 +307,7 @@ export function App() {
       </div>
 
       <CommandPalette />
+      <SettingsModal />
     </div>
   )
 }
