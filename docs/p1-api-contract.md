@@ -1,5 +1,28 @@
 # WO-03 双空间 API · 紫璃联调手册
 
+## WO-05 公共设置与用量
+
+以下路径均以 `/api/p1` 为前缀，供可信本机客户端使用。文件位于 P1 数据根的 settings 子目录。沿用 P1 的 {code,message} 错误，字段校验失败 422 invalid_request，存储配置不可用 503 storage_not_configured。
+
+- GET /settings 首读初始化 global.json。PUT /settings 接受全量或部分对象并返回完整对象，字典递归合并，数组整体替换。默认如下，workspace_base 为运行时允许根按系统路径分隔符拼接的字符串，回传时忽略。配置仅作为偏好，不授予工作区权限。
+
+```json
+{
+  "agents": {"default_agent":"skybot","auto_update":true,"strict_selected_model":false,"items":[]},
+  "plugins": {"connectors":{},"skills":{},"custom_plugins":[]},
+  "appearance": {"theme":"one-dark","follow_system":false,"language":"zh","font_size":"standard","reduced_motion":false,"show_dynamic_island":true,"sound_enabled":true},
+  "spaces": {"flow":{},"studio":{"permission_mode":"ask","workspace_base":"…"}}
+}
+```
+
+agents.items 元素为 {id,enabled,thinking,weight}，后三项默认 true、false、0。connectors 和 skills 为布尔字典，custom_plugins 为对象列表。flow 和 studio 可保存其他 JSON 偏好。language 支持 zh/en/ja，font_size 支持 standard/large/xlarge，permission_mode 同 Studio 项目。
+
+- GET /settings/providers 返回数组。POST /settings/providers 接受 {id,name,base_url,api_key,models,enabled}，后两项默认 [] 和 true，201 返回单项，重复 ID 为 409 provider_exists。PUT /settings/providers/{provider_id} 局部更新并返回单项，ID 不可更改。省略密钥或回传当前掩码保留原值，更改端点必须同时提交新密钥。DELETE 同路径返回 {"deleted":true}，不存在返回 404。providers.json 存储明文，须限制本机访问和备份权限。响应只展示 sk-**** 后接末四位，短密钥仅展示 ****。此列表不改动聊天模型注册表。
+- POST /settings/providers/scan 接受 {base_url,api_key}，仅向指定 HTTP(S) 基址追加 /models 发起 Bearer GET，不接受 URL 凭据、查询或片段，不跟随跳转。请只提交可信端点，优先 HTTPS。返回 {"models":["model-id"]}，超时 504 scan_timeout，异常状态或无效响应 502 scan_failed。
+- GET /usage?range=7d 支持 1d/7d/30d/90d，按 UTC 含今天。summary 含 total_tokens、cache_hit_rate（缓存读取量占输入量，0–1）、estimated_cost（无定价为 0）、request_count。daily_series 按日期、智能体和模型分组，含 date、agent_id、model_id、total_tokens、request_count，空日两个 ID 为 null。by_agent 按 total_tokens 降序，含 agent_id、total_tokens、share（0–1）。recent_calls 最新 20 条，含 timestamp、agent_id、model_id、total_tokens、input_tokens、cache_read_tokens。无记录时汇总为零，排行与明细为空数组。
+
+仅统计 /chat/stream 成功 done 写入 usage_log.jsonl 的记录，每轮一条。沿用完成事件的上下文用量（缺少上游统计时可能为估算，多轮工具调用取末轮），不作为账单。不记录聊天正文，写入失败不影响 SSE。
+
 ## 服务配置
 
 在后端启动前设置进程环境变量。SKYBOT_P1_DATA_ROOT 默认仓库根下 data，必须为可写本地绝对路径，按需创建。未设置 SKYBOT_P1_WORKSPACE_BASE 时，首次使用 P1 存储会按需创建仓库根下的 workspaces。显式设置时，所有允许根都必须是已存在的本地绝对目录。Windows 多根用分号，POSIX 用冒号。PowerShell 示例（路径按部署替换）

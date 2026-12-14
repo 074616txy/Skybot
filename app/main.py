@@ -4419,6 +4419,8 @@ def chat_stream(request: ChatRequest):
         供前端灵动岛显示当前阶段；
       · 只有完整成功才写会话记忆（见 skybot.stream_chat），失败残片不进历史。
     """
+    from app.settings_usage import record_done
+
     skybot = sessions.get_session(
         request.session_id,
         bot_id=request.bot_id,
@@ -4655,6 +4657,8 @@ def chat_stream(request: ChatRequest):
                                 or cli_turn_meta["dispatches"]
                             ),
                         )
+                    if event.get("type") == "done":
+                        await run_in_threadpool(record_done, event, request.bot_id, effective_cli_model)
                     yield _sse(event).encode("utf-8")
             finally:
                 if cli_mon_proj and not cli_mon_closed:
@@ -4859,6 +4863,8 @@ def chat_stream(request: ChatRequest):
                     )
                 # yield 字节而不是 str：Starlette 用 latin-1 编码 str，
                 # 中文会乱码，所以统一由 json.dumps(ensure_ascii=False) + 这里的编码处理。
+                if event.get("type") == "done":
+                    await run_in_threadpool(record_done, event, request.bot_id, getattr(profile, "id", None))
                 yield _sse(event).encode("utf-8")
         finally:
             if api_mon_proj and not api_mon_closed:
@@ -4883,7 +4889,7 @@ def chat_stream(request: ChatRequest):
 
 
 from app.stream_context import install_stream
-from app.p1_router import router as p1_router
+from app.settings_router import router as p1_router
 
 install_stream(app, app.post("/chat/stream"), sessions, chat_stream, _sse)
 app.include_router(p1_router)

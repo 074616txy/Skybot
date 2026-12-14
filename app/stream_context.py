@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
 from . import p1_router as api
+from .settings_usage import record_done
 from .agents.skybot import Skybot
 from .core.approvals import normalize_permission_level, should_require_approval
 from .core.models import resolve
@@ -129,7 +130,7 @@ def preflight(req, lease, factory):
         workspace_mode=policy.mode, permission_mode=permission, workspace_root=str(root) if root else None,
         reasoning_effort=req.reasoning_effort, is_steer=req.is_steer, stream_policy=policy,
     )
-    return stream, history, bot_id
+    return stream, history, bot_id, getattr(profile, "id", req.model_id), store.data_root
 
 
 class _Reader:
@@ -164,7 +165,7 @@ class _Reader:
 
 
 def managed_response(req, lease, factory, sse):
-    stream, history, bot = preflight(req, lease, factory)
+    stream, history, bot, model, data_root = preflight(req, lease, factory)
     reader = _Reader(stream)
 
     async def events():
@@ -174,6 +175,7 @@ def managed_response(req, lease, factory, sse):
                 meta.update({k: event[k] for k in ("run_id", "bot_id") if k in event})
                 if event["type"] == "done":
                     await run_in_threadpool(lease.save, history.get_messages())
+                    await run_in_threadpool(record_done, event, bot, model, data_root)
                 elif event["type"] == "error" and "code" not in event:
                     event = {**meta, "type": "error", "message": "生成中断，请重试。"}
                 yield sse(event).encode("utf-8")

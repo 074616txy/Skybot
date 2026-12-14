@@ -109,6 +109,7 @@ def change(store, ref, **updates):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SKYBOT_P1_DATA_ROOT", str(tmp_path / "data"))
     work = tmp_path / "work"
     work.mkdir()
     store = SpaceStore(tmp_path / "data", work)
@@ -207,6 +208,21 @@ def test_legacy_null_and_omitted(env, channel, monkeypatch):
         assert len(calls) == 2
         assert "detail" in env.client.post(URL, json={"workspace_mode": None}).json()
         env.factory.assert_not_called()
+        log = env.store.data_root / "settings/usage_log.jsonl"
+        rows = [json.loads(line) for line in log.read_bytes().splitlines()]
+        assert [row["agent_id"] for row in rows] == ["legacy", "legacy"]
+
+
+def test_managed_usage_done(env):
+    last = events(env.client.post(URL, json=FLOW))[-1]
+    assert last["type"] == "done"
+    path = env.store.data_root / "settings/usage_log.jsonl"
+    row = json.loads(path.read_bytes())
+    assert row["agent_id"] == FLOW["bot_id"] and row["model_id"] == "model-None"
+    assert row["total_tokens"] == last["context_used_tokens"] and "answer" not in row
+    path.unlink()
+    path.mkdir()
+    assert events(env.client.post(URL, json=FLOW))[-1]["type"] == "done"
 
 
 @pytest.mark.parametrize("body", [FLOW, STUDIO, {k: v for k, v in STUDIO.items() if k != "bot_id"},
