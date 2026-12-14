@@ -174,13 +174,58 @@ def test_default_missing(client, tmp_path, monkeypatch):
     monkeypatch.setattr(api, "ROOT", tmp_path)
     monkeypatch.delenv("SKYBOT_P1_WORKSPACE_BASE")
     monkeypatch.delenv("SKYBOT_P1_DATA_ROOT")
+    base = tmp_path / "workspaces"
+    monkeypatch.setenv("SKYBOT_P1_WORKSPACE_BASE", str(base))
     failure(client.get(FLOW), 503, "storage_not_configured")
-    assert not (tmp_path / "data").exists()
-    (tmp_path / "workspaces").mkdir()
+    assert not base.exists()
+    monkeypatch.delenv("SKYBOT_P1_WORKSPACE_BASE")
+    monkeypatch.setenv("SKYBOT_P1_DATA_ROOT", str(base / "data"))
+    failure(client.get(FLOW), 503, "storage_not_configured")
+    assert not base.exists()
+    monkeypatch.delenv("SKYBOT_P1_DATA_ROOT")
+    with monkeypatch.context() as patch:
+        def denied(*args, **kwargs):
+            raise PermissionError()
+        patch.setattr(Path, "mkdir", denied)
+        failure(client.get(FLOW), 503, "storage_not_configured")
+    assert not base.exists()
+    assert ok(client.get(FLOW)) == {"ids": []}
+    assert base.is_dir()
     assert ok(client.get(FLOW)) == {"ids": []}
     assert (tmp_path / "data").is_dir()
     monkeypatch.setenv("SKYBOT_P1_DATA_ROOT", "relative")
     failure(client.get(FLOW), 503, "storage_not_configured")
+
+
+def test_create_workspace(client, tmp_path):
+    target = tmp_path / "work" / "nested" / "new"
+    body = dict(project(tmp_path), workspace_root=str(target))
+    failure(client.post(PROJECTS, json=body), 400, "unsafe_path")
+    body["auto_create_workspace"] = False
+    failure(client.post(PROJECTS, json=body), 400, "unsafe_path")
+    body["auto_create_workspace"] = "true"
+    failure(client.post(PROJECTS, json=body), 422, "invalid_request")
+    assert not target.parent.exists()
+    body["auto_create_workspace"] = True
+    result = ok(client.post(PROJECTS, json=body), 201)
+    assert target.is_dir() and result["workspace_root"] == str(target.resolve())
+    assert "auto_create_workspace" not in result
+    assert "auto_create_workspace" not in (tmp_path / "data/projects/alpha/project.json").read_text(encoding="utf8")
+    assert ok(client.get(A)) == result
+    body["workspace_root"] = str(target / "duplicate")
+    failure(client.post(PROJECTS, json=body), 409, "version_conflict")
+    assert not (target / "duplicate").exists()
+
+
+def test_workspace_preflight(client, tmp_path):
+    client.app.dependency_overrides[api.get_workspace_base] = lambda: tmp_path
+    new = tmp_path / "new"
+    outside = tmp_path.parent / (tmp_path.name + "-outside")
+    data = tmp_path / "data"
+    for path in (new / ".." / "escape", new / "CON", outside, "relative", data / "bad", tmp_path):
+        body = dict(project(tmp_path), workspace_root=str(path), auto_create_workspace=True)
+        failure(client.post(PROJECTS, json=body), 400, "unsafe_path")
+    assert not any(p.exists() for p in (new, outside, data / "bad", tmp_path / "escape"))
 
 
 def test_roots(client, tmp_path, monkeypatch):
@@ -228,6 +273,9 @@ def test_junction(client, tmp_path):
     try:
         failure(client.post(PROJECTS, json=dict(project(tmp_path), workspace_root=str(link))),
                 400, "unsafe_path")
+        body = dict(project(tmp_path), workspace_root=str(link / "new"), auto_create_workspace=True)
+        failure(client.post(PROJECTS, json=body), 400, "unsafe_path")
+        assert not (outside / "new").exists()
         assert sentinel.read_bytes() == b"safe"
     finally:
         link.rmdir()

@@ -2,14 +2,16 @@
 
 ## 服务配置
 
-在后端启动前设置进程环境变量。SKYBOT_P1_DATA_ROOT 默认仓库根下 data，必须为可写本地绝对路径，按需创建。SKYBOT_P1_WORKSPACE_BASE 默认仓库根下 workspaces，须事先建立，所有允许根都要有效。Windows 多根用分号，POSIX 用冒号。PowerShell 示例（路径按部署替换）
+在后端启动前设置进程环境变量。SKYBOT_P1_DATA_ROOT 默认仓库根下 data，必须为可写本地绝对路径，按需创建。未设置 SKYBOT_P1_WORKSPACE_BASE 时，首次使用 P1 存储会按需创建仓库根下的 workspaces。显式设置时，所有允许根都必须是已存在的本地绝对目录。Windows 多根用分号，POSIX 用冒号。PowerShell 示例（路径按部署替换）
 
 ```powershell
 $env:SKYBOT_P1_DATA_ROOT = 'D:\Skybot\state'
 $env:SKYBOT_P1_WORKSPACE_BASE = 'D:\Projects;E:\Work'
 ```
 
-服务端配置不通过请求传递。缺失或非法允许根会让整个 P1 返回 503，包括 Flow。项目绑定已有目录，不负责建目录、克隆或授权。每个 workspace_root 须位于允许根内（可等于根），拒绝相对路径、UNC、设备路径、穿越、链接、junction 及与存储相互包含。服务端返回规范绝对路径。
+服务端配置不通过请求传递。显式配置为空、非法或根不存在，以及默认根创建失败或与数据目录重叠时，整个 P1（含 Flow）返回 503 storage_not_configured。每个 workspace_root 须位于允许根内（可等于根），拒绝相对路径、UNC、设备路径、穿越、链接、junction、其他重解析点及与数据目录相互包含。服务端返回规范绝对路径。
+
+仅 POST /api/p1/studio/projects 接受可选布尔字段 `auto_create_workspace`。省略或为 false 时只绑定已有目录，PUT 也只绑定已有目录。true 时可在允许根内逐级创建缺失目录，已有目录直接复用，不克隆或授权。该字段不落盘、不返回。非布尔值返回 422 invalid_request，不安全路径或未启用创建时目录缺失返回 400 unsafe_path，创建时的文件系统权限错误返回 503 storage_not_configured。已有项目 ID 返回 409 version_conflict，不为重复请求新建目录。
 
 ## 全部操作
 
@@ -60,7 +62,7 @@ $env:SKYBOT_P1_WORKSPACE_BASE = 'D:\Projects;E:\Work'
 | BotUpdate | BotFields + expected_etag |
 | BotView | BotFields + id、scope（personal 或 project）、project_id（个人为 null）、etag |
 | ProjectFields | name，workspace_root 工作目录，permission_mode 为 Studio 权限 |
-| ProjectCreate | ProjectFields + project_id，初始管理者固定为 null |
+| ProjectCreate | ProjectFields + project_id，可选 auto_create_workspace（布尔，默认 false），初始管理者固定为 null |
 | ProjectUpdate | ProjectFields + default_manager_bot（管理者 Bot ID，null 解除绑定）、expected_etag |
 | ProjectView | ProjectFields + project_id、default_manager_bot（nullable）、etag |
 | GroupFields | name，bot_ids 为本项目 Bot ID 字符串数组 |

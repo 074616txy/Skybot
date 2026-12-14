@@ -42,15 +42,18 @@ def _inspect(path: Path) -> bool:
     return True
 
 
-def directory(path: Path, *, create: bool = False) -> Path:
+def directory(path: Path, *, create: bool = False, allow_missing: bool = False) -> Path:
     path = Path(path)
     if not path.is_absolute() or str(path).startswith(("//", "\\\\")):
         raise UnsafePathError("absolute local directory required")
     cursor = Path(path.anchor)
     for name in path.parts[1:]:
         _component(name)
+    for name in path.parts[1:]:
         cursor /= name
         if not _inspect(cursor):
+            if allow_missing:
+                return cursor.parent.resolve(strict=True) / path.relative_to(cursor.parent)
             if not create:
                 raise UnsafePathError("missing directory")
             cursor.mkdir(exist_ok=True)
@@ -82,16 +85,21 @@ def workspace_roots(allowed: Path | Sequence[Path]) -> tuple[Path, ...]:
 
 
 def validate_workspace(path: Path, allowed: Path | Sequence[Path], *,
-                       data_root: Path | None = None) -> Path:
+                       data_root: Path | None = None, create: bool = False,
+                       allow_missing_data: bool = False) -> Path:
     # Reject Windows drive-relative and device paths even on POSIX hosts.
     win = PureWindowsPath(path)
     if win.drive and (not win.root or win.drive.startswith("\\\\")):
         raise UnsafePathError("invalid workspace drive")
-    actual = directory(path)
+    actual = directory(path, allow_missing=create)
     if not any(actual.is_relative_to(root) for root in workspace_roots(allowed)):
         raise UnsafePathError("workspace outside allowed roots")
     if data_root is not None:
-        data = directory(data_root)
+        data = directory(data_root, allow_missing=allow_missing_data)
         if actual.is_relative_to(data) or data.is_relative_to(actual):
             raise UnsafePathError("workspace overlaps storage")
+    if create:
+        directory(actual, create=True)
+        return validate_workspace(actual, allowed, data_root=data_root,
+                                  allow_missing_data=allow_missing_data)
     return actual

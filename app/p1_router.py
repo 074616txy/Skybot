@@ -25,15 +25,21 @@ def get_data_root() -> Path:
     return Path(os.getenv("SKYBOT_P1_DATA_ROOT", str(ROOT / "data")))
 
 
-def get_workspace_base() -> tuple[Path, ...]:
-    raw = os.getenv("SKYBOT_P1_WORKSPACE_BASE", str(ROOT / "workspaces"))
+def get_workspace_base() -> tuple[Path, ...] | None:
+    raw = os.getenv("SKYBOT_P1_WORKSPACE_BASE")
+    if raw is None:
+        return None
     return tuple(Path(part) for part in raw.split(os.pathsep))
 
 
 def get_store(data_root: Path = Depends(get_data_root),
-              workspace_base: Path | tuple[Path, ...] = Depends(get_workspace_base)) -> SpaceStore:
+              workspace_base: Path | tuple[Path, ...] | None = Depends(get_workspace_base)) -> SpaceStore:
     try:
-        roots = workspace_roots(workspace_base)
+        if workspace_base is None:
+            roots = (validate_workspace(ROOT / "workspaces", ROOT, data_root=data_root,
+                                        create=True, allow_missing_data=True),)
+        else:
+            roots = workspace_roots(workspace_base)
     except (ValueError, OSError, RuntimeError) as exc:
         raise ConfigurationError("Set SKYBOT_P1_WORKSPACE_BASE to existing absolute local "
                                  "directories separated by os.pathsep.") from exc
@@ -126,8 +132,15 @@ def projects(store: Store) -> m.IdList:
 @router.post(PROJECTS, status_code=201)
 def create_project(body: m.ProjectCreate, store: Store) -> m.ProjectView:
     ref = Ref(Space(body.project_id), Kind.PROJECT)
-    value = body.model_dump()
-    value.update(default_manager_bot=None, workspace_root=_workspace(store, body.workspace_root))
+    value = body.model_dump(exclude={"auto_create_workspace"})
+    value["default_manager_bot"] = None
+    if body.auto_create_workspace:
+        try:
+            value, etag = store.create_project_with_workspace(ref, value)
+        except OSError as exc:
+            raise ConfigurationError("Check workspace and storage permissions.") from exc
+        return _view(m.ProjectView, value, etag)
+    value["workspace_root"] = _workspace(store, body.workspace_root)
     return _view(m.ProjectView, value, store.write(ref, value, expected_etag=None))
 
 

@@ -539,6 +539,9 @@ def test_missing_default_workspace(env, monkeypatch):
     monkeypatch.setattr(ctx.api, "get_workspace_base", DEFAULT_BASE)
     monkeypatch.setattr(ctx.api, "get_data_root", lambda: env.store.data_root)
     env.app.dependency_overrides.clear()
+    assert events(env.client.post(URL, json=FLOW))[-1]["type"] == "done"
+    assert (env.work.parent / "workspaces").is_dir()
+    monkeypatch.setenv("SKYBOT_P1_WORKSPACE_BASE", str(env.work.parent / "missing"))
     for body in (FLOW, STUDIO):
         reject(env, body, 503, "storage_not_configured")
 

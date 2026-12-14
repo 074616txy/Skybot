@@ -55,6 +55,7 @@ class ProjectFields(Payload):
 
 class ProjectCreate(ProjectFields):
     project_id: str
+    auto_create_workspace: bool = False
 
 
 class ProjectUpdate(ProjectFields):

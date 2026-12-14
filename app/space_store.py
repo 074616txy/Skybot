@@ -231,7 +231,7 @@ class SpaceStore:
         finally:
             temp.unlink(missing_ok=True)
 
-    def _write(self, ref: Ref, value: Any, expected: str | None) -> str:
+    def _check_write(self, ref: Ref, value: Any, expected: str | None) -> None:
         self._parents(ref)
         path = self._path(ref)
         current = self._load(ref) if path.exists() else None
@@ -243,6 +243,22 @@ class SpaceStore:
                 raise OwnershipError("nonempty unowned home")
             if ref.kind == Kind.PROJECT and isinstance(value, dict) and value.get("default_manager_bot") is not None:
                 raise ValueError("create project before assigning manager")
+
+    def create_project_with_workspace(self, ref: Ref, value: dict[str, Any]) -> tuple[dict, str]:
+        if ref.kind != Kind.PROJECT:
+            raise ValueError("project required")
+        with self._locked():
+            self._check_write(ref, value, None)
+            root = validate_workspace(Path(value["workspace_root"]), self.workspace_base,
+                                      data_root=self.data_root, create=True)
+            project = dict(value, workspace_root=str(root))
+            return project, self._save(ref, project)
+
+    def _write(self, ref: Ref, value: Any, expected: str | None) -> str:
+        self._check_write(ref, value, expected)
+        return self._save(ref, value)
+
+    def _save(self, ref: Ref, value: Any) -> str:
         self._validate(ref, value)
         if isinstance(value, dict):
             value = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
