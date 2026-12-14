@@ -96,6 +96,11 @@ import type {
   VaultTestResponse,
   VaultUpdatePayload,
 } from '../types/api'
+import {
+  P1ApiError,
+  parseP1ErrorResponse,
+  sanitizeP1ChatStreamRequest,
+} from './p1Api'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
@@ -1032,6 +1037,8 @@ export interface StreamHandlers {
   onBotProposal?: (e: SSEBotProposalEvent) => void
   onTaskDispatched?: (e: SSETaskDispatchedEvent) => void
   onSteerApplied?: (e: SSESteerAppliedEvent) => void
+  /** Pre-stream HTTP non-2xx JSON error (e.g. P1 top-level `{ code, message }`). Falls back to `onError` when omitted. */
+  onHttpError?: (err: P1ApiError) => void
   onDone:    (e: SSEDoneEvent)   => void
   onError:   (e: SSEErrorEvent)  => void
 }
@@ -1064,38 +1071,105 @@ export async function streamChat(
 ): Promise<void> {
   if (USE_MOCK) return streamMockChat(req, handlers, signal)
 
+  const isExplicitP1 = req.workspace_mode === 'flow' || req.workspace_mode === 'studio'
+  const requestBody = isExplicitP1 ? sanitizeP1ChatStreamRequest(req) : req
+
   let res: Response
   try {
     res = await fetch('/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
+      body: JSON.stringify(requestBody),
       signal,
     })
   } catch (err) {
     if (signal.aborted || (err as Error).name === 'AbortError') return
-    handlers.onError({ type: 'error', message: '网络连接失败，请检查网络后重试。', retryable: true })
+    handlers.onError({
+      type: 'error',
+      source: 'network',
+      message: '网络连接失败，请检查网络后重试。',
+      retryable: true,
+    })
     return
   }
 
+  // Branch 1: Pre-stream HTTP non-2xx error — never enter SSE parser
   if (!res.ok) {
+    if (isExplicitP1) {
+      const p1Err = await parseP1ErrorResponse(res)
+      if (signal.aborted) return
+      if (handlers.onHttpError) {
+        handlers.onHttpError(p1Err)
+      } else {
+        handlers.onError({
+          type: 'error',
+          source: 'http',
+          httpStatus: p1Err.status,
+          code: p1Err.code,
+          message: p1Err.userHint,
+          retryable: p1Err.retryable,
+        })
+      }
+      return
+    }
+
     let detail = `请求失败（${res.status}）`
+    let code: string | undefined = undefined
     try {
-      const j = await res.json() as { detail?: unknown }
-      if (typeof j?.detail === 'string' && j.detail) detail = j.detail
+      const j = await res.json() as { detail?: unknown; code?: unknown; message?: unknown }
+      if (typeof j?.detail === 'string' && j.detail) {
+        detail = j.detail
+      } else if (typeof j?.message === 'string' && j.message) {
+        detail = j.message
+      }
+      if (typeof j?.code === 'string' && j.code) {
+        code = j.code
+      }
     } catch {}
     if (signal.aborted) return
-    handlers.onError({ type: 'error', message: detail, retryable: res.status >= 500 })
+    handlers.onError({
+      type: 'error',
+      source: 'http',
+      httpStatus: res.status,
+      code,
+      message: detail,
+      retryable: res.status >= 500,
+    })
+    return
+  }
+
+  // Ensure response is actually an SSE stream before starting UTF-8 frame parsing
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
+  if (isExplicitP1 && !contentType.includes('text/event-stream')) {
+    const unexpectedErr = await parseP1ErrorResponse(res)
+    if (signal.aborted) return
+    if (handlers.onHttpError) {
+      handlers.onHttpError(unexpectedErr)
+    } else {
+      handlers.onError({
+        type: 'error',
+        source: 'http',
+        httpStatus: res.status,
+        code: unexpectedErr.code,
+        message: unexpectedErr.userHint || '服务端未返回预期的 SSE 事件流。',
+        retryable: false,
+      })
+    }
     return
   }
 
   const reader = res.body?.getReader()
   if (!reader) {
-    handlers.onError({ type: 'error', message: '流响应不可读', retryable: true })
+    handlers.onError({
+      type: 'error',
+      source: 'stream_interrupted',
+      message: '流响应不可读',
+      retryable: true,
+    })
     return
   }
 
-  const decoder = new TextDecoder()
+  const decoder = new TextDecoder('utf-8')
   let buf = ''
   let terminal = false
 
@@ -1126,14 +1200,31 @@ export async function streamChat(
       else if (type === 'steer_applied') handlers.onSteerApplied?.(payload as unknown as SSESteerAppliedEvent)
       else if (type === 'done' || type === 'error') {
         terminal = true
-        if (type === 'done') handlers.onDone(payload as unknown as SSEDoneEvent)
-        else handlers.onError(payload as unknown as SSEErrorEvent)
+        if (type === 'done') {
+          handlers.onDone(payload as unknown as SSEDoneEvent)
+        } else {
+          // Branch 2: Post-stream SSE `event: error` — preserve displayed deltas, stop waiting for done
+          const sseErr = payload as unknown as SSEErrorEvent
+          handlers.onError({
+            ...sseErr,
+            type: 'error',
+            source: 'sse',
+            message: sseErr.message || '流式生成失败。',
+            retryable: sseErr.retryable ?? false,
+          })
+        }
       }
     }
   }
 
   function reportInterrupted() {
-    handlers.onError({ type: 'error', message: '生成中断，已显示的内容保留，可以直接重试。', code: 'llm_stream_interrupted', retryable: true })
+    handlers.onError({
+      type: 'error',
+      source: 'stream_interrupted',
+      message: '生成中断，已显示的内容保留，请确认结果后再重试。',
+      code: 'llm_stream_interrupted',
+      retryable: true,
+    })
   }
 
   try {

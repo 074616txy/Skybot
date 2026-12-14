@@ -156,7 +156,7 @@ export interface ChatStreamRequest {
   session_id?: string
   user_context?: Record<string, unknown>
   model_id?: string | null
-  bot_id?: string
+  bot_id?: string | null
   project_id?: string | null
   mode?: 'single' | 'group'
   permission_mode?: PermissionMode | StudioPermissionLevel | null
@@ -236,6 +236,8 @@ export interface SSEDoneEvent {
   uncached_input_tokens?: number
 }
 
+export type StreamErrorSource = 'http' | 'sse' | 'network' | 'stream_interrupted'
+
 export interface SSEErrorEvent {
   type: 'error'
   message: string
@@ -244,6 +246,8 @@ export interface SSEErrorEvent {
   run_id?: string
   bot_id?: string | null
   turn_id?: string
+  source?: StreamErrorSource
+  httpStatus?: number
 }
 
 export interface SSEApprovalRequiredEvent {
@@ -422,7 +426,7 @@ export interface LiveMessage {
   text: string
   traceSteps?: LiveTraceStep[]
   isStreaming?: boolean
-  error?: { message: string; retryable: boolean }
+  error?: { message: string; retryable: boolean; code?: string; source?: StreamErrorSource; httpStatus?: number }
   time: string
   fromBot?: string
   toBot?: string
@@ -1643,4 +1647,7 @@ export interface MonitorAuditResponse {
   }
   events: MonitorAuditEvent[]
 }
+
+export * from './p1Api'
+
 

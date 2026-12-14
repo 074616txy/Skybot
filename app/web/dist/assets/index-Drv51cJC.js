@@ -16365,6 +16365,195 @@ const useStore = create((set, get) => ({
   }),
   _tabCnt: tabCnt
 }));
+const P1_STORAGE_NOT_CONFIGURED_HINT = "P1 双空间存储未就绪（503 storage_not_configured）：请检查服务端环境变量 SKYBOT_P1_DATA_ROOT 与 SKYBOT_P1_WORKSPACE_BASE 是否为存在且可写的本地绝对路径（Flow 同样依赖有效配置）。";
+function buildP1UserHint(status, code, serverMessage) {
+  if (status === 503 || code === "storage_not_configured") {
+    return P1_STORAGE_NOT_CONFIGURED_HINT;
+  }
+  switch (code) {
+    case "invalid_request":
+      return serverMessage || "请求参数或字段格式不合法（请检查必填项、枚举值或是否存在多余字段）。";
+    case "invalid_value":
+      return serverMessage || "业务值不合法（请检查是否存在冲突字段、非法的 Flow 项目参数或正文前导 BOM）。";
+    case "unsafe_path":
+      return serverMessage || "路径或标识不合法（请检查 ID 规范、工作目录是否存在及是否位于允许根内）。";
+    case "ownership_error":
+      return serverMessage || "资源归属或会话绑定不匹配（请检查项目归属、默认管理者或切换新会话 ID）。";
+    case "not_found":
+      return serverMessage || "目标资源不存在（请检查项目、Bot、群组或文档是否已初始化）。";
+    case "version_conflict":
+      return serverMessage || "版本冲突：服务端内容已更新，请重读最新内容并合并后再保存。";
+    case "internal_error":
+      return serverMessage || "服务端内部处理异常，请保留当前输入后重试。";
+    default:
+      return serverMessage || `请求失败（HTTP ${status}）`;
+  }
+}
+class P1ApiError extends Error {
+  constructor(params) {
+    const userHint = params.userHint ?? buildP1UserHint(params.status, params.code, params.serverMessage);
+    super(userHint);
+    __publicField(this, "status");
+    __publicField(this, "code");
+    __publicField(this, "serverMessage");
+    __publicField(this, "userHint");
+    __publicField(this, "retryable");
+    __publicField(this, "rawBody");
+    this.name = "P1ApiError";
+    this.status = params.status;
+    this.code = params.code;
+    this.serverMessage = params.serverMessage;
+    this.userHint = userHint;
+    this.retryable = params.retryable ?? (params.status >= 500 && params.code !== "storage_not_configured");
+    this.rawBody = params.rawBody;
+  }
+}
+class P1VersionConflictError extends P1ApiError {
+  constructor(params) {
+    super({
+      status: 409,
+      code: "version_conflict",
+      serverMessage: params.serverMessage,
+      retryable: false,
+      rawBody: params.rawBody
+    });
+    __publicField(this, "expectedEtag");
+    __publicField(this, "latestEtag");
+    __publicField(this, "isVersionConflict", true);
+    this.name = "P1VersionConflictError";
+    this.expectedEtag = params.expectedEtag;
+    this.latestEtag = params.latestEtag;
+  }
+}
+function asNullableString(val) {
+  return typeof val === "string" ? val : null;
+}
+function defaultCodeForStatus(status) {
+  switch (status) {
+    case 400:
+      return "invalid_value";
+    case 403:
+      return "ownership_error";
+    case 404:
+      return "not_found";
+    case 409:
+      return "version_conflict";
+    case 422:
+      return "invalid_request";
+    case 503:
+      return "storage_not_configured";
+    default:
+      return status >= 500 ? "internal_error" : "invalid_request";
+  }
+}
+async function parseP1ErrorResponse(res) {
+  const status = res.status;
+  let rawBody = void 0;
+  try {
+    const contentType = res.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json") || contentType.includes("+json")) {
+      rawBody = await res.json();
+    } else {
+      const text = await res.text();
+      if (text.trim()) {
+        try {
+          rawBody = JSON.parse(text);
+        } catch {
+          rawBody = text;
+        }
+      }
+    }
+  } catch {
+    rawBody = void 0;
+  }
+  let code = defaultCodeForStatus(status);
+  let serverMessage = "";
+  if (rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)) {
+    const obj = rawBody;
+    if (typeof obj.code === "string" && obj.code.trim()) {
+      code = obj.code.trim();
+    }
+    if (typeof obj.message === "string" && obj.message.trim()) {
+      serverMessage = obj.message.trim();
+    } else if (typeof obj.detail === "string" && obj.detail.trim()) {
+      serverMessage = obj.detail.trim();
+    } else if (obj.detail && typeof obj.detail === "object" && "message" in obj.detail) {
+      serverMessage = String(obj.detail.message ?? "");
+    }
+    if (status === 409 || code === "version_conflict") {
+      return new P1VersionConflictError({
+        serverMessage: serverMessage || "stored version changed",
+        expectedEtag: asNullableString(obj.expected_etag),
+        latestEtag: asNullableString(obj.latest_etag),
+        rawBody
+      });
+    }
+  } else if (typeof rawBody === "string" && rawBody.trim()) {
+    serverMessage = rawBody.trim();
+  }
+  return new P1ApiError({
+    status,
+    code,
+    serverMessage,
+    rawBody
+  });
+}
+function generateP1SessionId(workspaceMode, scopeHint) {
+  const prefix2 = workspaceMode === "studio" ? "p1s" : "p1f";
+  const cleanHint = (scopeHint ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12);
+  const rand = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 12);
+  return cleanHint ? `${prefix2}-${cleanHint}-${rand}` : `${prefix2}-${rand}`;
+}
+function buildP1SessionScopeKey(params) {
+  if (params.workspaceMode === "flow") {
+    const botKey2 = (params.botId ?? "").trim() || "unknown";
+    return `flow:${botKey2}`;
+  }
+  const projectKey = (params.projectId ?? "").trim() || "unknown";
+  const botKey = params.botId && params.botId.trim() ? params.botId.trim() : "__default_manager__";
+  return `studio:${projectKey}:${botKey}`;
+}
+function sanitizeP1ChatStreamRequest(req) {
+  var _a;
+  const mode = req.workspace_mode;
+  if (mode !== "flow" && mode !== "studio") {
+    throw new Error('sanitizeP1ChatStreamRequest requires explicit workspace_mode ("flow" or "studio")');
+  }
+  const sessionId = ((_a = req.session_id) == null ? void 0 : _a.trim()) ? req.session_id.trim() : generateP1SessionId(mode, mode === "studio" ? req.project_id : req.bot_id);
+  const base = {
+    question: req.question,
+    session_id: sessionId,
+    mode: "single"
+  };
+  if (req.model_id !== void 0) base.model_id = req.model_id;
+  if (req.permission_mode !== void 0) base.permission_mode = req.permission_mode;
+  if (req.channel_override === "api" || req.channel_override === null) {
+    base.channel_override = req.channel_override;
+  }
+  if (req.user_context !== void 0) base.user_context = req.user_context;
+  if (req.reasoning_effort !== void 0) base.reasoning_effort = req.reasoning_effort;
+  if (req.is_steer !== void 0) base.is_steer = req.is_steer;
+  if (mode === "flow") {
+    return {
+      ...base,
+      workspace_mode: "flow",
+      bot_id: (req.bot_id ?? "").trim()
+      // Flow must never send a non-empty project_id
+    };
+  }
+  const rawBotId = req.bot_id;
+  const studioReq = {
+    ...base,
+    workspace_mode: "studio",
+    project_id: (req.project_id ?? "").trim()
+  };
+  if (typeof rawBotId === "string" && rawBotId.trim().length > 0) {
+    studioReq.bot_id = rawBotId.trim();
+  } else if (rawBotId === null) {
+    studioReq.bot_id = null;
+  }
+  return studioReq;
+}
 const USE_MOCK = false;
 class ApiError extends Error {
   constructor(status, message, detail) {
@@ -16973,36 +17162,98 @@ async function dequeueSessionItem(sessionId) {
 }
 async function streamChat(req, handlers, signal) {
   var _a;
+  const isExplicitP1 = req.workspace_mode === "flow" || req.workspace_mode === "studio";
+  const requestBody = isExplicitP1 ? sanitizeP1ChatStreamRequest(req) : req;
   let res;
   try {
     res = await fetch("/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(req),
+      body: JSON.stringify(requestBody),
       signal
     });
   } catch (err) {
     if (signal.aborted || err.name === "AbortError") return;
-    handlers.onError({ type: "error", message: "网络连接失败，请检查网络后重试。", retryable: true });
+    handlers.onError({
+      type: "error",
+      source: "network",
+      message: "网络连接失败，请检查网络后重试。",
+      retryable: true
+    });
     return;
   }
   if (!res.ok) {
+    if (isExplicitP1) {
+      const p1Err = await parseP1ErrorResponse(res);
+      if (signal.aborted) return;
+      if (handlers.onHttpError) {
+        handlers.onHttpError(p1Err);
+      } else {
+        handlers.onError({
+          type: "error",
+          source: "http",
+          httpStatus: p1Err.status,
+          code: p1Err.code,
+          message: p1Err.userHint,
+          retryable: p1Err.retryable
+        });
+      }
+      return;
+    }
     let detail = `请求失败（${res.status}）`;
+    let code = void 0;
     try {
       const j = await res.json();
-      if (typeof (j == null ? void 0 : j.detail) === "string" && j.detail) detail = j.detail;
+      if (typeof (j == null ? void 0 : j.detail) === "string" && j.detail) {
+        detail = j.detail;
+      } else if (typeof (j == null ? void 0 : j.message) === "string" && j.message) {
+        detail = j.message;
+      }
+      if (typeof (j == null ? void 0 : j.code) === "string" && j.code) {
+        code = j.code;
+      }
     } catch {
     }
     if (signal.aborted) return;
-    handlers.onError({ type: "error", message: detail, retryable: res.status >= 500 });
+    handlers.onError({
+      type: "error",
+      source: "http",
+      httpStatus: res.status,
+      code,
+      message: detail,
+      retryable: res.status >= 500
+    });
+    return;
+  }
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (isExplicitP1 && !contentType.includes("text/event-stream")) {
+    const unexpectedErr = await parseP1ErrorResponse(res);
+    if (signal.aborted) return;
+    if (handlers.onHttpError) {
+      handlers.onHttpError(unexpectedErr);
+    } else {
+      handlers.onError({
+        type: "error",
+        source: "http",
+        httpStatus: res.status,
+        code: unexpectedErr.code,
+        message: unexpectedErr.userHint || "服务端未返回预期的 SSE 事件流。",
+        retryable: false
+      });
+    }
     return;
   }
   const reader = (_a = res.body) == null ? void 0 : _a.getReader();
   if (!reader) {
-    handlers.onError({ type: "error", message: "流响应不可读", retryable: true });
+    handlers.onError({
+      type: "error",
+      source: "stream_interrupted",
+      message: "流响应不可读",
+      retryable: true
+    });
     return;
   }
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8");
   let buf = "";
   let terminal = false;
   function processChunk(chunk) {
@@ -17037,13 +17288,29 @@ async function streamChat(req, handlers, signal) {
       else if (type === "steer_applied") (_h = handlers.onSteerApplied) == null ? void 0 : _h.call(handlers, payload);
       else if (type === "done" || type === "error") {
         terminal = true;
-        if (type === "done") handlers.onDone(payload);
-        else handlers.onError(payload);
+        if (type === "done") {
+          handlers.onDone(payload);
+        } else {
+          const sseErr = payload;
+          handlers.onError({
+            ...sseErr,
+            type: "error",
+            source: "sse",
+            message: sseErr.message || "流式生成失败。",
+            retryable: sseErr.retryable ?? false
+          });
+        }
       }
     }
   }
   function reportInterrupted() {
-    handlers.onError({ type: "error", message: "生成中断，已显示的内容保留，可以直接重试。", code: "llm_stream_interrupted", retryable: true });
+    handlers.onError({
+      type: "error",
+      source: "stream_interrupted",
+      message: "生成中断，已显示的内容保留，请确认结果后再重试。",
+      code: "llm_stream_interrupted",
+      retryable: true
+    });
   }
   try {
     while (!terminal && !signal.aborted) {
@@ -17558,6 +17825,23 @@ const DEFAULT_GROUP_ID = "team-main";
 const DEFAULT_PROJECT_ID = "skybot-workspace";
 const STORAGE_ACTIVE_BOT = "skybot.active_bot";
 const STORAGE_ACTIVE_SESSIONS = "skybot.active_sessions";
+const STORAGE_P1_SESSIONS = "skybot.p1_sessions_by_scope";
+function loadStoredP1Sessions() {
+  try {
+    const raw = localStorage.getItem(STORAGE_P1_SESSIONS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function persistP1Sessions(map) {
+  try {
+    localStorage.setItem(STORAGE_P1_SESSIONS, JSON.stringify(map));
+  } catch {
+  }
+}
 function loadStoredBotId() {
   try {
     return localStorage.getItem(STORAGE_ACTIVE_BOT) || DEFAULT_BOT_ID;
@@ -17666,6 +17950,7 @@ function estimateLocalContextMetrics(messages, modelId) {
 const initialBotId = loadStoredBotId();
 const initialSessionsByBot = loadStoredSessions();
 const initialSessionId = initialSessionsByBot[initialBotId] ?? defaultSessionForBot(initialBotId);
+const initialP1SessionsByScope = loadStoredP1Sessions();
 const useChatStreamStore = create((set, get) => ({
   models: [],
   modelsByBot: {},
@@ -18385,6 +18670,35 @@ const useChatStreamStore = create((set, get) => ({
   queuesBySession: {},
   activeSessionByRun: {},
   abortReasonByBot: {},
+  p1SessionsByScope: initialP1SessionsByScope,
+  getOrCreateP1SessionId: (params) => {
+    const scopeKey = buildP1SessionScopeKey(params);
+    const existing = get().p1SessionsByScope[scopeKey];
+    if (existing) return existing;
+    const nextId = generateP1SessionId(
+      params.workspaceMode,
+      params.workspaceMode === "studio" ? params.projectId : params.botId
+    );
+    const nextMap = { ...get().p1SessionsByScope, [scopeKey]: nextId };
+    persistP1Sessions(nextMap);
+    set({ p1SessionsByScope: nextMap });
+    return nextId;
+  },
+  resetP1SessionId: (params) => {
+    const scopeKey = buildP1SessionScopeKey(params);
+    const nextId = generateP1SessionId(
+      params.workspaceMode,
+      params.workspaceMode === "studio" ? params.projectId : params.botId
+    );
+    const nextMap = { ...get().p1SessionsByScope, [scopeKey]: nextId };
+    persistP1Sessions(nextMap);
+    set((s) => ({
+      p1SessionsByScope: nextMap,
+      loadedSessions: { ...s.loadedSessions, [nextId]: true },
+      messages: { ...s.messages, [nextId]: [] }
+    }));
+    return nextId;
+  },
   loadSessionQueue: async (sessionId) => {
     try {
       const q = await fetchSessionQueue(sessionId);
@@ -18666,20 +18980,28 @@ const useChatStreamStore = create((set, get) => ({
       controllers,
       sessionOverrideBySession
     } = get();
-    const botId = (options == null ? void 0 : options.targetBotId) ?? activeBotId;
-    const sessionId = (options == null ? void 0 : options.targetSessionId) ?? curActiveSessionId;
-    const activeProjectId = (options == null ? void 0 : options.targetProjectId) !== void 0 ? options.targetProjectId : curActiveProjectId;
-    if (!question.trim() || !(options == null ? void 0 : options.targetSessionId) && chatMode !== "single" || controllers[botId]) return;
-    if (/^\/compact(\s+.*)?$/i.test(question.trim())) {
+    const explicitWorkspaceMode = (options == null ? void 0 : options.workspaceMode) === "flow" || (options == null ? void 0 : options.workspaceMode) === "studio" ? options.workspaceMode : null;
+    const isExplicitP1 = explicitWorkspaceMode !== null;
+    const activeProjectId = explicitWorkspaceMode === "flow" ? null : (options == null ? void 0 : options.targetProjectId) !== void 0 ? options.targetProjectId : curActiveProjectId;
+    const useDefaultManager = explicitWorkspaceMode === "studio" && ((options == null ? void 0 : options.useDefaultManager) === true || (options == null ? void 0 : options.targetBotId) === null);
+    const resolvedBotId = useDefaultManager ? null : (options == null ? void 0 : options.targetBotId) ?? activeBotId;
+    const runBotKey = resolvedBotId ?? `studio:${activeProjectId ?? "unknown"}:default-manager`;
+    const sessionId = (options == null ? void 0 : options.targetSessionId) ?? (isExplicitP1 ? get().getOrCreateP1SessionId({
+      workspaceMode: explicitWorkspaceMode,
+      projectId: activeProjectId,
+      botId: resolvedBotId
+    }) : curActiveSessionId);
+    if (!question.trim() || !(options == null ? void 0 : options.targetSessionId) && !isExplicitP1 && chatMode !== "single" || controllers[runBotKey]) return;
+    if (!isExplicitP1 && /^\/compact(\s+.*)?$/i.test(question.trim())) {
       await get().compactSession(sessionId, "manual");
       return;
     }
     const sessionOverride = sessionOverrideBySession[sessionId];
     const botState = useBotStore.getState();
-    const botRec = (activeProjectId ? (_a = botState.projectBotsByProject[activeProjectId]) == null ? void 0 : _a.find((b) => b.id === botId) : void 0) ?? botState.bots.find((b) => b.id === botId);
+    const botRec = resolvedBotId ? (activeProjectId ? (_a = botState.projectBotsByProject[activeProjectId]) == null ? void 0 : _a.find((b) => b.id === resolvedBotId) : void 0) ?? botState.bots.find((b) => b.id === resolvedBotId) : void 0;
     const botIsCli = !!(botRec == null ? void 0 : botRec.cli_agent);
     const projRec = activeProjectId ? get().projects.find((p) => p.id === activeProjectId) : void 0;
-    const effectiveSinglePermission = activeProjectId ? get().permissionOverridden ? permissionMode : (projRec == null ? void 0 : projRec.permission_level) ?? permissionMode : "ask";
+    const effectiveSinglePermission = (options == null ? void 0 : options.permissionMode) ?? (activeProjectId ? get().permissionOverridden ? permissionMode : (projRec == null ? void 0 : projRec.permission_level) ?? permissionMode : "ask");
     let selectedModel = baseSelectedModel;
     let channelOverride = (sessionOverride == null ? void 0 : sessionOverride.channel) ?? null;
     let cliAgentOverride = channelOverride === "local_cli" ? (sessionOverride == null ? void 0 : sessionOverride.cliAgent) ?? null : null;
@@ -18703,21 +19025,28 @@ const useChatStreamStore = create((set, get) => ({
       isSteer: !!(options == null ? void 0 : options.isSteer),
       time: nowTime()
     };
-    const botMsg = { id: makeId(), kind: "bot", botId, text: "", isStreaming: true, time: nowTime() };
+    const botMsg = {
+      id: makeId(),
+      kind: "bot",
+      botId: resolvedBotId ?? void 0,
+      text: "",
+      isStreaming: true,
+      time: nowTime()
+    };
     const ctrl = new AbortController();
     let hadDone = false;
     let hadError = false;
     set((s) => ({
       loadedSessions: { ...s.loadedSessions, [sessionId]: true },
       messages: { ...s.messages, [sessionId]: [...s.messages[sessionId] ?? [], userMsg, botMsg] },
-      phase: { ...s.phase, [botId]: "thinking" },
-      toolDetail: { ...s.toolDetail, [botId]: "" },
-      controllers: { ...s.controllers, [botId]: ctrl },
-      activeSessionByRun: { ...s.activeSessionByRun, [botId]: sessionId },
-      abortReasonByBot: { ...s.abortReasonByBot, [botId]: void 0 }
+      phase: { ...s.phase, [runBotKey]: "thinking" },
+      toolDetail: { ...s.toolDetail, [runBotKey]: "" },
+      controllers: { ...s.controllers, [runBotKey]: ctrl },
+      activeSessionByRun: { ...s.activeSessionByRun, [runBotKey]: sessionId },
+      abortReasonByBot: { ...s.abortReasonByBot, [runBotKey]: void 0 }
     }));
     function updateRun(update) {
-      set((s) => s.controllers[botId] === ctrl && !ctrl.signal.aborted ? update(s) : s);
+      set((s) => s.controllers[runBotKey] === ctrl && !ctrl.signal.aborted ? update(s) : s);
     }
     function updateMessage(s, update) {
       const list = s.messages[sessionId] ?? [];
@@ -18726,45 +19055,66 @@ const useChatStreamStore = create((set, get) => ({
     function finish(patch) {
       updateRun((s) => ({
         messages: updateMessage(s, (m) => ({ ...m, ...patch, isStreaming: false })),
-        phase: { ...s.phase, [botId]: patch.error ? "error" : "idle" },
-        toolDetail: { ...s.toolDetail, [botId]: "" },
-        controllers: { ...s.controllers, [botId]: null }
+        phase: { ...s.phase, [runBotKey]: patch.error ? "error" : "idle" },
+        toolDetail: { ...s.toolDetail, [runBotKey]: "" },
+        controllers: { ...s.controllers, [runBotKey]: null }
       }));
     }
     const activeSessMeta = get().sessions.find((it) => it.session_id === sessionId);
-    const wtChoice = !(activeSessMeta == null ? void 0 : activeSessMeta.worktree_path) && activeProjectId ? get().worktreeChoiceBySession[sessionId] : void 0;
+    const wtChoice = !isExplicitP1 && !(activeSessMeta == null ? void 0 : activeSessMeta.worktree_path) && activeProjectId ? get().worktreeChoiceBySession[sessionId] : void 0;
+    const streamRequest = isExplicitP1 ? sanitizeP1ChatStreamRequest({
+      question,
+      session_id: sessionId,
+      workspace_mode: explicitWorkspaceMode,
+      bot_id: resolvedBotId ?? void 0,
+      project_id: explicitWorkspaceMode === "studio" ? activeProjectId : void 0,
+      permission_mode: effectiveSinglePermission,
+      model_id: selectedModel,
+      channel_override: channelOverride === "api" ? "api" : null,
+      reasoning_effort: reasoningEffort,
+      is_steer: !!(options == null ? void 0 : options.isSteer)
+    }) : {
+      question,
+      session_id: sessionId,
+      bot_id: resolvedBotId ?? activeBotId,
+      project_id: activeProjectId ?? void 0,
+      // Keep workspace_mode omitted in legacy P0 chat to guarantee 100% zero regression
+      permission_mode: effectiveSinglePermission,
+      mode: "single",
+      model_id: selectedModel,
+      channel_override: channelOverride,
+      cli_agent_override: cliAgentOverride,
+      reasoning_effort: reasoningEffort,
+      is_steer: !!(options == null ? void 0 : options.isSteer),
+      worktree_mode: (wtChoice == null ? void 0 : wtChoice.mode) ?? null,
+      worktree_path: (wtChoice == null ? void 0 : wtChoice.mode) === "existing" ? wtChoice.path ?? null : null,
+      worktree_branch: (wtChoice == null ? void 0 : wtChoice.mode) === "new" ? wtChoice.branch ?? null : null,
+      // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
+      system_prompt: null
+    };
     await streamChat(
-      {
-        question,
-        session_id: sessionId,
-        bot_id: botId,
-        project_id: activeProjectId ?? void 0,
-        workspace_mode: activeProjectId ? "studio" : "flow",
-        permission_mode: effectiveSinglePermission,
-        mode: "single",
-        model_id: selectedModel,
-        channel_override: channelOverride,
-        cli_agent_override: cliAgentOverride,
-        reasoning_effort: reasoningEffort,
-        is_steer: !!(options == null ? void 0 : options.isSteer),
-        worktree_mode: (wtChoice == null ? void 0 : wtChoice.mode) ?? null,
-        worktree_path: (wtChoice == null ? void 0 : wtChoice.mode) === "existing" ? wtChoice.path ?? null : null,
-        worktree_branch: (wtChoice == null ? void 0 : wtChoice.mode) === "new" ? wtChoice.branch ?? null : null,
-        // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
-        system_prompt: null
-      },
+      streamRequest,
       {
         onStatus: (e) => updateRun((s) => ({
-          phase: { ...s.phase, [botId]: e.phase },
-          toolDetail: { ...s.toolDetail, [botId]: e.phase === "tool_running" ? e.detail ?? "" : "" }
+          phase: { ...s.phase, [runBotKey]: e.phase },
+          toolDetail: { ...s.toolDetail, [runBotKey]: e.phase === "tool_running" ? e.detail ?? "" : "" },
+          ...e.bot_id ? { messages: updateMessage(s, (m) => m.botId ? m : { ...m, botId: e.bot_id ?? void 0 }) } : {}
         })),
         onDelta: (e) => updateRun((s) => ({
-          phase: { ...s.phase, [botId]: "responding" },
-          messages: updateMessage(s, (m) => ({ ...m, text: m.text + e.text }))
+          phase: { ...s.phase, [runBotKey]: "responding" },
+          messages: updateMessage(s, (m) => ({
+            ...m,
+            botId: m.botId ?? e.bot_id ?? void 0,
+            text: m.text + e.text
+          }))
         })),
         onTrace: (e) => {
           updateRun((s) => ({
-            messages: updateMessage(s, (m) => ({ ...m, traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)] }))
+            messages: updateMessage(s, (m) => ({
+              ...m,
+              botId: m.botId ?? e.bot_id ?? void 0,
+              traceSteps: [...m.traceSteps ?? [], toTraceStep(e.item)]
+            }))
           }));
           if (activeProjectId) get().bumpStudioMonitorTick();
         },
@@ -18773,7 +19123,7 @@ const useChatStreamStore = create((set, get) => ({
             const card = {
               id: `apr-${e.approval_id}`,
               kind: "approval",
-              botId,
+              botId: e.bot_id ?? resolvedBotId ?? activeBotId,
               text: "",
               time: nowTime(),
               approvalId: e.approval_id,
@@ -18787,8 +19137,8 @@ const useChatStreamStore = create((set, get) => ({
             const idx = list.findIndex((m) => m.id === botMsg.id);
             const updated = idx >= 0 ? [...list.slice(0, idx), card, ...list.slice(idx)] : [...list, card];
             return {
-              phase: { ...s.phase, [botId]: "tool_running" },
-              toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
+              phase: { ...s.phase, [runBotKey]: "tool_running" },
+              toolDetail: { ...s.toolDetail, [runBotKey]: `等待审批 · ${e.tool}` },
               messages: { ...s.messages, [sessionId]: updated }
             };
           });
@@ -18814,7 +19164,7 @@ const useChatStreamStore = create((set, get) => ({
             const card = {
               id: `prop-${e.proposal.proposal_id}`,
               kind: "bot_proposal",
-              botId: e.bot_id ?? botId,
+              botId: e.bot_id ?? resolvedBotId ?? activeBotId,
               text: e.proposal.title,
               time: nowTime(),
               proposal: e.proposal
@@ -18877,10 +19227,30 @@ const useChatStreamStore = create((set, get) => ({
           });
           void get().loadSessionQueue(sessionId);
         },
+        onHttpError: (p1Err) => {
+          hadError = true;
+          finish({
+            error: {
+              message: p1Err.userHint,
+              retryable: p1Err.retryable,
+              code: p1Err.code,
+              source: "http",
+              httpStatus: p1Err.status
+            }
+          });
+          if (!isExplicitP1) {
+            void useInboxStore.getState().loadInbox();
+          }
+          if (activeProjectId) get().bumpStudioMonitorTick();
+        },
         onDone: (e) => {
           var _a2;
           hadDone = true;
-          finish({ text: e.answer, ...((_a2 = e.trace) == null ? void 0 : _a2.length) ? { traceSteps: e.trace.map(toTraceStep) } : {} });
+          finish({
+            botId: e.bot_id ?? resolvedBotId ?? void 0,
+            text: e.answer,
+            ...((_a2 = e.trace) == null ? void 0 : _a2.length) ? { traceSteps: e.trace.map(toTraceStep) } : {}
+          });
           if (typeof e.context_used_tokens === "number" && typeof e.context_limit_tokens === "number") {
             const limitTok = Math.max(1, e.context_limit_tokens);
             const usedTok = Math.max(0, e.context_used_tokens);
@@ -18895,7 +19265,7 @@ const useChatStreamStore = create((set, get) => ({
             set((s) => ({
               contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: metrics }
             }));
-            if (usedTok / limitTok >= 0.9 && !get().compactingBySession[sessionId]) {
+            if (!isExplicitP1 && usedTok / limitTok >= 0.9 && !get().compactingBySession[sessionId]) {
               void get().compactSession(sessionId, "auto");
             }
           } else {
@@ -18905,26 +19275,38 @@ const useChatStreamStore = create((set, get) => ({
               contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: est }
             }));
           }
-          void get().loadSessions();
-          if (activeProjectId && (wtChoice == null ? void 0 : wtChoice.mode) === "new") {
-            void get().loadProjectWorktrees(activeProjectId);
+          if (!isExplicitP1) {
+            void get().loadSessions();
+            if (activeProjectId && (wtChoice == null ? void 0 : wtChoice.mode) === "new") {
+              void get().loadProjectWorktrees(activeProjectId);
+            }
+            void useInboxStore.getState().loadInbox();
           }
-          void useInboxStore.getState().loadInbox();
           if (activeProjectId) get().bumpStudioMonitorTick();
         },
         onError: (e) => {
           hadError = true;
-          finish({ error: { message: e.message, retryable: !!e.retryable } });
-          void useInboxStore.getState().loadInbox();
+          finish({
+            error: {
+              message: e.message,
+              retryable: !!e.retryable,
+              code: e.code,
+              source: e.source ?? "sse",
+              httpStatus: e.httpStatus
+            }
+          });
+          if (!isExplicitP1) {
+            void useInboxStore.getState().loadInbox();
+          }
           if (activeProjectId) get().bumpStudioMonitorTick();
         }
       },
       ctrl.signal
     );
     finish({});
-    if (hadDone && !hadError && !ctrl.signal.aborted) {
+    if (!isExplicitP1 && hadDone && !hadError && !ctrl.signal.aborted) {
       void get().drainSessionQueue(sessionId);
-    } else if (hadError) {
+    } else if (!isExplicitP1 && hadError) {
       const curQ = get().queuesBySession[sessionId];
       if (curQ && curQ.items.length > 0) {
         const errReason = "上一轮执行出错，已自动暂停后续排队指令以防误消耗额度";

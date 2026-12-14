@@ -2,12 +2,15 @@ import { create } from 'zustand'
 import type {
   ApprovalScope,
   BotProposalPayload,
+  ChatStreamRequest,
   GroupMessageRecord,
   GroupRelayNode,
   GroupSummary,
   LiveMessage,
   LiveTraceStep,
   ModelItem,
+  P1ChatPermissionMode,
+  P1WorkspaceMode,
   PermissionMode,
   ProjectCreatePayload,
   ProjectRecord,
@@ -25,6 +28,11 @@ import type {
   SessionWorktreeChoice,
   TraceItem,
 } from '../types/api'
+import {
+  buildP1SessionScopeKey,
+  generateP1SessionId,
+  sanitizeP1ChatStreamRequest,
+} from '../api/p1Api'
 import {
   actionSessionQueueItem,
   clearGroupMessagesApi,
@@ -66,6 +74,24 @@ export const DEFAULT_PROJECT_ID = 'skybot-workspace'
 
 const STORAGE_ACTIVE_BOT = 'skybot.active_bot'
 const STORAGE_ACTIVE_SESSIONS = 'skybot.active_sessions'
+const STORAGE_P1_SESSIONS = 'skybot.p1_sessions_by_scope'
+
+function loadStoredP1Sessions(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_P1_SESSIONS)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, string> : {}
+  } catch {
+    return {}
+  }
+}
+
+function persistP1Sessions(map: Record<string, string>) {
+  try {
+    localStorage.setItem(STORAGE_P1_SESSIONS, JSON.stringify(map))
+  } catch {}
+}
 
 function loadStoredBotId(): string {
   try {
@@ -308,14 +334,30 @@ interface ChatStreamState {
   discardQueue: (sessionId: string) => Promise<string[]>
   drainSessionQueue: (sessionId: string) => Promise<void>
 
+  // P1 双空间独立 session_id 映射（按 flow:<bot> / studio:<project>:<bot|__default_manager__> 隔离）
+  p1SessionsByScope: Record<string, string>
+  getOrCreateP1SessionId: (params: {
+    workspaceMode: P1WorkspaceMode
+    projectId?: string | null
+    botId?: string | null
+  }) => string
+  resetP1SessionId: (params: {
+    workspaceMode: P1WorkspaceMode
+    projectId?: string | null
+    botId?: string | null
+  }) => string
+
   sendMessage: (
     question: string,
     options?: {
       lockedConfig?: LockedQueueConfig
       isSteer?: boolean
       targetSessionId?: string
-      targetBotId?: string
+      targetBotId?: string | null
       targetProjectId?: string | null
+      workspaceMode?: P1WorkspaceMode | null
+      useDefaultManager?: boolean
+      permissionMode?: P1ChatPermissionMode | null
     },
   ) => Promise<void>
   stopStream: (botId?: string, reason?: 'manual' | 'jump') => void
@@ -325,6 +367,7 @@ interface ChatStreamState {
 const initialBotId = loadStoredBotId()
 const initialSessionsByBot = loadStoredSessions()
 const initialSessionId = initialSessionsByBot[initialBotId] ?? defaultSessionForBot(initialBotId)
+const initialP1SessionsByScope = loadStoredP1Sessions()
 
 export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   models: [],
@@ -1126,6 +1169,37 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   queuesBySession: {},
   activeSessionByRun: {},
   abortReasonByBot: {},
+  p1SessionsByScope: initialP1SessionsByScope,
+
+  getOrCreateP1SessionId: (params) => {
+    const scopeKey = buildP1SessionScopeKey(params)
+    const existing = get().p1SessionsByScope[scopeKey]
+    if (existing) return existing
+    const nextId = generateP1SessionId(
+      params.workspaceMode,
+      params.workspaceMode === 'studio' ? params.projectId : params.botId,
+    )
+    const nextMap = { ...get().p1SessionsByScope, [scopeKey]: nextId }
+    persistP1Sessions(nextMap)
+    set({ p1SessionsByScope: nextMap })
+    return nextId
+  },
+
+  resetP1SessionId: (params) => {
+    const scopeKey = buildP1SessionScopeKey(params)
+    const nextId = generateP1SessionId(
+      params.workspaceMode,
+      params.workspaceMode === 'studio' ? params.projectId : params.botId,
+    )
+    const nextMap = { ...get().p1SessionsByScope, [scopeKey]: nextId }
+    persistP1Sessions(nextMap)
+    set(s => ({
+      p1SessionsByScope: nextMap,
+      loadedSessions: { ...s.loadedSessions, [nextId]: true },
+      messages: { ...s.messages, [nextId]: [] },
+    }))
+    return nextId
+  },
 
   loadSessionQueue: async (sessionId) => {
     try {
@@ -1435,12 +1509,36 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       controllers,
       sessionOverrideBySession,
     } = get()
-    const botId = options?.targetBotId ?? activeBotId
-    const sessionId = options?.targetSessionId ?? curActiveSessionId
-    const activeProjectId = options?.targetProjectId !== undefined ? options.targetProjectId : curActiveProjectId
-    if (!question.trim() || (!options?.targetSessionId && chatMode !== 'single') || controllers[botId]) return
+    const explicitWorkspaceMode: P1WorkspaceMode | null =
+      options?.workspaceMode === 'flow' || options?.workspaceMode === 'studio'
+        ? options.workspaceMode
+        : null
+    const isExplicitP1 = explicitWorkspaceMode !== null
 
-    if (/^\/compact(\s+.*)?$/i.test(question.trim())) {
+    const activeProjectId = explicitWorkspaceMode === 'flow'
+      ? null
+      : (options?.targetProjectId !== undefined ? options.targetProjectId : curActiveProjectId)
+
+    const useDefaultManager = explicitWorkspaceMode === 'studio'
+      && (options?.useDefaultManager === true || options?.targetBotId === null)
+    const resolvedBotId = useDefaultManager
+      ? null
+      : (options?.targetBotId ?? activeBotId)
+    // Run-key isolates per-bot concurrency even when Studio omits bot_id (default_manager_bot)
+    const runBotKey = resolvedBotId ?? `studio:${activeProjectId ?? 'unknown'}:default-manager`
+
+    const sessionId = options?.targetSessionId
+      ?? (isExplicitP1
+        ? get().getOrCreateP1SessionId({
+            workspaceMode: explicitWorkspaceMode,
+            projectId: activeProjectId,
+            botId: resolvedBotId,
+          })
+        : curActiveSessionId)
+
+    if (!question.trim() || (!options?.targetSessionId && !isExplicitP1 && chatMode !== 'single') || controllers[runBotKey]) return
+
+    if (!isExplicitP1 && /^\/compact(\s+.*)?$/i.test(question.trim())) {
       await get().compactSession(sessionId, 'manual')
       return
     }
@@ -1448,14 +1546,16 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     // P0-1 v1.1 L3 & B2-1：若从队列唤醒则使用入队瞬间锁定的配置；否则快照当前会话配置
     const sessionOverride = sessionOverrideBySession[sessionId]
     const botState = useBotStore.getState()
-    const botRec =
-      (activeProjectId ? botState.projectBotsByProject[activeProjectId]?.find(b => b.id === botId) : undefined)
-      ?? botState.bots.find(b => b.id === botId)
+    const botRec = resolvedBotId
+      ? ((activeProjectId ? botState.projectBotsByProject[activeProjectId]?.find(b => b.id === resolvedBotId) : undefined)
+        ?? botState.bots.find(b => b.id === resolvedBotId))
+      : undefined
     const botIsCli = !!botRec?.cli_agent
     const projRec = activeProjectId ? get().projects.find(p => p.id === activeProjectId) : undefined
-    const effectiveSinglePermission = activeProjectId
-      ? (get().permissionOverridden ? permissionMode : (projRec?.permission_level ?? permissionMode))
-      : 'ask'
+    const effectiveSinglePermission: P1ChatPermissionMode = options?.permissionMode
+      ?? (activeProjectId
+        ? (get().permissionOverridden ? permissionMode : (projRec?.permission_level ?? permissionMode))
+        : 'ask')
     let selectedModel = baseSelectedModel
     let channelOverride = sessionOverride?.channel ?? null
     let cliAgentOverride = channelOverride === 'local_cli' ? (sessionOverride?.cliAgent ?? null) : null
@@ -1481,22 +1581,29 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       isSteer: !!options?.isSteer,
       time: nowTime(),
     }
-    const botMsg: LiveMessage = { id: makeId(), kind: 'bot', botId, text: '', isStreaming: true, time: nowTime() }
+    const botMsg: LiveMessage = {
+      id: makeId(),
+      kind: 'bot',
+      botId: resolvedBotId ?? undefined,
+      text: '',
+      isStreaming: true,
+      time: nowTime(),
+    }
     const ctrl = new AbortController()
     let hadDone = false
     let hadError = false
     set(s => ({
       loadedSessions: { ...s.loadedSessions, [sessionId]: true },
       messages: { ...s.messages, [sessionId]: [...(s.messages[sessionId] ?? []), userMsg, botMsg] },
-      phase: { ...s.phase, [botId]: 'thinking' },
-      toolDetail: { ...s.toolDetail, [botId]: '' },
-      controllers: { ...s.controllers, [botId]: ctrl },
-      activeSessionByRun: { ...s.activeSessionByRun, [botId]: sessionId },
-      abortReasonByBot: { ...s.abortReasonByBot, [botId]: undefined },
+      phase: { ...s.phase, [runBotKey]: 'thinking' },
+      toolDetail: { ...s.toolDetail, [runBotKey]: '' },
+      controllers: { ...s.controllers, [runBotKey]: ctrl },
+      activeSessionByRun: { ...s.activeSessionByRun, [runBotKey]: sessionId },
+      abortReasonByBot: { ...s.abortReasonByBot, [runBotKey]: undefined },
     }))
 
     function updateRun(update: (s: ChatStreamState) => Partial<ChatStreamState>) {
-      set(s => s.controllers[botId] === ctrl && !ctrl.signal.aborted ? update(s) : s)
+      set(s => s.controllers[runBotKey] === ctrl && !ctrl.signal.aborted ? update(s) : s)
     }
 
     function updateMessage(s: ChatStreamState, update: (m: LiveMessage) => LiveMessage) {
@@ -1507,49 +1614,74 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     function finish(patch: Partial<LiveMessage>) {
       updateRun(s => ({
         messages: updateMessage(s, m => ({ ...m, ...patch, isStreaming: false })),
-        phase: { ...s.phase, [botId]: patch.error ? 'error' : 'idle' },
-        toolDetail: { ...s.toolDetail, [botId]: '' },
-        controllers: { ...s.controllers, [botId]: null },
+        phase: { ...s.phase, [runBotKey]: patch.error ? 'error' : 'idle' },
+        toolDetail: { ...s.toolDetail, [runBotKey]: '' },
+        controllers: { ...s.controllers, [runBotKey]: null },
       }))
     }
 
     const activeSessMeta = get().sessions.find(it => it.session_id === sessionId)
-    const wtChoice = !activeSessMeta?.worktree_path && activeProjectId
+    const wtChoice = !isExplicitP1 && !activeSessMeta?.worktree_path && activeProjectId
       ? get().worktreeChoiceBySession[sessionId]
       : undefined
 
+    const streamRequest: ChatStreamRequest = isExplicitP1
+      ? sanitizeP1ChatStreamRequest({
+          question,
+          session_id: sessionId,
+          workspace_mode: explicitWorkspaceMode,
+          bot_id: resolvedBotId ?? undefined,
+          project_id: explicitWorkspaceMode === 'studio' ? activeProjectId : undefined,
+          permission_mode: effectiveSinglePermission,
+          mode: 'single',
+          model_id: selectedModel,
+          channel_override: channelOverride === 'api' ? 'api' : null,
+          reasoning_effort: reasoningEffort,
+          is_steer: !!options?.isSteer,
+        })
+      : {
+          question,
+          session_id: sessionId,
+          bot_id: resolvedBotId ?? activeBotId,
+          project_id: activeProjectId ?? undefined,
+          // Keep workspace_mode omitted in legacy P0 chat to guarantee 100% zero regression
+          permission_mode: effectiveSinglePermission,
+          mode: 'single',
+          model_id: selectedModel,
+          channel_override: channelOverride,
+          cli_agent_override: cliAgentOverride,
+          reasoning_effort: reasoningEffort,
+          is_steer: !!options?.isSteer,
+          worktree_mode: wtChoice?.mode ?? null,
+          worktree_path: wtChoice?.mode === 'existing' ? (wtChoice.path ?? null) : null,
+          worktree_branch: wtChoice?.mode === 'new' ? (wtChoice.branch ?? null) : null,
+          // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
+          system_prompt: null,
+        }
+
     await streamChat(
-      {
-        question,
-        session_id: sessionId,
-        bot_id: botId,
-        project_id: activeProjectId ?? undefined,
-        workspace_mode: activeProjectId ? 'studio' : 'flow',
-        permission_mode: effectiveSinglePermission,
-        mode: 'single',
-        model_id: selectedModel,
-        channel_override: channelOverride,
-        cli_agent_override: cliAgentOverride,
-        reasoning_effort: reasoningEffort,
-        is_steer: !!options?.isSteer,
-        worktree_mode: wtChoice?.mode ?? null,
-        worktree_path: wtChoice?.mode === 'existing' ? (wtChoice.path ?? null) : null,
-        worktree_branch: wtChoice?.mode === 'new' ? (wtChoice.branch ?? null) : null,
-        // P1：不从前端硬编码人设，交由后端读取 data/bots/{bot_id}/SOUL.md + MEMORY.md
-        system_prompt: null,
-      },
+      streamRequest,
       {
         onStatus: e => updateRun(s => ({
-          phase: { ...s.phase, [botId]: e.phase },
-          toolDetail: { ...s.toolDetail, [botId]: e.phase === 'tool_running' ? e.detail ?? '' : '' },
+          phase: { ...s.phase, [runBotKey]: e.phase },
+          toolDetail: { ...s.toolDetail, [runBotKey]: e.phase === 'tool_running' ? e.detail ?? '' : '' },
+          ...(e.bot_id ? { messages: updateMessage(s, m => (m.botId ? m : { ...m, botId: e.bot_id ?? undefined })) } : {}),
         })),
         onDelta: e => updateRun(s => ({
-          phase: { ...s.phase, [botId]: 'responding' },
-          messages: updateMessage(s, m => ({ ...m, text: m.text + e.text })),
+          phase: { ...s.phase, [runBotKey]: 'responding' },
+          messages: updateMessage(s, m => ({
+            ...m,
+            botId: m.botId ?? e.bot_id ?? undefined,
+            text: m.text + e.text,
+          })),
         })),
         onTrace: e => {
           updateRun(s => ({
-            messages: updateMessage(s, m => ({ ...m, traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)] })),
+            messages: updateMessage(s, m => ({
+              ...m,
+              botId: m.botId ?? e.bot_id ?? undefined,
+              traceSteps: [...(m.traceSteps ?? []), toTraceStep(e.item)],
+            })),
           }))
           if (activeProjectId) get().bumpStudioMonitorTick()
         },
@@ -1558,7 +1690,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             const card: LiveMessage = {
               id: `apr-${e.approval_id}`,
               kind: 'approval',
-              botId,
+              botId: e.bot_id ?? resolvedBotId ?? activeBotId,
               text: '',
               time: nowTime(),
               approvalId: e.approval_id,
@@ -1575,8 +1707,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
               ? [...list.slice(0, idx), card, ...list.slice(idx)]
               : [...list, card]
             return {
-              phase: { ...s.phase, [botId]: 'tool_running' },
-              toolDetail: { ...s.toolDetail, [botId]: `等待审批 · ${e.tool}` },
+              phase: { ...s.phase, [runBotKey]: 'tool_running' },
+              toolDetail: { ...s.toolDetail, [runBotKey]: `等待审批 · ${e.tool}` },
               messages: { ...s.messages, [sessionId]: updated },
             }
           })
@@ -1604,7 +1736,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             const card: LiveMessage = {
               id: `prop-${e.proposal.proposal_id}`,
               kind: 'bot_proposal',
-              botId: e.bot_id ?? botId,
+              botId: e.bot_id ?? resolvedBotId ?? activeBotId,
               text: e.proposal.title,
               time: nowTime(),
               proposal: e.proposal,
@@ -1667,9 +1799,30 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           })
           void get().loadSessionQueue(sessionId)
         },
+        onHttpError: p1Err => {
+          // Pre-stream HTTP non-2xx JSON error (top-level { code, message })
+          hadError = true
+          finish({
+            error: {
+              message: p1Err.userHint,
+              retryable: p1Err.retryable,
+              code: p1Err.code,
+              source: 'http',
+              httpStatus: p1Err.status,
+            },
+          })
+          if (!isExplicitP1) {
+            void useInboxStore.getState().loadInbox()
+          }
+          if (activeProjectId) get().bumpStudioMonitorTick()
+        },
         onDone: e => {
           hadDone = true
-          finish({ text: e.answer, ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}) })
+          finish({
+            botId: e.bot_id ?? resolvedBotId ?? undefined,
+            text: e.answer,
+            ...(e.trace?.length ? { traceSteps: e.trace.map(toTraceStep) } : {}),
+          })
           if (typeof e.context_used_tokens === 'number' && typeof e.context_limit_tokens === 'number') {
             const limitTok = Math.max(1, e.context_limit_tokens)
             const usedTok = Math.max(0, e.context_used_tokens)
@@ -1684,7 +1837,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
             set(s => ({
               contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: metrics },
             }))
-            if (usedTok / limitTok >= 0.9 && !get().compactingBySession[sessionId]) {
+            if (!isExplicitP1 && usedTok / limitTok >= 0.9 && !get().compactingBySession[sessionId]) {
               void get().compactSession(sessionId, 'auto')
             }
           } else {
@@ -1694,17 +1847,30 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
               contextUsageBySession: { ...s.contextUsageBySession, [sessionId]: est },
             }))
           }
-          void get().loadSessions()
-          if (activeProjectId && wtChoice?.mode === 'new') {
-            void get().loadProjectWorktrees(activeProjectId)
+          if (!isExplicitP1) {
+            void get().loadSessions()
+            if (activeProjectId && wtChoice?.mode === 'new') {
+              void get().loadProjectWorktrees(activeProjectId)
+            }
+            void useInboxStore.getState().loadInbox()
           }
-          void useInboxStore.getState().loadInbox()
           if (activeProjectId) get().bumpStudioMonitorTick()
         },
         onError: e => {
+          // Post-stream SSE `event: error` (or network/interrupted): preserve displayed deltas and stop loading
           hadError = true
-          finish({ error: { message: e.message, retryable: !!e.retryable } })
-          void useInboxStore.getState().loadInbox()
+          finish({
+            error: {
+              message: e.message,
+              retryable: !!e.retryable,
+              code: e.code,
+              source: e.source ?? 'sse',
+              httpStatus: e.httpStatus,
+            },
+          })
+          if (!isExplicitP1) {
+            void useInboxStore.getState().loadInbox()
+          }
           if (activeProjectId) get().bumpStudioMonitorTick()
         },
       },
@@ -1713,9 +1879,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
     finish({})
 
-    if (hadDone && !hadError && !ctrl.signal.aborted) {
+    if (!isExplicitP1 && hadDone && !hadError && !ctrl.signal.aborted) {
       void get().drainSessionQueue(sessionId)
-    } else if (hadError) {
+    } else if (!isExplicitP1 && hadError) {
       const curQ = get().queuesBySession[sessionId]
       if (curQ && curQ.items.length > 0) {
         const errReason = '上一轮执行出错，已自动暂停后续排队指令以防误消耗额度'

@@ -1181,10 +1181,6 @@
     width: calc(var(--spacing) * 56);
   }
 
-  .w-60 {
-    width: calc(var(--spacing) * 60);
-  }
-
   .w-64 {
     width: calc(var(--spacing) * 64);
   }
@@ -1287,10 +1283,6 @@
 
   .max-w-\[78px\] {
     max-width: 78px;
-  }
-
-  .max-w-\[80\%\] {
-    max-width: 80%;
   }
 
   .max-w-\[85\%\] {
