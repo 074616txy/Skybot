@@ -117,7 +117,7 @@ export function RightDock() {
                   <div className="p-4 rounded-xl bg-[#121418]/70 border border-dashed border-white/[0.1] text-center">
                     <FolderTree size={20} className="mx-auto text-[#8CC8FF]/70 mb-2" />
                     <div className="text-[12.5px] font-medium text-zinc-200">项目文件树插槽已就绪</div>
-                    <div className="text-[11.5px] text-zinc-500 mt-1 leading-relaxed">
+                    <div className="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">
                       旧版挤在会话列表底部的目录树已迁出至此，后续阶段将在此直接浏览代码文件与快速 @ 引用。
                     </div>
                   </div>
@@ -126,7 +126,7 @@ export function RightDock() {
                 <div className="p-4 rounded-xl bg-[#121418]/70 border border-dashed border-white/[0.1] text-center">
                   <FileCode2 size={20} className="mx-auto text-[#8CC8FF]/70 mb-2" />
                   <div className="text-[12.5px] font-medium text-zinc-200">Git Diff 与代码变更抽屉</div>
-                  <div className="text-[11.5px] text-zinc-500 mt-1 leading-relaxed">
+                  <div className="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">
                     按需展开查看当前项目的代码改动、分支状态与终端输出，不再常驻挤占主画布。
                   </div>
                 </div>
@@ -134,7 +134,7 @@ export function RightDock() {
                 <div className="p-4 rounded-xl bg-[#121418]/70 border border-dashed border-white/[0.1] text-center">
                   <Sparkles size={20} style={{ color: accentColor }} className="mx-auto opacity-75 mb-2" />
                   <div className="text-[12.5px] font-medium text-zinc-200">{activeDockMeta.label}</div>
-                  <div className="text-[11.5px] text-zinc-500 mt-1 leading-relaxed">
+                  <div className="text-[11.5px] text-zinc-400 mt-1 leading-relaxed">
                     通用右侧抽屉标准插槽已就绪，点击右侧停靠栏图标可随时展开或收起。
                   </div>
                 </div>
@@ -148,7 +148,7 @@ export function RightDock() {
       <aside
         data-right-dock-bar="true"
         aria-label="右侧停靠栏"
-        className="w-[40px] h-full bg-[#121418] border-l border-white/[0.08] flex flex-col items-center py-3 gap-2 select-none shrink-0"
+        className="w-[40px] h-full bg-[#161920] border-l border-white/[0.08] flex flex-col items-center py-3 gap-2 select-none shrink-0"
       >
         {dockItems.map(item => {
           const active = rightDockOpen && rightDockSlot === item.id
@@ -164,7 +164,7 @@ export function RightDock() {
               className={`w-7 h-7 rounded-[8px] border flex items-center justify-center transition-all cursor-pointer ${
                 active
                   ? ''
-                  : 'border-transparent text-zinc-500 hover:text-[#DCE4F2] hover:bg-white/[0.06]'
+                  : 'border-transparent text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.06]'
               }`}
             >
               {item.icon}

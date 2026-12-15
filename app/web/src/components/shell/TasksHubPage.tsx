@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Check,
   CheckCircle2,
@@ -42,6 +42,86 @@ interface LocalTaskItem {
   recurrence: RecurrenceRule
   createdAt: string
   steps?: PanoramaStep[]
+}
+
+interface ApiTaskStep {
+  step_id: string
+  title: string
+  agent_id: string
+  agent_name: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+}
+
+interface ApiTaskRecord {
+  id: string
+  title: string
+  description: string
+  space: 'flow' | 'studio'
+  status: 'pending' | 'running' | 'info' | 'done'
+  category: 'goal' | 'task' | 'approval' | 'report'
+  cron_expr?: string | null
+  created_at: string
+  updated_at: string
+  subtasks?: ApiTaskStep[]
+}
+
+interface ApiTasksResponse {
+  items?: ApiTaskRecord[]
+}
+
+const STEP_COLORS = ['#8CE0C3', '#9D8CFF', '#8CC8FF', '#F4A261', '#DCE4F2']
+
+function mapApiTaskStatus(status: ApiTaskRecord['status']): LocalTaskItem['status'] {
+  if (status === 'pending') return 'needs_you'
+  if (status === 'running') return 'in_progress'
+  if (status === 'done') return 'done'
+  return 'fyi'
+}
+
+function mapApiCronToRecurrence(cron?: string | null): RecurrenceRule {
+  if (!cron) return 'none'
+  const parts = cron.trim().split(/\s+/)
+  if (parts.length >= 5 && parts[4] !== '*') return 'weekly'
+  return 'daily'
+}
+
+function formatTaskTime(isoStr?: string): string {
+  if (!isoStr) return '刚刚'
+  const ts = Date.parse(isoStr)
+  if (Number.isNaN(ts)) return isoStr
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000))
+  if (diffMin < 1) return '刚刚'
+  if (diffMin < 60) return `${diffMin}分钟前`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}小时前`
+  return new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+}
+
+function mapApiTaskToLocal(task: ApiTaskRecord): LocalTaskItem {
+  const steps: PanoramaStep[] | undefined =
+    Array.isArray(task.subtasks) && task.subtasks.length > 0
+      ? task.subtasks.map((st, idx) => ({
+          id: st.step_id || `${task.id}-step-${idx}`,
+          title: st.title,
+          agentName: st.agent_name || st.agent_id || '助手',
+          agentInitials: (st.agent_name || st.agent_id || '助').slice(0, 1).toUpperCase(),
+          agentColor: STEP_COLORS[idx % STEP_COLORS.length],
+          status: st.status === 'done' ? 'done' : st.status === 'running' ? 'running' : 'pending',
+        }))
+      : undefined
+
+  return {
+    id: task.id,
+    space: task.space,
+    title: task.title,
+    summary: task.description || (task.category === 'approval' ? '待确认审批事项' : '已持久化事项'),
+    status: mapApiTaskStatus(task.status),
+    dispatched: task.category !== 'task' || Boolean(steps && steps.length > 0),
+    assignee: steps?.[0]?.agentName || (task.space === 'studio' ? '工程大管家' : '随行助手'),
+    recurrence: mapApiCronToRecurrence(task.cron_expr),
+    createdAt: formatTaskTime(task.updated_at || task.created_at),
+    steps,
+  }
 }
 
 const DEFAULT_LOCAL_TASKS: LocalTaskItem[] = [
@@ -151,6 +231,23 @@ export function TasksHubPage({
   const accentBg = isStudio ? 'rgba(140, 200, 255, 0.14)' : 'rgba(140, 224, 195, 0.14)'
   const activeProject = studioProjects.find(p => p.project_id === selectedStudioProjectId) ?? studioProjects[0] ?? null
 
+  const fetchTasks = useCallback(async (space: 'flow' | 'studio') => {
+    try {
+      const res = await fetch(`/api/p1/tasks?space=${encodeURIComponent(space)}`)
+      if (!res.ok) return
+      const data = (await res.json()) as ApiTasksResponse
+      if (!Array.isArray(data.items)) return
+      const mapped = data.items.map(mapApiTaskToLocal)
+      setLocalTasks(prev => [...mapped, ...prev.filter(t => t.space !== space)])
+    } catch {
+      // 接口异常时回退本地兜底
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchTasks(workspaceMode)
+  }, [workspaceMode, fetchTasks])
+
   function flashToast(msg: string) {
     setToastMsg(msg)
     window.setTimeout(() => setToastMsg(prev => (prev === msg ? null : prev)), 2600)
@@ -161,8 +258,9 @@ export function TasksHubPage({
     if (!clean || submitting) return
     setSubmitting(true)
 
+    let createdFromApi: LocalTaskItem | null = null
     try {
-      await fetch('/api/p1/tasks', {
+      const res = await fetch('/api/p1/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -172,10 +270,14 @@ export function TasksHubPage({
           auto_dispatch: autoDispatch,
         }),
       })
+      if (res.ok) {
+        const saved = (await res.json()) as ApiTaskRecord
+        createdFromApi = mapApiTaskToLocal(saved)
+      }
     } catch {
       // graceful local fallback when backend endpoint is not yet live
     } finally {
-      const created: LocalTaskItem = {
+      const created: LocalTaskItem = createdFromApi ?? {
         id: `local-${Date.now()}`,
         space: workspaceMode,
         title: clean,
@@ -195,7 +297,7 @@ export function TasksHubPage({
             ]
           : undefined,
       }
-      setLocalTasks(prev => [created, ...prev])
+      setLocalTasks(prev => [created, ...prev.filter(t => t.id !== created.id)])
       setDraftTitle('')
       setSubmitting(false)
       flashToast(autoDispatch ? '已派发给助手后台执行' : '已保存为个人备忘')
@@ -295,8 +397,8 @@ export function TasksHubPage({
                 void handleCreateTask(true)
               }
             }}
-            placeholder={isStudio ? '+ 先记一条工程任务或待审批工单，回车直接派发给工程大管家…' : '+ 先记一件事，或写下需求直接派发给随行助手后台执行…'}
-            className="flex-1 bg-transparent text-[13px] text-[#E8ECF4] placeholder:text-zinc-500 outline-none"
+            placeholder={isStudio ? '先记一条工程任务或待审批工单，回车直接派发给工程大管家…' : '先记一件事，或写下需求直接派发给随行助手后台执行…'}
+            className="flex-1 bg-transparent text-[13px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
           />
           <button
             type="button"
@@ -352,7 +454,7 @@ export function TasksHubPage({
       <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 flex flex-col gap-3">
         {viewMode === 'panorama' ? (
           panoramaTasks.length === 0 ? (
-            <div className="my-auto text-center py-12 text-zinc-500 text-[13px]">
+            <div className="my-auto text-center py-12 text-zinc-400 text-[13px]">
               当前空间暂无带拆解节点的复杂任务，可在上方输入需求并点击「派发执行」生成任务全景链。
             </div>
           ) : (
@@ -367,11 +469,11 @@ export function TasksHubPage({
                     <GitBranch size={14} style={{ color: accentColor }} className="shrink-0" />
                     <span className="text-[13.5px] font-semibold truncate">{task.title}</span>
                   </div>
-                  <span className="text-[11px] text-zinc-500 shrink-0">{task.createdAt}</span>
+                  <span className="text-[11px] text-zinc-400 shrink-0">{task.createdAt}</span>
                 </div>
 
-                {/* 横向节点连线视图 */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {/* 横向节点 SVG 连线视图 */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   {task.steps?.map((step, idx) => {
                     const badgeStyle = step.status === 'done'
                       ? 'bg-[#8CE0C3]/15 text-[#8CE0C3] border-[#8CE0C3]/35'
@@ -383,10 +485,23 @@ export function TasksHubPage({
                       : step.status === 'running'
                         ? '进行中'
                         : '待处理'
+                    const nextStep = task.steps?.[idx + 1]
+                    const isFlowing = step.status === 'running' || (step.status === 'done' && nextStep?.status === 'running')
+                    const lineColor = step.status === 'done'
+                      ? '#8CE0C3'
+                      : step.status === 'running'
+                        ? accentColor
+                        : 'rgba(220, 228, 242, 0.28)'
 
                     return (
-                      <div key={step.id} className="flex items-center gap-2 shrink-0">
-                        <div className="w-[216px] p-3 rounded-[12px] bg-[#121418] border border-white/[0.08] flex flex-col gap-2">
+                      <div key={step.id} className="flex items-center gap-1.5 shrink-0">
+                        <div
+                          className={`w-[216px] p-3 rounded-[12px] bg-[#121418] border flex flex-col gap-2 transition-colors ${
+                            step.status === 'running'
+                              ? 'border-[#8CC8FF]/40 shadow-[0_0_14px_rgba(140,200,255,0.12)]'
+                              : 'border-white/[0.08]'
+                          }`}
+                        >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span
@@ -405,7 +520,45 @@ export function TasksHubPage({
                         </div>
 
                         {idx < (task.steps?.length ?? 0) - 1 && (
-                          <div className="w-7 h-[2px] bg-gradient-to-r from-white/25 to-white/10 rounded-full shrink-0" />
+                          <svg
+                            width="36"
+                            height="18"
+                            viewBox="0 0 36 18"
+                            fill="none"
+                            aria-hidden="true"
+                            className="shrink-0 overflow-visible"
+                          >
+                            <line
+                              x1="2"
+                              y1="9"
+                              x2="28"
+                              y2="9"
+                              stroke={lineColor}
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeOpacity={isFlowing ? 0.45 : 0.65}
+                            />
+                            {isFlowing && (
+                              <line
+                                x1="2"
+                                y1="9"
+                                x2="28"
+                                y2="9"
+                                stroke={accentColor}
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeDasharray="6 10"
+                                className="skybot-svg-flow-pulse"
+                              />
+                            )}
+                            <path
+                              d="M25.5 5.5L31 9L25.5 12.5"
+                              stroke={isFlowing ? accentColor : lineColor}
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
                         )}
                       </div>
                     )
@@ -452,7 +605,7 @@ export function TasksHubPage({
                       value={replyDrafts[item.id] ?? ''}
                       onChange={e => setReplyDrafts(prev => ({ ...prev, [item.id]: e.target.value }))}
                       placeholder="补充一句说明（可选）…"
-                      className="flex-1 min-w-[180px] h-8 px-3 rounded-lg bg-[#121418] border border-white/[0.08] text-[12px] text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-[#DCE4F2]/40"
+                      className="flex-1 min-w-[180px] h-8 px-3 rounded-lg bg-[#121418] border border-white/[0.08] text-[12px] text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-[#DCE4F2]/40"
                     />
                     <button
                       type="button"
@@ -552,7 +705,7 @@ export function TasksHubPage({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1 border-t border-white/[0.05]">
+                <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-white/[0.05]">
                   <span>负责人：{task.assignee}</span>
                   <span className="inline-flex items-center gap-1">
                     <Clock size={11} />
@@ -563,7 +716,7 @@ export function TasksHubPage({
             ))}
 
             {spaceInboxItems.length === 0 && filteredLocalTasks.length === 0 && (
-              <div className="my-auto text-center py-14 text-zinc-500 text-[13px]">
+              <div className="my-auto text-center py-14 text-zinc-400 text-[13px]">
                 当前筛选条件下暂无事项，可在上方输入一条任务或派发给助手执行。
               </div>
             )}

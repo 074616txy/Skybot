@@ -56,7 +56,7 @@ export function P1SidebarShell({
         <div className="flex items-center gap-2 min-w-0">
           {icon}
           <span className="text-[13px] font-semibold text-[#E8ECF4] truncate">{title}</span>
-          <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">{count}</span>
+          <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">{count}</span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -184,7 +184,7 @@ export function P1SlideDrawer({
                   onClick={() => onTabChange(t.id)}
                   className={`px-3 py-1.5 rounded-lg text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                     active
-                      ? 'bg-[#262626] text-[#6EE7B7] border border-[#10B981]/35 font-medium'
+                      ? 'bg-[#262626] text-[#8CE0C3] border border-[#8CE0C3]/35 font-medium'
                       : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#1E1E22] border border-transparent'
                   }`}
                 >
@@ -262,7 +262,7 @@ export function P1ModalShell({
             disabled={busy}
             onClick={onClose}
             aria-label="关闭弹窗"
-            className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-[#262626] transition-colors cursor-pointer shrink-0"
+            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-[#262626] transition-colors cursor-pointer shrink-0"
           >
             <X size={16} />
           </button>
@@ -303,7 +303,7 @@ export function P1EmptyState({
         {icon}
       </div>
       <div className="text-[13.5px] font-medium text-zinc-200">{title}</div>
-      <p className="text-[12px] text-zinc-500 leading-relaxed mt-1.5">{description}</p>
+      <p className="text-[12px] text-zinc-400 leading-relaxed mt-1.5">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   )
@@ -361,13 +361,13 @@ export function P1BotPresetCreator({
     })
   }
 
-  const focusBorder = accent === 'emerald' ? 'focus:border-[#10B981]/60' : 'focus:border-cyan-500/60'
+  const focusBorder = accent === 'emerald' ? 'focus:border-[#8CE0C3]/60' : 'focus:border-[#8CC8FF]/60'
   const activeTag = accent === 'emerald'
-    ? 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]'
-    : 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
+    ? 'bg-[#8CE0C3]/15 border-[#8CE0C3]/45 text-[#8CE0C3]'
+    : 'bg-[#8CC8FF]/15 border-[#8CC8FF]/45 text-[#8CC8FF]'
   const primaryBtn = accent === 'emerald'
-    ? 'bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A]'
-    : 'bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A]'
+    ? 'bg-[#8CE0C3] hover:bg-[#7AD3B4] text-[#121418]'
+    : 'bg-[#8CC8FF] hover:bg-[#78BAFA] text-[#121418]'
 
   return (
     <form onSubmit={handleFormSubmit} className="flex flex-col gap-4">
@@ -388,7 +388,7 @@ export function P1BotPresetCreator({
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-medium text-zinc-300 inline-flex items-center gap-1.5">
-              <Sparkles size={12.5} className={accent === 'emerald' ? 'text-[#10B981]' : 'text-cyan-400'} />
+              <Sparkles size={12.5} className={accent === 'emerald' ? 'text-[#8CE0C3]' : 'text-[#8CC8FF]'} />
               <span>角色预设快捷标签</span>
             </span>
             <button

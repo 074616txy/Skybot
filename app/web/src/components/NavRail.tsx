@@ -137,8 +137,25 @@ export function PlacesRail({
         className="w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden z-40"
         aria-label="全局导航轨"
       >
-        {/* 1. 顶部：双空间竖向流体拉伸开关 */}
-        <div className="shrink-0 pt-0.5">
+        {/* 1. 顶部：Skybot IP 品牌锚点 + 双空间竖向流体拉伸开关 */}
+        <div className="flex flex-col items-center gap-3 shrink-0">
+          <button
+            type="button"
+            data-skybot-ip-brand="true"
+            aria-label="Skybot 首页"
+            onClick={() => setActiveView('chat')}
+            onMouseEnter={e => showTooltip(e, 'Skybot')}
+            onMouseLeave={hideTooltip}
+            className="w-[42px] h-[42px] flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DCE4F2]/50 rounded-xl"
+          >
+            <img
+              src="/skybot-ip.png"
+              alt="Skybot"
+              draggable={false}
+              className="w-[42px] h-[42px] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] hover:scale-105 transition-transform duration-200 select-none"
+            />
+          </button>
+
           <VerticalMorphingToggle />
         </div>
 

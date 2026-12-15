@@ -252,7 +252,7 @@ export function AccountStatusPopover({
       <div className="px-3.5 py-2 flex-1 min-h-0 flex flex-col">
         <div className="flex items-center justify-between mb-1.5 shrink-0">
           <span className="text-[10.5px] font-medium text-zinc-400">多 Agent 算力余量</span>
-          <span className="text-[10px] text-zinc-500">滚轮查看更多</span>
+          <span className="text-[10px] text-zinc-400">滚轮查看更多</span>
         </div>
 
         <div
@@ -268,7 +268,7 @@ export function AccountStatusPopover({
                     {row.name}
                   </span>
                 </div>
-                <span className="text-[10px] text-zinc-500 shrink-0 tabular-nums">
+                <span className="text-[10px] text-zinc-400 shrink-0 tabular-nums">
                   {row.resetHint}
                 </span>
               </div>
@@ -341,7 +341,7 @@ export function AccountStatusPopover({
             className="h-7 px-1.5 rounded-[7px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-[10.5px] text-zinc-300 hover:text-[#DCE4F2] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
           >
             <FolderOpen size={11.5} />
-            <span className="truncate">工作区日志</span>
+            <span className="truncate">本地工作区与日志</span>
           </button>
 
           <button
@@ -406,7 +406,12 @@ export function ShortcutsQuickModal() {
         if (e.target === e.currentTarget) setOpen(false)
       }}
     >
-      <div className="w-full max-w-[400px] rounded-[14px] bg-[#222630] border border-white/[0.1] shadow-2xl overflow-hidden text-[#E8ECF4]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="快捷键速查"
+        className="w-full max-w-[400px] rounded-[14px] bg-[#222630] border border-white/[0.1] shadow-2xl overflow-hidden text-[#E8ECF4]"
+      >
         <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold">
             <Keyboard size={15} className="text-[#DCE4F2]" />

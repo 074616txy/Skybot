@@ -214,7 +214,7 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-zinc-500">
+          <span className="text-[11px] text-zinc-400">
             {activeEtag ? '已同步' : '待首次保存'}
           </span>
           <button
@@ -279,7 +279,7 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {(docs?.topics ?? []).length === 0 ? (
-              <span className="text-[11.5px] text-zinc-500">暂无主题笔记，可在上方输入名称新建。</span>
+              <span className="text-[11.5px] text-zinc-400">暂无主题笔记，可在上方输入名称新建。</span>
             ) : (
               (docs?.topics ?? []).map(tp => (
                 <button
@@ -302,17 +302,17 @@ export function P1BotDocsPanel({ target }: { target: P1BotTarget }) {
       )}
 
       {tab === 'topics' && !selectedTopic ? (
-        <div className="flex-1 rounded-xl bg-[#0A0A0A] border border-[#262626] flex items-center justify-center text-[12px] text-zinc-500 p-6 text-center">
+        <div className="flex-1 rounded-xl bg-[#0A0A0A] border border-[#262626] flex items-center justify-center text-[12px] text-zinc-400 p-6 text-center">
           请在上方选择一个主题笔记，或输入名称新建
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2">
           <div className="flex items-center justify-between text-[11.5px] text-zinc-400 shrink-0">
             <span className="inline-flex items-center gap-1.5">
-              <FileText size={12} className="text-zinc-500" />
+              <FileText size={12} className="text-zinc-400" />
               {tab === 'soul' ? 'SOUL.md · 角色与人设' : tab === 'memory' ? 'MEMORY.md · 长期记忆' : `主题笔记 · ${selectedTopic}`}
             </span>
-            <span className={isDirty ? 'text-[#F59E0B]' : 'text-zinc-500'}>
+            <span className={isDirty ? 'text-[#F59E0B]' : 'text-zinc-400'}>
               {isDirty ? '有未保存修改' : '已保存'}
             </span>
           </div>

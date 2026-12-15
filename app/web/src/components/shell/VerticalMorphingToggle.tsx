@@ -37,7 +37,8 @@ export function VerticalMorphingToggle() {
     moved: boolean
   } | null>(null)
 
-  // Wheel throttle lock (220ms)
+  // Track ref for non-passive wheel listener & wheel throttle lock (220ms)
+  const trackRef = useRef<HTMLDivElement>(null)
   const lastWheelRef = useRef<number>(0)
 
   // Icon morphing phase (smooth mid-line handoff)
@@ -75,18 +76,30 @@ export function VerticalMorphingToggle() {
     if (next === 'studio') setStudioUnreadDot(false)
   }
 
-  function handleWheel(e: React.WheelEvent<HTMLDivElement>) {
-    e.preventDefault()
-    const now = Date.now()
-    if (now - lastWheelRef.current < 220) return
-    if (Math.abs(e.deltaY) < 4) return
-    lastWheelRef.current = now
-    if (e.deltaY > 0 && workspaceMode === 'flow') {
-      switchSpace('studio')
-    } else if (e.deltaY < 0 && workspaceMode === 'studio') {
-      switchSpace('flow')
+  useEffect(() => {
+    const el = trackRef.current
+    if (!el) return
+    function onWheel(e: WheelEvent) {
+      e.preventDefault()
+      const now = Date.now()
+      if (now - lastWheelRef.current < 220) return
+      if (Math.abs(e.deltaY) < 4) return
+      lastWheelRef.current = now
+      if (e.deltaY > 0 && workspaceMode === 'flow') {
+        setSpaceTransition('down')
+        setWorkspaceMode('studio')
+        setStudioUnreadDot(false)
+      } else if (e.deltaY < 0 && workspaceMode === 'studio') {
+        setSpaceTransition('up')
+        setWorkspaceMode('flow')
+        setFlowUnreadDot(false)
+      }
     }
-  }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+    }
+  }, [workspaceMode, setSpaceTransition, setWorkspaceMode, setFlowUnreadDot, setStudioUnreadDot])
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return
@@ -232,6 +245,7 @@ export function VerticalMorphingToggle() {
 
       {/* 竖向胶囊轨道：38px × 80px，圆角 19px */}
       <div
+        ref={trackRef}
         role="switch"
         aria-checked={isStudio}
         aria-label={isStudio ? '当前：Studio 工程舱（点击、滚轮或上拖切回 Flow）' : '当前：Flow 随行空间（点击、滚轮或下拖切往 Studio）'}
@@ -239,7 +253,6 @@ export function VerticalMorphingToggle() {
         data-vertical-space-toggle="true"
         data-space-mode={workspaceMode}
         title={isStudio ? 'Studio 工程舱 · 点击 / 滚轮 / 拖拽切回 Flow' : 'Flow 随行空间 · 点击 / 滚轮 / 拖拽切往 Studio'}
-        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

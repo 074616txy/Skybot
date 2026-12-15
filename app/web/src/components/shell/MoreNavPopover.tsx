@@ -77,6 +77,78 @@ export function MoreNavPopover({
     fromIndex: number
     overIndex: number
   } | null>(null)
+  const dragSessionRef = useRef<{
+    section: 'pinned' | 'unpinned'
+    fromIndex: number
+    overIndex: number
+    pointerId: number
+    startY: number
+    active: boolean
+  } | null>(null)
+  const suppressClickRef = useRef(false)
+
+  useEffect(() => {
+    function handlePointerMove(e: PointerEvent) {
+      const session = dragSessionRef.current
+      if (!session || e.pointerId !== session.pointerId) return
+      if (!session.active) {
+        if (Math.abs(e.clientY - session.startY) < 4) return
+        session.active = true
+        setDragState({
+          section: session.section,
+          fromIndex: session.fromIndex,
+          overIndex: session.overIndex,
+        })
+      }
+      const panel = panelRef.current
+      if (!panel) return
+      const rows = panel.querySelectorAll<HTMLElement>(`[data-nav-row-section="${session.section}"]`)
+      let nextOver = session.overIndex
+      rows.forEach((el, idx) => {
+        const rect = el.getBoundingClientRect()
+        if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          nextOver = idx
+        }
+      })
+      if (rows.length > 0) {
+        const firstRect = rows[0].getBoundingClientRect()
+        const lastRect = rows[rows.length - 1].getBoundingClientRect()
+        if (e.clientY < firstRect.top) nextOver = 0
+        else if (e.clientY > lastRect.bottom) nextOver = rows.length - 1
+      }
+      if (nextOver !== session.overIndex) {
+        session.overIndex = nextOver
+        setDragState({
+          section: session.section,
+          fromIndex: session.fromIndex,
+          overIndex: nextOver,
+        })
+      }
+    }
+
+    function finishPointerDrag(e: PointerEvent) {
+      const session = dragSessionRef.current
+      if (!session || e.pointerId !== session.pointerId) return
+      dragSessionRef.current = null
+      if (session.active) {
+        suppressClickRef.current = true
+        window.setTimeout(() => { suppressClickRef.current = false }, 0)
+        if (session.fromIndex !== session.overIndex) {
+          reorderNavItems(session.section, session.fromIndex, session.overIndex)
+        }
+      }
+      setDragState(null)
+    }
+
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', finishPointerDrag)
+    window.addEventListener('pointercancel', finishPointerDrag)
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', finishPointerDrag)
+      window.removeEventListener('pointercancel', finishPointerDrag)
+    }
+  }, [reorderNavItems])
 
   useEffect(() => {
     if (!open) return
@@ -114,31 +186,24 @@ export function MoreNavPopover({
     return (
       <div
         key={id}
-        draggable
-        onDragStart={e => {
-          e.dataTransfer.effectAllowed = 'move'
-          e.dataTransfer.setData('text/plain', id)
-          setDragState({ section, fromIndex: index, overIndex: index })
-        }}
-        onDragOver={e => {
-          if (!dragState || dragState.section !== section) return
-          e.preventDefault()
-          e.dataTransfer.dropEffect = 'move'
-          if (dragState.overIndex !== index) {
-            setDragState({ ...dragState, overIndex: index })
+        data-nav-row-section={section}
+        data-nav-row-index={index}
+        onPointerDown={e => {
+          if (e.button !== 0) return
+          const target = e.target as HTMLElement | null
+          if (target?.closest('[data-pin-toggle="true"]')) return
+          dragSessionRef.current = {
+            section,
+            fromIndex: index,
+            overIndex: index,
+            pointerId: e.pointerId,
+            startY: e.clientY,
+            active: false,
           }
         }}
-        onDrop={e => {
-          e.preventDefault()
-          if (dragState && dragState.section === section && dragState.fromIndex !== index) {
-            reorderNavItems(section, dragState.fromIndex, index)
-          }
-          setDragState(null)
-        }}
-        onDragEnd={() => setDragState(null)}
-        className={`group relative flex items-center gap-2 px-2 py-1.5 rounded-[8px] transition-all select-none ${
+        className={`group relative flex items-center gap-2 px-2 py-1.5 rounded-[8px] transition-all select-none touch-none ${
           isDraggingSelf
-            ? 'opacity-40 scale-[0.98]'
+            ? 'opacity-45 scale-[0.98] bg-white/[0.04]'
             : 'hover:bg-white/[0.06]'
         } ${
           isDragTarget
@@ -147,7 +212,7 @@ export function MoreNavPopover({
         }`}
       >
         <span
-          className="text-zinc-600 group-hover:text-zinc-400 cursor-grab active:cursor-grabbing shrink-0 -ml-0.5"
+          className="text-zinc-400 group-hover:text-zinc-200 cursor-grab active:cursor-grabbing shrink-0 -ml-0.5"
           title="按住拖拽排序"
         >
           <GripVertical size={12} />
@@ -156,6 +221,7 @@ export function MoreNavPopover({
         <button
           type="button"
           onClick={() => {
+            if (suppressClickRef.current) return
             onSelectNavItem(id)
             onClose()
           }}
@@ -171,6 +237,7 @@ export function MoreNavPopover({
         <div className="relative shrink-0">
           <button
             type="button"
+            data-pin-toggle="true"
             aria-label={isPinned ? `取消钉住${meta.label}` : `钉到左栏：${meta.label}`}
             onMouseEnter={() => setHoveredPinId(id)}
             onMouseLeave={() => setHoveredPinId(prev => (prev === id ? null : prev))}
@@ -213,9 +280,9 @@ export function MoreNavPopover({
       className="fixed z-[90] rounded-[12px] bg-[#222630] border border-white/[0.09] shadow-[0_18px_44px_rgba(0,0,0,0.68)] py-2 px-2 text-zinc-100 animate-more-unfold"
     >
       {/* 1. 顶部「已钉住区」 */}
-      <div className="px-2 pb-1 text-[10.5px] font-medium text-zinc-500 flex items-center justify-between">
+      <div className="px-2 pb-1 text-[10.5px] font-medium text-zinc-400 flex items-center justify-between">
         <span>已钉住</span>
-        <span className="tabular-nums text-[10px] text-zinc-600">拖拽排序</span>
+        <span className="tabular-nums text-[10px] text-zinc-400">拖拽排序</span>
       </div>
       <div className="flex flex-col gap-0.5">
         {pinnedNavIds.map((id, idx) => renderRow(id, 'pinned', idx))}
@@ -225,12 +292,12 @@ export function MoreNavPopover({
       <div className="my-2 border-t border-white/[0.08]" />
 
       {/* 2. 中部「未固定区」 */}
-      <div className="px-2 pb-1 text-[10.5px] font-medium text-zinc-500">
+      <div className="px-2 pb-1 text-[10.5px] font-medium text-zinc-400">
         更多功能
       </div>
       <div className="flex flex-col gap-0.5">
         {unpinnedNavIds.length === 0 ? (
-          <div className="px-2 py-2 text-[11px] text-zinc-500 text-center">
+          <div className="px-2 py-2 text-[11px] text-zinc-400 text-center">
             全部功能已钉到左栏
           </div>
         ) : (
@@ -259,7 +326,7 @@ export function MoreNavPopover({
             }`}
           >
             <span
-              className={`absolute top-[2px] w-[14px] h-[14px] rounded-full transition-transform ${
+              className={`absolute left-0 top-[2px] w-[14px] h-[14px] rounded-full transition-transform ${
                 showNotifications
                   ? 'translate-x-[16px] bg-[#121418]'
                   : 'translate-x-[2px] bg-zinc-300'

@@ -294,7 +294,7 @@ export function P1FlowWorkspace() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[12.5px] font-medium truncate">{bot.name}</div>
-                  <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                  <div className="text-[11px] text-zinc-400 truncate mt-0.5">
                     {bot.role || '个人随行助手'}
                   </div>
                 </div>
@@ -308,7 +308,7 @@ export function P1FlowWorkspace() {
       <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#121418] pt-9">
         {!selectedBot ? (
           <P1EmptyState
-            icon={<Bot size={20} className="text-[#10B981]" />}
+            icon={<Bot size={20} className="text-[#8CE0C3]" />}
             title={flowLoading || autoBootstrapping ? '正在为你准备随行助手…' : '开启你的随行对话'}
             description={
               storageError
@@ -320,7 +320,7 @@ export function P1FlowWorkspace() {
                 <button
                   type="button"
                   onClick={() => { setCreateErr(null); setCreateModalOpen(true) }}
-                  className="h-9 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="h-9 px-4 rounded-xl bg-[#8CE0C3] hover:bg-[#7AD3B4] text-[#121418] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Plus size={14} />
                   <span>新建个人助手</span>
@@ -337,7 +337,7 @@ export function P1FlowWorkspace() {
                 type="button"
                 data-flow-persona-drawer-btn="true"
                 onClick={() => { setDrawerTab('docs'); setDrawerOpen(true) }}
-                className="h-8 px-3 rounded-lg bg-[#10B981]/12 hover:bg-[#10B981]/22 border border-[#10B981]/35 text-[11.5px] font-medium text-[#6EE7B7] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-8 px-3 rounded-lg bg-[#8CE0C3]/15 hover:bg-[#8CE0C3]/25 border border-[#8CE0C3]/35 text-[11.5px] font-medium text-[#8CE0C3] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <FileText size={12.5} />
                 <span>人设与记忆</span>

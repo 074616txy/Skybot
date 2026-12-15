@@ -337,7 +337,7 @@ export const CommandPalette = memo(function CommandPalette() {
             }}
             onKeyDown={handleKeyDown}
             placeholder="跨 Flow 与 Studio 检索对话、事项与资料…"
-            className="flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-500 outline-none"
+            className="flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
           />
           {query && (
             <button
@@ -381,20 +381,20 @@ export const CommandPalette = memo(function CommandPalette() {
               )
             })}
             {loading && (
-              <span className="ml-auto text-[11px] text-zinc-500">检索中…</span>
+              <span className="ml-auto text-[11px] text-zinc-400">检索中…</span>
             )}
           </div>
         )}
 
         {/* 结果列表 */}
         <div className="max-h-[400px] overflow-y-auto py-2">
-          <div className="px-4 py-1 text-[11px] font-medium text-zinc-500 flex items-center justify-between">
+          <div className="px-4 py-1 text-[11px] font-medium text-zinc-400 flex items-center justify-between">
             <span>{hasQuery ? '匹配结果' : '最近访问'}</span>
             <span className="tabular-nums text-[10.5px]">{displayItems.length} 条</span>
           </div>
 
           {displayItems.length === 0 ? (
-            <div className="px-4 py-10 text-center text-[12.5px] text-zinc-500">
+            <div className="px-4 py-10 text-center text-[12.5px] text-zinc-400">
               未找到与「{query}」匹配的对话、事项或资料
             </div>
           ) : (
@@ -446,12 +446,12 @@ export const CommandPalette = memo(function CommandPalette() {
                         </span>
                       </div>
                       <div className="text-[11.5px] text-zinc-400 truncate mt-0.5 flex items-center gap-1">
-                        {item.kind === 'chat' && <MessageSquare size={10.5} className="shrink-0 text-zinc-500" />}
+                        {item.kind === 'chat' && <MessageSquare size={10.5} className="shrink-0 text-zinc-400" />}
                         <span className="truncate">{highlightText(item.summary, query)}</span>
                       </div>
                     </div>
 
-                    <span className="text-[10.5px] text-zinc-500 inline-flex items-center gap-1 shrink-0 tabular-nums">
+                    <span className="text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums">
                       <Clock size={10.5} />
                       <span>{item.relativeTime}</span>
                     </span>
@@ -463,7 +463,7 @@ export const CommandPalette = memo(function CommandPalette() {
         </div>
 
         {/* 底部键盘引导 */}
-        <div className="px-4 py-2 border-t border-white/[0.08] bg-[#1A1D24]/80 flex items-center justify-between text-[11px] text-zinc-500">
+        <div className="px-4 py-2 border-t border-white/[0.08] bg-[#1A1D24]/80 flex items-center justify-between text-[11px] text-zinc-400">
           <div className="flex items-center gap-3">
             <span><kbd className="px-1 rounded bg-[#222630] border border-white/[0.1] font-mono">↑↓</kbd> 移动</span>
             <span><kbd className="px-1 rounded bg-[#222630] border border-white/[0.1] font-mono">Enter</kbd> 直达目标</span>

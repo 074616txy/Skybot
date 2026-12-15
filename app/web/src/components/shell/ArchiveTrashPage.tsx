@@ -50,7 +50,7 @@ export function ArchiveTrashPage() {
 
       <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-2.5">
         {items.length === 0 ? (
-          <div className="my-auto text-center text-[13px] text-zinc-500 py-14">
+          <div className="my-auto text-center text-[13px] text-zinc-400 py-14">
             归档与回收站当前为空
           </div>
         ) : (
@@ -72,7 +72,7 @@ export function ArchiveTrashPage() {
                   </span>
                   <span className="text-[13px] font-medium truncate">{item.title}</span>
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">归档于 {item.archivedAt}</div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">归档于 {item.archivedAt}</div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">

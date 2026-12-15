@@ -25,7 +25,7 @@ export function RubberSearchInput({
 }: RubberSearchInputProps) {
   const [focused, setFocused] = useState(false)
   const [hovered, setHovered] = useState(false)
-  const [bounceKey, setBounceKey] = useState(0)
+  const [bouncing, setBouncing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const active = focused || hovered || value.length > 0
@@ -35,14 +35,14 @@ export function RubberSearchInput({
     : 'rgba(140, 224, 195, 0.22)'
 
   function triggerBounce() {
-    setBounceKey(k => k + 1)
+    setBouncing(true)
   }
 
   return (
     <div
-      key={bounceKey}
       data-rubber-search="true"
       data-rubber-space={workspaceMode}
+      onAnimationEnd={() => setBouncing(false)}
       onMouseEnter={() => {
         if (!hovered && !focused) triggerBounce()
         setHovered(true)
@@ -62,7 +62,7 @@ export function RubberSearchInput({
       }}
       className={`relative rounded-full border flex items-center gap-2 cursor-text ${
         active ? 'px-3' : 'px-2.5'
-      } ${bounceKey > 0 ? 'animate-rubber-bounce' : ''} ${className}`}
+      } ${bouncing ? 'animate-rubber-bounce' : ''} ${className}`}
     >
       <Search
         size={13.5}
@@ -85,7 +85,7 @@ export function RubberSearchInput({
         }}
         onBlur={() => setFocused(false)}
         placeholder={placeholder}
-        className="flex-1 min-w-0 bg-transparent text-[12px] text-[#E8ECF4] placeholder:text-zinc-500 outline-none"
+        className="flex-1 min-w-0 bg-transparent text-[12px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
       />
       {value && (
         <button
@@ -96,7 +96,7 @@ export function RubberSearchInput({
             onChange('')
             inputRef.current?.focus()
           }}
-          className="p-0.5 rounded-full text-zinc-500 hover:text-zinc-200 cursor-pointer shrink-0"
+          className="p-0.5 rounded-full text-zinc-400 hover:text-zinc-200 cursor-pointer shrink-0"
         >
           <X size={12} />
         </button>

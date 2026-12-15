@@ -45,7 +45,7 @@ function P1TraceBox({ steps }: { steps: NonNullable<LiveMessage['traceSteps']> }
         onClick={() => setOpen(v => !v)}
         className="w-full text-left flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#1C1C20] border border-[#262626] text-[11px] text-zinc-400 cursor-pointer"
       >
-        <Wrench size={11} className="text-zinc-500 shrink-0" />
+        <Wrench size={11} className="text-zinc-400 shrink-0" />
         <span className="flex-1">工具轨迹 · {steps.length} 步</span>
         <ChevronDown size={11} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -54,7 +54,7 @@ function P1TraceBox({ steps }: { steps: NonNullable<LiveMessage['traceSteps']> }
           {steps.map((s, idx) => (
             <div key={idx} className="text-[11px] font-mono text-zinc-400 flex items-start gap-2">
               <span className="text-cyan-300 shrink-0">{s.tool}</span>
-              <span className="text-zinc-500 flex-1 min-w-0 break-all">{s.args}</span>
+              <span className="text-zinc-400 flex-1 min-w-0 break-all">{s.args}</span>
               {s.durMs != null && <span className="text-zinc-600 shrink-0">{s.durMs}ms</span>}
             </div>
           ))}
@@ -210,8 +210,8 @@ export function P1ChatPane({
               <span
                 className={`text-[10.5px] px-2 py-0.5 rounded-full border shrink-0 ${
                   workspaceMode === 'flow'
-                    ? 'bg-[#10B981]/12 border-[#10B981]/35 text-[#6EE7B7]'
-                    : 'bg-cyan-500/12 border-cyan-500/35 text-cyan-300'
+                    ? 'bg-[#8CE0C3]/15 border-[#8CE0C3]/35 text-[#8CE0C3]'
+                    : 'bg-[#8CC8FF]/15 border-[#8CC8FF]/35 text-[#8CC8FF]'
                 }`}
               >
                 {workspaceMode === 'flow' ? '随行助手' : (projectName || '工程舱')}
@@ -230,7 +230,7 @@ export function P1ChatPane({
             aria-label="选择对话模型"
             value={modelOverride}
             onChange={e => setModelOverride(e.target.value)}
-            className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-[#10B981]/60 max-w-[168px]"
+            className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-[#8CE0C3]/60 max-w-[168px]"
           >
             <option value="">
               模型：默认{bot?.default_model ? ` (${bot.default_model})` : ''}
@@ -258,7 +258,7 @@ export function P1ChatPane({
             </select>
           ) : (
             <span className="hidden sm:inline-flex h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11px] text-zinc-400 items-center gap-1.5">
-              <Shield size={11.5} className="text-[#10B981]" />
+              <Shield size={11.5} className="text-[#8CE0C3]" />
               <span>仅对话不碰文件</span>
             </span>
           )}
@@ -327,7 +327,7 @@ export function P1ChatPane({
                   </span>
                   {msg.time && <span className="text-zinc-600">{msg.time}</span>}
                   {msg.isStreaming && (
-                    <span className="text-[11px] text-[#6EE7B7]">
+                    <span className="text-[11px] text-[#8CE0C3]">
                       {phase === 'tool_running'
                         ? (toolDetail ? `正在调用工具：${toolDetail}` : '正在调用工具…')
                         : phase === 'responding'
@@ -343,7 +343,7 @@ export function P1ChatPane({
                   <div className="px-4 py-3 rounded-2xl rounded-tl-sm bg-[#161616] border border-[#262626] text-[13.5px] text-zinc-100 whitespace-pre-wrap break-words leading-relaxed">
                     {msg.text || (msg.isStreaming ? '…' : '')}
                     {msg.isStreaming && (
-                      <span className="inline-block w-[2px] h-[13px] ml-1 bg-[#10B981] align-middle animate-pulse" />
+                      <span className="inline-block w-[2px] h-[13px] ml-1 bg-[#8CE0C3] align-middle animate-pulse" />
                     )}
                   </div>
                 )}
@@ -374,7 +374,7 @@ export function P1ChatPane({
                         <button
                           type="button"
                           onClick={handleResetSession}
-                          className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#10B981]/40 text-[11.5px] text-[#6EE7B7] cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#8CE0C3]/40 text-[11.5px] text-[#8CE0C3] cursor-pointer"
                         >
                           开启新对话
                         </button>
@@ -420,7 +420,7 @@ export function P1ChatPane({
               ? '输入你想聊的内容…（Enter 发送，Shift+Enter 换行）'
               : '向工程舱发送指令或问题…（Enter 发送，Shift+Enter 换行）'
           }
-          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#10B981]/60 resize-none"
+          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-[#8CE0C3]/60 resize-none"
         />
         {running ? (
           <button
@@ -437,8 +437,8 @@ export function P1ChatPane({
             disabled={!canSend}
             className={`h-10 px-4 rounded-xl text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors ${
               workspaceMode === 'flow'
-                ? 'bg-[#10B981] hover:bg-[#059669] text-[#0A0A0A]'
-                : 'bg-cyan-500 hover:bg-cyan-400 text-[#0A0A0A]'
+                ? 'bg-[#8CE0C3] hover:bg-[#7AD3B4] text-[#121418]'
+                : 'bg-[#8CC8FF] hover:bg-[#78BAFA] text-[#121418]'
             }`}
           >
             <Send size={13} />

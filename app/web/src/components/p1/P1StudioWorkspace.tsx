@@ -474,7 +474,7 @@ function StudioGroupsPanel({
                 >
                   <Users size={12} />
                   <span>{g.name}</span>
-                  <span className="text-[10.5px] text-zinc-500">{g.bot_ids.length}人</span>
+                  <span className="text-[10.5px] text-zinc-400">{g.bot_ids.length}人</span>
                 </button>
               )
             })}
@@ -497,7 +497,7 @@ function StudioGroupsPanel({
               <div className="flex flex-col gap-1.5">
                 <span className="text-[12px] font-medium text-zinc-300">群组成员（仅限本项目成员）</span>
                 {projectBots.length === 0 ? (
-                  <div className="text-[11.5px] text-zinc-500">当前项目暂无可选成员。</div>
+                  <div className="text-[11.5px] text-zinc-400">当前项目暂无可选成员。</div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {projectBots.map(b => {
@@ -574,7 +574,7 @@ function StudioGroupsPanel({
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-medium text-zinc-300">勾选群组成员</span>
             {projectBots.length === 0 ? (
-              <div className="text-[11.5px] text-zinc-500">当前项目尚无成员，可先建群后补充。</div>
+              <div className="text-[11.5px] text-zinc-400">当前项目尚无成员，可先建群后补充。</div>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {projectBots.map(b => {
@@ -1001,7 +1001,7 @@ export function P1StudioWorkspace() {
 
               {projectSwitcherOpen && (
                 <div className="absolute left-0 top-full mt-1.5 w-full rounded-[12px] bg-[#222630] border border-white/[0.1] shadow-2xl p-1.5 z-50 flex flex-col gap-0.5">
-                  <div className="px-2 py-1 text-[10.5px] text-zinc-500 flex items-center justify-between">
+                  <div className="px-2 py-1 text-[10.5px] text-zinc-400 flex items-center justify-between">
                     <span>切换工程项目</span>
                     <button
                       type="button"
@@ -1032,7 +1032,7 @@ export function P1StudioWorkspace() {
                           <FolderGit2 size={12.5} className="shrink-0" />
                           <div className="flex-1 min-w-0">
                             <div className="text-[12px] font-medium truncate">{proj.name}</div>
-                            <div className="text-[10px] text-zinc-500 font-mono truncate">
+                            <div className="text-[10px] text-zinc-400 font-mono truncate">
                               {extractLeafFolderName(proj.workspace_root) || proj.workspace_root}
                             </div>
                           </div>
@@ -1110,12 +1110,12 @@ export function P1StudioWorkspace() {
             <>
               {/* 分区 1：项目主群聊 */}
               <section className="flex flex-col gap-1">
-                <div className="px-2 py-0.5 text-[10.5px] font-medium text-zinc-500 flex items-center justify-between">
+                <div className="px-2 py-0.5 text-[10.5px] font-medium text-zinc-400 flex items-center justify-between">
                   <span>项目主群聊</span>
                   <button
                     type="button"
                     onClick={() => { setDrawerTab('groups'); setDrawerOpen(true) }}
-                    className="text-[10px] text-zinc-500 hover:text-[#8CC8FF] cursor-pointer"
+                    className="text-[10px] text-zinc-400 hover:text-[#8CC8FF] cursor-pointer"
                   >
                     管理
                   </button>
@@ -1138,7 +1138,7 @@ export function P1StudioWorkspace() {
                     <div className="text-[12.5px] font-medium truncate">
                       {defaultManagerBotObj?.name || '工程大管家'} · 主频道
                     </div>
-                    <div className="text-[10.5px] text-zinc-500 truncate">
+                    <div className="text-[10.5px] text-zinc-400 truncate">
                       项目统筹与任务分发
                     </div>
                   </div>
@@ -1156,7 +1156,7 @@ export function P1StudioWorkspace() {
                     </span>
                     <div className="flex-1 min-w-0">
                       <div className="text-[12.5px] font-medium truncate">{grp.name}</div>
-                      <div className="text-[10.5px] text-zinc-500 truncate">
+                      <div className="text-[10.5px] text-zinc-400 truncate">
                         {grp.bot_ids.length} 位成员协作中
                       </div>
                     </div>
@@ -1166,13 +1166,13 @@ export function P1StudioWorkspace() {
 
               {/* 分区 2：项目专属 Bot 线程 */}
               <section className="flex flex-col gap-1">
-                <div className="px-2 py-0.5 text-[10.5px] font-medium text-zinc-500 flex items-center justify-between">
+                <div className="px-2 py-0.5 text-[10.5px] font-medium text-zinc-400 flex items-center justify-between">
                   <span>项目专属 Bot 线程</span>
                   <span className="tabular-nums text-[10px]">{filteredProjectBots.length}</span>
                 </div>
 
                 {filteredProjectBots.length === 0 ? (
-                  <div className="px-2.5 py-3 text-[11.5px] text-zinc-500">
+                  <div className="px-2.5 py-3 text-[11.5px] text-zinc-400">
                     {studioSearchQuery.trim() ? '无匹配成员线程' : '点击上方「新建」添加专项研发助手'}
                   </div>
                 ) : (
@@ -1198,7 +1198,7 @@ export function P1StudioWorkspace() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-[12.5px] font-medium truncate">{bot.name}</div>
-                          <div className="text-[10.5px] text-zinc-500 truncate">
+                          <div className="text-[10.5px] text-zinc-400 truncate">
                             {bot.role || '项目专属研发线程'}
                           </div>
                         </div>
@@ -1289,7 +1289,7 @@ export function P1StudioWorkspace() {
 
             {/* Member switcher strip */}
             <div className="px-4 py-2 border-b border-[#262626] bg-[#121214] flex items-center gap-2 overflow-x-auto shrink-0">
-              <span className="text-[11px] text-zinc-500 shrink-0">当前成员：</span>
+              <span className="text-[11px] text-zinc-400 shrink-0">当前成员：</span>
               <button
                 type="button"
                 onClick={() => setSelectedStudioBotId(selectedProject.project_id, null)}

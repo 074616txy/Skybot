@@ -168,22 +168,58 @@ function saveLocalShellState(state: PersistedShellState): void {
   }
 }
 
+const CONTROLLER_MODEL_MAP: Record<string, string> = {
+  'skybot-flow': 'gemini-4',
+  zili: 'gemini-4',
+  bailong: 'gpt-5-codex',
+  lanxi: 'deepseek-chat',
+  'claude-main': 'claude-sonnet-4',
+}
+
+function toBackendNavId(id: NavItemId): string {
+  return id === 'directory' ? 'agents' : id
+}
+
+function fromBackendNavId(id: unknown): NavItemId | null {
+  if (typeof id !== 'string') return null
+  const normalized = id === 'agents' ? 'directory' : id
+  return VALID_NAV_SET.has(normalized) ? (normalized as NavItemId) : null
+}
+
+function resolveControllerPayload(controllerId: string): {
+  default_agent_id: string
+  default_model: string
+} {
+  const clean = controllerId.trim() || DEFAULT_PERSISTED.defaultController
+  return {
+    default_agent_id: clean,
+    default_model: CONTROLLER_MODEL_MAP[clean] ?? 'gemini-4',
+  }
+}
+
+function toNullableNonEmpty(value: string | null): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
 let remoteShellSyncSupported: boolean | null = null
 
 async function syncShellStateRemote(snapshot: PersistedShellState): Promise<void> {
   if (remoteShellSyncSupported === false) return
   try {
+    const controller = resolveControllerPayload(snapshot.defaultController)
     const res = await fetch(P1_SHELL_STATE_ENDPOINT, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        pinned_nav_ids: snapshot.pinnedNavIds,
-        unpinned_nav_ids: snapshot.unpinnedNavIds,
-        show_notifications: snapshot.showNotifications,
-        do_not_disturb: snapshot.doNotDisturb,
-        default_controller: snapshot.defaultController,
-        last_flow_conv_id: snapshot.lastFlowConvId,
-        last_studio_conv_id: snapshot.lastStudioConvId,
+        pinned_nav_items: snapshot.pinnedNavIds.map(toBackendNavId),
+        show_nav_badges: snapshot.showNotifications,
+        dnd_mode: snapshot.doNotDisturb,
+        default_agent_id: controller.default_agent_id,
+        default_model: controller.default_model,
+        last_flow_session_id: toNullableNonEmpty(snapshot.lastFlowConvId),
+        last_studio_session_id: toNullableNonEmpty(snapshot.lastStudioConvId),
       }),
     })
     if (res.status === 404 || res.status === 405) {
@@ -348,20 +384,37 @@ export const useShellStore = create<ShellStoreState>((set, get) => {
         if (!res.ok) return
         remoteShellSyncSupported = true
         const data = (await res.json()) as Record<string, unknown>
-        const lists = sanitizeNavLists(
-          data.pinned_nav_ids ?? get().pinnedNavIds,
-          data.unpinned_nav_ids ?? get().unpinnedNavIds,
-        )
+        const rawPinned = Array.isArray(data.pinned_nav_items)
+          ? data.pinned_nav_items
+              .map(fromBackendNavId)
+              .filter((x): x is NavItemId => x !== null)
+          : get().pinnedNavIds
+        // 未固定项由全集减去 pinned_nav_items 本地推导（保留当前本地未固定顺序）
+        const pinnedSet = new Set<NavItemId>(rawPinned)
+        const derivedUnpinned = [
+          ...get().unpinnedNavIds.filter(id => !pinnedSet.has(id)),
+          ...[...DEFAULT_PINNED_NAV_IDS, ...DEFAULT_UNPINNED_NAV_IDS].filter(id => !pinnedSet.has(id)),
+        ]
+        const lists = sanitizeNavLists(rawPinned, derivedUnpinned)
+        const remoteAgentId = typeof data.default_agent_id === 'string' && data.default_agent_id.trim()
+          ? data.default_agent_id.trim()
+          : null
         const next: PersistedShellState = {
           pinnedNavIds: lists.pinnedNavIds,
           unpinnedNavIds: lists.unpinnedNavIds,
-          showNotifications: typeof data.show_notifications === 'boolean' ? data.show_notifications : get().showNotifications,
-          doNotDisturb: typeof data.do_not_disturb === 'boolean' ? data.do_not_disturb : get().doNotDisturb,
-          defaultController: typeof data.default_controller === 'string' && data.default_controller.trim()
-            ? data.default_controller.trim()
-            : get().defaultController,
-          lastFlowConvId: typeof data.last_flow_conv_id === 'string' ? data.last_flow_conv_id : get().lastFlowConvId,
-          lastStudioConvId: typeof data.last_studio_conv_id === 'string' ? data.last_studio_conv_id : get().lastStudioConvId,
+          showNotifications: typeof data.show_nav_badges === 'boolean' ? data.show_nav_badges : get().showNotifications,
+          doNotDisturb: typeof data.dnd_mode === 'boolean' ? data.dnd_mode : get().doNotDisturb,
+          defaultController: remoteAgentId ?? get().defaultController,
+          lastFlowConvId: typeof data.last_flow_session_id === 'string'
+            ? data.last_flow_session_id
+            : data.last_flow_session_id === null
+              ? null
+              : get().lastFlowConvId,
+          lastStudioConvId: typeof data.last_studio_session_id === 'string'
+            ? data.last_studio_session_id
+            : data.last_studio_session_id === null
+              ? null
+              : get().lastStudioConvId,
         }
         saveLocalShellState(next)
         set(next)

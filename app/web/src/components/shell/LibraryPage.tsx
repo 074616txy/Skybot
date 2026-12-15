@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   FileText,
   FolderPlus,
@@ -43,6 +43,74 @@ interface AiArtifactItem {
   updatedAt: string
   summary: string
   content: string
+}
+
+interface ApiMountRecord {
+  id: string
+  space: 'flow' | 'studio'
+  path: string
+}
+
+interface ApiDocumentRecord {
+  id: string
+  title: string
+  category: 'mount' | 'upload' | 'artifact'
+  file_path: string
+  file_ext: string
+  size_bytes: number
+  updated_at: string
+  agent_id?: string | null
+}
+
+interface ApiLibraryResponse {
+  mounts?: ApiMountRecord[]
+  items?: ApiDocumentRecord[]
+}
+
+function formatBytes(sizeBytes: number): string {
+  const kb = Math.max(1, Math.round(sizeBytes / 1024))
+  return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`
+}
+
+function formatRelativeTime(isoStr?: string): string {
+  if (!isoStr) return '刚刚'
+  const ts = Date.parse(isoStr)
+  if (Number.isNaN(ts)) return isoStr
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000))
+  if (diffMin < 1) return '刚刚'
+  if (diffMin < 60) return `${diffMin}分钟前`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}小时前`
+  return new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+}
+
+function extractLeafName(pathStr: string): string {
+  return pathStr.split(/[\\/]/).filter(Boolean).pop() || pathStr
+}
+
+function mapUploadDoc(doc: ApiDocumentRecord, space: 'flow' | 'studio'): MaterialDoc {
+  const ext = (doc.file_ext || doc.title.split('.').pop() || 'FILE').replace(/^\./, '').toUpperCase()
+  return {
+    id: doc.id,
+    space,
+    name: doc.title,
+    ext,
+    sizeLabel: formatBytes(doc.size_bytes ?? 0),
+    uploadedAt: formatRelativeTime(doc.updated_at),
+    preview: `本地参考素材「${doc.title}」（${doc.file_path}），支持在当前空间对话中通过 @资料 引用。`,
+  }
+}
+
+function mapArtifactDoc(doc: ApiDocumentRecord, space: 'flow' | 'studio'): AiArtifactItem {
+  return {
+    id: doc.id,
+    space,
+    title: doc.title,
+    authorBot: doc.agent_id || (space === 'studio' ? '工程助手' : '随行助手'),
+    updatedAt: formatRelativeTime(doc.updated_at),
+    summary: `已归档产物 · ${formatBytes(doc.size_bytes ?? 0)}`,
+    content: `文件路径：${doc.file_path}\n\n（该产物已持久化在本地资料库，可在对话中直接 @ 引用。）`,
+  }
 }
 
 const INITIAL_MOUNTS: MountItem[] = [
@@ -121,7 +189,7 @@ export function LibraryPage() {
   const [activeTab, setActiveTab] = useState<LibraryTab>('mounts')
   const [mounts, setMounts] = useState<MountItem[]>(INITIAL_MOUNTS)
   const [materials, setMaterials] = useState<MaterialDoc[]>(INITIAL_MATERIALS)
-  const [artifacts] = useState<AiArtifactItem[]>(INITIAL_ARTIFACTS)
+  const [artifacts, setArtifacts] = useState<AiArtifactItem[]>(INITIAL_ARTIFACTS)
   const [manualPath, setManualPath] = useState('')
   const [dragOver, setDragOver] = useState(false)
   const [previewItem, setPreviewItem] = useState<{ title: string; subtitle: string; body: string } | null>(null)
@@ -132,6 +200,52 @@ export function LibraryPage() {
   const accentBg = isStudio ? 'rgba(140, 200, 255, 0.14)' : 'rgba(140, 224, 195, 0.14)'
   const activeProject = studioProjects.find(p => p.project_id === selectedStudioProjectId) ?? studioProjects[0] ?? null
 
+  const fetchLibrary = useCallback(async (space: 'flow' | 'studio') => {
+    try {
+      const res = await fetch(`/api/p1/library?space=${encodeURIComponent(space)}`)
+      if (!res.ok) return
+      const data = (await res.json()) as ApiLibraryResponse
+      const apiMounts = Array.isArray(data.mounts) ? data.mounts : []
+      const apiItems = Array.isArray(data.items) ? data.items : []
+
+      const mountDocs = apiItems.filter(it => it.category === 'mount')
+      const mappedMounts: MountItem[] = apiMounts.map(m => {
+        const normRoot = m.path.replace(/[\\/]+$/, '').toLowerCase()
+        const related = mountDocs.filter(d => d.file_path.toLowerCase().startsWith(normRoot))
+        const latestIso = related
+          .map(d => d.updated_at)
+          .sort()
+          .pop()
+        return {
+          id: m.id,
+          space: m.space,
+          name: extractLeafName(m.path),
+          path: m.path,
+          filesCount: related.length,
+          lastIndexed: latestIso ? formatRelativeTime(latestIso) : '已挂载',
+        }
+      })
+
+      const mappedMaterials = apiItems
+        .filter(it => it.category === 'upload')
+        .map(it => mapUploadDoc(it, space))
+
+      const mappedArtifacts = apiItems
+        .filter(it => it.category === 'artifact')
+        .map(it => mapArtifactDoc(it, space))
+
+      setMounts(prev => [...mappedMounts, ...prev.filter(m => m.space !== space)])
+      setMaterials(prev => [...mappedMaterials, ...prev.filter(d => d.space !== space)])
+      setArtifacts(prev => [...mappedArtifacts, ...prev.filter(a => a.space !== space)])
+    } catch {
+      // 接口异常时保留当前本地兜底态
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchLibrary(workspaceMode)
+  }, [workspaceMode, fetchLibrary])
+
   const spaceMounts = useMemo(() => mounts.filter(m => m.space === workspaceMode), [mounts, workspaceMode])
   const spaceMaterials = useMemo(() => materials.filter(m => m.space === workspaceMode), [materials, workspaceMode])
   const spaceArtifacts = useMemo(() => artifacts.filter(a => a.space === workspaceMode), [artifacts, workspaceMode])
@@ -139,11 +253,11 @@ export function LibraryPage() {
   async function mountDirectory(pathStr: string, customName?: string) {
     const cleanPath = pathStr.trim()
     if (!cleanPath) return
-    const leaf = customName || cleanPath.split(/[\\/]/).filter(Boolean).pop() || cleanPath
-    const newId = `m-${Date.now()}`
+    const leaf = customName || extractLeafName(cleanPath)
+    const tempId = `m-${Date.now()}`
     setMounts(prev => [
       {
-        id: newId,
+        id: tempId,
         space: workspaceMode,
         name: leaf,
         path: cleanPath,
@@ -156,23 +270,35 @@ export function LibraryPage() {
     setManualPath('')
 
     try {
-      await fetch('/api/p1/library/mounts', {
+      const res = await fetch('/api/p1/library/mounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          path: cleanPath,
           space: workspaceMode,
-          project_id: isStudio ? activeProject?.project_id ?? null : null,
+          path: cleanPath,
         }),
       })
+      if (res.ok) {
+        const created = (await res.json()) as ApiMountRecord
+        setMounts(prev => {
+          const withoutDup = prev.filter(m => m.id !== created.id)
+          return withoutDup.map(m =>
+            m.id === tempId
+              ? { ...m, id: created.id, path: created.path, name: customName || extractLeafName(created.path), syncing: false, lastIndexed: '刚刚' }
+              : m,
+          )
+        })
+        await fetchLibrary(workspaceMode)
+        return
+      }
+      // 后端返回非 2xx（例如目录不存在或重叠私有目录）时停止 loading 状态
+      setMounts(prev => prev.map(m =>
+        m.id === tempId ? { ...m, syncing: false, lastIndexed: '挂载未生效' } : m,
+      ))
     } catch {
-      // graceful fallback
-    } finally {
-      window.setTimeout(() => {
-        setMounts(prev => prev.map(m =>
-          m.id === newId ? { ...m, syncing: false, filesCount: 12, lastIndexed: '刚刚' } : m,
-        ))
-      }, 450)
+      setMounts(prev => prev.map(m =>
+        m.id === tempId ? { ...m, syncing: false, lastIndexed: '本地暂存' } : m,
+      ))
     }
   }
 
@@ -187,40 +313,61 @@ export function LibraryPage() {
     }
   }
 
-  async function handleReindex(id: string, pathStr: string) {
+  async function handleReindex(id: string) {
     setMounts(prev => prev.map(m => (m.id === id ? { ...m, syncing: true } : m)))
     try {
-      await fetch('/api/p1/library/mounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: pathStr, space: workspaceMode, reindex: true }),
-      })
+      const res = await fetch(
+        `/api/p1/library/mounts/${encodeURIComponent(id)}/reindex?space=${encodeURIComponent(workspaceMode)}`,
+        { method: 'POST' },
+      )
+      if (res.ok) {
+        await fetchLibrary(workspaceMode)
+        return
+      }
     } catch {
       // graceful fallback
-    } finally {
-      window.setTimeout(() => {
-        setMounts(prev => prev.map(m => (m.id === id ? { ...m, syncing: false, lastIndexed: '刚刚' } : m)))
-      }, 450)
     }
+    setMounts(prev => prev.map(m => (m.id === id ? { ...m, syncing: false, lastIndexed: '刚刚' } : m)))
   }
 
-  function ingestFiles(fileList: FileList | null) {
+  async function ingestFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return
-    const added: MaterialDoc[] = []
-    for (const file of Array.from(fileList)) {
-      const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE'
-      const kb = Math.max(1, Math.round(file.size / 1024))
-      added.push({
-        id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        space: workspaceMode,
-        name: file.name,
-        ext,
-        sizeLabel: kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
-        uploadedAt: '刚刚',
-        preview: `已导入本地参考素材「${file.name}」，支持在当前空间对话中通过 @资料 引用。`,
-      })
+    const files = Array.from(fileList)
+    for (const file of files) {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('space', workspaceMode)
+
+      let uploadedDoc: MaterialDoc | null = null
+      try {
+        const res = await fetch('/api/p1/library/upload', {
+          method: 'POST',
+          body: formData,
+        })
+        if (res.ok) {
+          const saved = (await res.json()) as ApiDocumentRecord
+          uploadedDoc = mapUploadDoc(saved, workspaceMode)
+        }
+      } catch {
+        // graceful fallback
+      }
+
+      if (!uploadedDoc) {
+        const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE'
+        uploadedDoc = {
+          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          space: workspaceMode,
+          name: file.name,
+          ext,
+          sizeLabel: formatBytes(file.size),
+          uploadedAt: '刚刚',
+          preview: `已导入本地参考素材「${file.name}」，支持在当前空间对话中通过 @资料 引用。`,
+        }
+      }
+
+      const finalDoc = uploadedDoc
+      setMaterials(prev => [finalDoc, ...prev.filter(d => d.id !== finalDoc.id)])
     }
-    setMaterials(prev => [...added, ...prev])
   }
 
   return (
@@ -290,7 +437,7 @@ export function LibraryPage() {
                     }
                   }}
                   placeholder="输入本地目录路径（如 D:\Notes 或项目 docs/）后回车挂载…"
-                  className="flex-1 min-w-[240px] h-9 px-3 rounded-[10px] bg-[#1A1D24] border border-white/[0.09] text-[12.5px] font-mono text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-[#DCE4F2]/40"
+                  className="flex-1 min-w-[240px] h-9 px-3 rounded-[10px] bg-[#1A1D24] border border-white/[0.09] text-[12.5px] font-mono text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-[#DCE4F2]/40"
                 />
                 <button
                   type="button"
@@ -324,7 +471,7 @@ export function LibraryPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => { void handleReindex(m.id, m.path) }}
+                        onClick={() => { void handleReindex(m.id) }}
                         className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] text-zinc-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <RefreshCw size={11} className={m.syncing ? 'animate-spin' : ''} />
@@ -334,7 +481,7 @@ export function LibraryPage() {
                     <div className="text-[11.5px] font-mono text-zinc-400 truncate" title={m.path}>
                       {m.path}
                     </div>
-                    <div className="text-[11px] text-zinc-500 flex items-center justify-between pt-1 border-t border-white/[0.06]">
+                    <div className="text-[11px] text-zinc-400 flex items-center justify-between pt-1 border-t border-white/[0.06]">
                       <span>已索引 {m.filesCount} 个文档 · 支持 @ 引用</span>
                       <span>更新于 {m.lastIndexed}</span>
                     </div>
@@ -352,7 +499,7 @@ export function LibraryPage() {
                 onDrop={e => {
                   e.preventDefault()
                   setDragOver(false)
-                  ingestFiles(e.dataTransfer.files)
+                  void ingestFiles(e.dataTransfer.files)
                 }}
                 onClick={() => fileInputRef.current?.click()}
                 className={`p-6 rounded-[14px] border border-dashed text-center cursor-pointer transition-colors ${
@@ -367,13 +514,16 @@ export function LibraryPage() {
                   multiple
                   accept=".pdf,.md,.txt,.docx,.json"
                   className="hidden"
-                  onChange={e => ingestFiles(e.target.files)}
+                  onChange={e => {
+                    void ingestFiles(e.target.files)
+                    e.target.value = ''
+                  }}
                 />
                 <Upload size={20} style={{ color: accentColor }} className="mx-auto mb-2" />
                 <div className="text-[13px] font-medium text-[#E8ECF4]">
                   拖拽 PDF / Markdown / TXT 到此处，或点击上传参考素材
                 </div>
-                <div className="text-[11.5px] text-zinc-500 mt-1">
+                <div className="text-[11.5px] text-zinc-400 mt-1">
                   上传后自动供当前空间助手检索与引用
                 </div>
               </div>
@@ -399,7 +549,7 @@ export function LibraryPage() {
                         <div className="text-[11.5px] text-zinc-400 truncate mt-0.5">{doc.preview}</div>
                       </div>
                     </div>
-                    <span className="text-[11px] text-zinc-500 shrink-0">{doc.sizeLabel}</span>
+                    <span className="text-[11px] text-zinc-400 shrink-0">{doc.sizeLabel}</span>
                   </button>
                 ))}
               </div>
@@ -424,7 +574,7 @@ export function LibraryPage() {
                       <Sparkles size={12} style={{ color: accentColor }} />
                       <span>{art.authorBot}</span>
                     </span>
-                    <span className="text-[10.5px] text-zinc-500">{art.updatedAt}</span>
+                    <span className="text-[10.5px] text-zinc-400">{art.updatedAt}</span>
                   </div>
                   <div className="text-[13.5px] font-semibold text-[#E8ECF4]">{art.title}</div>
                   <p className="text-[12px] text-zinc-400 line-clamp-2">{art.summary}</p>

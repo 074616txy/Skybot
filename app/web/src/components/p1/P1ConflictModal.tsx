@@ -82,7 +82,7 @@ export function P1ConflictModal({
             disabled={saving}
             onClick={onClose}
             aria-label="关闭冲突弹窗"
-            className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
+            className="p-1 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
           >
             <X size={16} />
           </button>
