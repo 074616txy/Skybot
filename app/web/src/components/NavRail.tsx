@@ -145,7 +145,7 @@ export function PlacesRail({
     <>
       <aside
         data-nav-rail="true"
-        className="w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden z-40"
+        className="w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center py-3 select-none shrink-0 overflow-x-hidden z-40"
         aria-label="全局导航轨"
       >
         {/* 1. 顶部：Skybot IP 3D 品牌锚点 + 双空间竖向流体拉伸开关 */}
@@ -245,8 +245,11 @@ export function PlacesRail({
           <VerticalMorphingToggle />
         </div>
 
+        {/* 顶部与中部之间的自适应弹性留白（补偿顶部双空间开关高度，使中部图标视觉居中） */}
+        <div className="flex-[0.6] min-h-4 shrink" aria-hidden="true" />
+
         {/* 2. 中部核心功能区：已钉住项 + 折角「更多」按钮 */}
-        <nav className="flex flex-col items-center gap-1.5 my-auto" aria-label="核心功能">
+        <nav className="flex flex-col items-center gap-1.5 shrink-0" aria-label="核心功能">
           {pinnedNavIds.map(id => {
             const def = NAV_ITEM_REGISTRY[id]
             const active = isNavItemActive(id)
@@ -306,6 +309,9 @@ export function PlacesRail({
             <MoreFoldIcon open={moreOpen} size={18} />
           </button>
         </nav>
+
+        {/* 中部与底部之间的自适应弹性留白 */}
+        <div className="flex-1 min-h-4 shrink" aria-hidden="true" />
 
         {/* 3. 底部：设置齿轮 + 个人账号头像 */}
         <div className="flex flex-col items-center gap-2 shrink-0">

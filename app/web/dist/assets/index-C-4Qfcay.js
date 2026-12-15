@@ -22822,7 +22822,7 @@ function PlacesRail({
       "aside",
       {
         "data-nav-rail": "true",
-        className: "w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden z-40",
+        className: "w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center py-3 select-none shrink-0 overflow-x-hidden z-40",
         "aria-label": "全局导航轨",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center shrink-0", children: [
@@ -22918,7 +22918,8 @@ function PlacesRail({
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-5 h-[1px] bg-white/[0.08] mt-4 mb-4 rounded-full", "aria-hidden": "true" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(VerticalMorphingToggle, {})
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "flex flex-col items-center gap-1.5 my-auto", "aria-label": "核心功能", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-[0.6] min-h-4 shrink", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "flex flex-col items-center gap-1.5 shrink-0", "aria-label": "核心功能", children: [
             pinnedNavIds.map((id) => {
               const def = NAV_ITEM_REGISTRY[id];
               const active = isNavItemActive(id);
@@ -22979,6 +22980,7 @@ function PlacesRail({
               }
             )
           ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-4 shrink", "aria-hidden": "true" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center gap-2 shrink-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
