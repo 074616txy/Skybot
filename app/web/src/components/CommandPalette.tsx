@@ -7,11 +7,22 @@ import {
   Search,
   X,
 } from 'lucide-react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useStore } from '../store'
 import { useP1WorkspaceStore } from '../stores/p1WorkspaceStore'
 import { useInboxStore } from '../stores/inboxStore'
 import { useShellStore } from '../stores/shellStore'
 import { FlowTwinSparkIcon, StudioPrecisionCubeIcon } from './shell/SkybotIcons'
+
+const SOFT_EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1]
+const SOFT_EASE_EXIT: [number, number, number, number] = [0.4, 0, 0.2, 1]
+
+const FLUID_HIGHLIGHT_SPRING = {
+  type: 'spring' as const,
+  stiffness: 430,
+  damping: 36,
+  mass: 0.68,
+}
 
 type SearchScope = 'all' | 'flow' | 'studio' | 'tasks' | 'library'
 
@@ -301,180 +312,295 @@ export const CommandPalette = memo(function CommandPalette() {
     }
   }
 
-  if (!open) return null
-
   const hasQuery = query.trim().length > 0
 
   return (
-    <div
-      data-command-palette="true"
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-[12vh]"
-      onMouseDown={e => {
-        if (e.target === e.currentTarget) setOpen(false)
-      }}
-    >
-      {/* 微暗遮罩 rgba(0,0,0,0.45)：点击任意空白遮罩区关闭浮层 */}
-      <div
-        className="absolute inset-0 bg-black/45 backdrop-blur-[3px]"
-        aria-hidden="true"
-        onMouseDown={() => setOpen(false)}
-      />
-
-      {/* 居中 560px 深炭灰磨砂浮层 */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="全局搜索"
-        style={{ width: '100%', maxWidth: 560 }}
-        className="relative mx-4 rounded-[16px] bg-[#222630]/95 backdrop-blur-xl border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden text-[#E8ECF4]"
-      >
-        {/* 搜索输入框 */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.08]">
-          <Search size={16} className="text-[#DCE4F2] shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={e => {
-              setQuery(e.target.value)
-              setCursor(0)
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            key="command-palette-root"
+            data-command-palette="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22, ease: SOFT_EASE_EXIT }}
+            className="fixed inset-0 z-[100] flex items-start justify-center pt-[12vh]"
+            onMouseDown={e => {
+              if (e.target === e.currentTarget) setOpen(false)
             }}
-            onKeyDown={handleKeyDown}
-            placeholder="跨 Flow 与 Studio 检索对话、事项与资料…"
-            className="flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('')
-                inputRef.current?.focus()
-              }}
-              className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 cursor-pointer"
-              aria-label="清空输入"
-            >
-              <X size={14} />
-            </button>
-          )}
-          <kbd className="px-1.5 py-0.5 rounded bg-[#1A1D24] border border-white/[0.1] text-[10.5px] font-mono text-zinc-400">
-            Esc
-          </kbd>
-        </div>
+          >
+            {/* 柔和微暗毛玻璃遮罩：淡入淡出消散，点击空白区轻柔关闭 */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.24, ease: SOFT_EASE_OUT }}
+              className="absolute inset-0 bg-black/45 backdrop-blur-[5px]"
+              aria-hidden="true"
+              onMouseDown={() => setOpen(false)}
+            />
 
-        {/* 输入检索态：范围筛选胶囊 */}
-        {hasQuery && (
-          <div className="px-4 py-2 border-b border-white/[0.07] bg-[#1A1D24]/70 flex items-center gap-1.5 overflow-x-auto">
-            {SCOPE_TABS.map(tab => {
-              const active = scope === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setScope(tab.id)
+            {/* 居中 560px 深炭灰磨砂浮层：柔和失重浮现 & 轻盈虚化消散 */}
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="全局搜索"
+              initial={{ opacity: 0, y: -14, scale: 0.965, filter: 'blur(6px)' }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                filter: 'blur(0px)',
+                transition: {
+                  duration: 0.27,
+                  ease: SOFT_EASE_OUT,
+                },
+              }}
+              exit={{
+                opacity: 0,
+                y: -8,
+                scale: 0.975,
+                filter: 'blur(4px)',
+                transition: {
+                  duration: 0.19,
+                  ease: SOFT_EASE_EXIT,
+                },
+              }}
+              style={{
+                width: '100%',
+                maxWidth: 560,
+                boxShadow: '0 26px 70px rgba(0,0,0,0.72), 0 0 0 1px rgba(255,255,255,0.04), inset 0 1px 0 rgba(255,255,255,0.1)',
+              }}
+              className="relative mx-4 rounded-[16px] bg-[#222630]/95 backdrop-blur-2xl border border-white/[0.11] overflow-hidden text-[#E8ECF4]"
+            >
+              {/* 搜索输入框 */}
+              <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.08]">
+                <motion.span
+                  animate={loading ? { opacity: [0.55, 1, 0.55], scale: [1, 1.06, 1] } : { opacity: 1, scale: 1 }}
+                  transition={loading ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                  className="text-[#DCE4F2] shrink-0 flex items-center justify-center"
+                >
+                  <Search size={16} />
+                </motion.span>
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={query}
+                  onChange={e => {
+                    setQuery(e.target.value)
                     setCursor(0)
                   }}
-                  className={`px-2.5 py-1 rounded-full text-[11.5px] transition-colors cursor-pointer shrink-0 ${
-                    active
-                      ? 'bg-[#DCE4F2]/[0.15] text-[#DCE4F2] border border-[#DCE4F2]/35 font-medium'
-                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              )
-            })}
-            {loading && (
-              <span className="ml-auto text-[11px] text-zinc-400">检索中…</span>
-            )}
-          </div>
-        )}
-
-        {/* 结果列表 */}
-        <div className="max-h-[400px] overflow-y-auto py-2">
-          <div className="px-4 py-1 text-[11px] font-medium text-zinc-400 flex items-center justify-between">
-            <span>{hasQuery ? '匹配结果' : '最近访问'}</span>
-            <span className="tabular-nums text-[10.5px]">{displayItems.length} 条</span>
-          </div>
-
-          {displayItems.length === 0 ? (
-            <div className="px-4 py-10 text-center text-[12.5px] text-zinc-400">
-              未找到与「{query}」匹配的对话、事项或资料
-            </div>
-          ) : (
-            <ul role="listbox" className="px-2 flex flex-col gap-0.5">
-              {displayItems.map((item, idx) => {
-                const selected = idx === cursor
-                const isStudio = item.space === 'studio'
-                const badgeColor = isStudio ? '#8CC8FF' : '#8CE0C3'
-                const badgeBg = isStudio ? 'rgba(140, 200, 255, 0.14)' : 'rgba(140, 224, 195, 0.14)'
-
-                return (
-                  <li
-                    key={item.id}
-                    role="option"
-                    aria-selected={selected}
-                    onMouseEnter={() => setCursor(idx)}
-                    onClick={() => handleSelect(item)}
-                    className={`flex items-center gap-3 px-2.5 py-2 rounded-[10px] cursor-pointer transition-colors ${
-                      selected ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    {/* 空间专属色标徽章 */}
-                    <span
-                      style={{ color: badgeColor, backgroundColor: badgeBg, borderColor: `${badgeColor}40` }}
-                      className="w-7 h-7 rounded-[8px] border flex items-center justify-center shrink-0"
-                      title={isStudio ? 'Studio 工程舱' : 'Flow 随行空间'}
+                  onKeyDown={handleKeyDown}
+                  placeholder="跨 Flow 与 Studio 检索对话、事项与资料…"
+                  className="flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
+                />
+                <AnimatePresence>
+                  {query && (
+                    <motion.button
+                      key="clear-query"
+                      initial={{ opacity: 0, scale: 0.78, rotate: -25 }}
+                      animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                      exit={{ opacity: 0, scale: 0.78, rotate: 25 }}
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={{ scale: 0.9 }}
+                      transition={{ duration: 0.16, ease: SOFT_EASE_OUT }}
+                      type="button"
+                      onClick={() => {
+                        setQuery('')
+                        inputRef.current?.focus()
+                      }}
+                      className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      aria-label="清空输入"
                     >
-                      {item.kind === 'task' ? (
-                        <CheckSquare size={13.5} />
-                      ) : item.kind === 'library' ? (
-                        <BookMarked size={13.5} />
-                      ) : isStudio ? (
-                        <StudioPrecisionCubeIcon size={14} />
-                      ) : (
-                        <FlowTwinSparkIcon size={14} />
-                      )}
-                    </span>
+                      <X size={14} />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+                <motion.button
+                  whileHover={{ scale: 1.04 }}
+                  whileTap={{ scale: 0.93 }}
+                  transition={{ duration: 0.14 }}
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="关闭全局搜索"
+                  title="关闭 (Esc)"
+                  className="px-1.5 py-0.5 rounded bg-[#1A1D24] border border-white/[0.1] hover:border-white/[0.2] hover:text-zinc-200 text-[10.5px] font-mono text-zinc-400 transition-colors cursor-pointer"
+                >
+                  Esc
+                </motion.button>
+              </div>
 
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[12.5px] font-medium text-[#E8ECF4] truncate">
-                          {highlightText(item.title, query)}
-                        </span>
-                        <span
-                          style={{ color: badgeColor, backgroundColor: badgeBg }}
-                          className="px-1.5 py-0.2 rounded text-[9.5px] font-medium shrink-0"
-                        >
-                          {isStudio ? 'Studio' : 'Flow'}
-                        </span>
-                      </div>
-                      <div className="text-[11.5px] text-zinc-400 truncate mt-0.5 flex items-center gap-1">
-                        {item.kind === 'chat' && <MessageSquare size={10.5} className="shrink-0 text-zinc-400" />}
-                        <span className="truncate">{highlightText(item.summary, query)}</span>
-                      </div>
+              {/* 输入检索态：柔和展开的范围筛选胶囊 */}
+              <AnimatePresence initial={false}>
+                {hasQuery && (
+                  <motion.div
+                    key="scope-tabs-bar"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: SOFT_EASE_OUT }}
+                    className="overflow-hidden border-b border-white/[0.07] bg-[#1A1D24]/70"
+                  >
+                    <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto">
+                      {SCOPE_TABS.map(tab => {
+                        const active = scope === tab.id
+                        return (
+                          <motion.button
+                            key={tab.id}
+                            whileTap={{ scale: 0.95 }}
+                            type="button"
+                            onClick={() => {
+                              setScope(tab.id)
+                              setCursor(0)
+                            }}
+                            className={`relative px-2.5 py-1 rounded-full text-[11.5px] transition-colors cursor-pointer shrink-0 ${
+                              active
+                                ? 'text-[#DCE4F2] font-medium'
+                                : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="cmd-scope-active-pill"
+                                transition={FLUID_HIGHLIGHT_SPRING}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 rounded-full bg-[#DCE4F2]/[0.15] border border-[#DCE4F2]/35"
+                              />
+                            )}
+                            <span className="relative z-10">{tab.label}</span>
+                          </motion.button>
+                        )
+                      })}
+                      <AnimatePresence>
+                        {loading && (
+                          <motion.span
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.16 }}
+                            className="ml-auto text-[11px] text-zinc-400"
+                          >
+                            检索中…
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                     </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-                    <span className="text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums">
-                      <Clock size={10.5} />
-                      <span>{item.relativeTime}</span>
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
+              {/* 结果列表 */}
+              <div className="max-h-[400px] overflow-y-auto py-2 skybot-thin-scroll">
+                <div className="px-4 py-1 text-[11px] font-medium text-zinc-400 flex items-center justify-between">
+                  <span>{hasQuery ? '匹配结果' : '最近访问'}</span>
+                  <span className="tabular-nums text-[10.5px]">{displayItems.length} 条</span>
+                </div>
 
-        {/* 底部键盘引导 */}
-        <div className="px-4 py-2 border-t border-white/[0.08] bg-[#1A1D24]/80 flex items-center justify-between text-[11px] text-zinc-400">
-          <div className="flex items-center gap-3">
-            <span><kbd className="px-1 rounded bg-[#222630] border border-white/[0.1] font-mono">↑↓</kbd> 移动</span>
-            <span><kbd className="px-1 rounded bg-[#222630] border border-white/[0.1] font-mono">Enter</kbd> 直达目标</span>
-          </div>
-          <span>自动切换所属空间</span>
-        </div>
-      </div>
-    </div>
+                {displayItems.length === 0 ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.2, ease: SOFT_EASE_OUT }}
+                    className="px-4 py-10 text-center text-[12.5px] text-zinc-400"
+                  >
+                    未找到与「{query}」匹配的对话、事项或资料
+                  </motion.div>
+                ) : (
+                  <ul role="listbox" className="px-2 flex flex-col gap-0.5">
+                    {displayItems.map((item, idx) => {
+                      const selected = idx === cursor
+                      const isStudio = item.space === 'studio'
+                      const badgeColor = isStudio ? '#8CC8FF' : '#8CE0C3'
+                      const badgeBg = isStudio ? 'rgba(140, 200, 255, 0.14)' : 'rgba(140, 224, 195, 0.14)'
+
+                      return (
+                        <motion.li
+                          key={item.id}
+                          role="option"
+                          aria-selected={selected}
+                          initial={{ opacity: 0, y: 5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{
+                            duration: 0.22,
+                            ease: SOFT_EASE_OUT,
+                            delay: Math.min(idx * 0.018, 0.11),
+                          }}
+                          whileTap={{ scale: 0.988 }}
+                          onMouseEnter={() => setCursor(idx)}
+                          onClick={() => handleSelect(item)}
+                          className="relative flex items-center gap-3 px-2.5 py-2 rounded-[10px] cursor-pointer"
+                        >
+                          {/* 流体高亮跟随背板（支持鼠标悬停与 ↑↓ 键盘平滑滑行） */}
+                          {selected && (
+                            <motion.span
+                              layoutId="cmd-result-active-bg"
+                              transition={FLUID_HIGHLIGHT_SPRING}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.085] border border-white/[0.06]"
+                            />
+                          )}
+
+                          {/* 空间专属色标徽章 */}
+                          <span
+                            style={{ color: badgeColor, backgroundColor: badgeBg, borderColor: `${badgeColor}40` }}
+                            className={`relative z-10 w-7 h-7 rounded-[8px] border flex items-center justify-center shrink-0 transition-transform duration-150 ${
+                              selected ? 'scale-[1.04]' : ''
+                            }`}
+                            title={isStudio ? 'Studio 工程舱' : 'Flow 随行空间'}
+                          >
+                            {item.kind === 'task' ? (
+                              <CheckSquare size={13.5} />
+                            ) : item.kind === 'library' ? (
+                              <BookMarked size={13.5} />
+                            ) : isStudio ? (
+                              <StudioPrecisionCubeIcon size={14} />
+                            ) : (
+                              <FlowTwinSparkIcon size={14} />
+                            )}
+                          </span>
+
+                          <div className="relative z-10 flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[12.5px] font-medium text-[#E8ECF4] truncate">
+                                {highlightText(item.title, query)}
+                              </span>
+                              <span
+                                style={{ color: badgeColor, backgroundColor: badgeBg }}
+                                className="px-1.5 py-0.2 rounded text-[9.5px] font-medium shrink-0"
+                              >
+                                {isStudio ? 'Studio' : 'Flow'}
+                              </span>
+                            </div>
+                            <div className="text-[11.5px] text-zinc-400 truncate mt-0.5 flex items-center gap-1">
+                              {item.kind === 'chat' && <MessageSquare size={10.5} className="shrink-0 text-zinc-400" />}
+                              <span className="truncate">{highlightText(item.summary, query)}</span>
+                            </div>
+                          </div>
+
+                          <span className="relative z-10 text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums">
+                            <Clock size={10.5} />
+                            <span>{item.relativeTime}</span>
+                          </span>
+                        </motion.li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {/* 底部键盘引导 */}
+              <div className="px-4 py-2 border-t border-white/[0.08] bg-[#1A1D24]/80 flex items-center justify-between text-[11px] text-zinc-400">
+                <div className="flex items-center gap-3">
+                  <span><kbd className="px-1 rounded bg-[#222630] border border-white/[0.1] font-mono">↑↓</kbd> 移动</span>
+                  <span><kbd className="px-1 rounded bg-[#222630] border border-white/[0.1] font-mono">Enter</kbd> 直达目标</span>
+                </div>
+                <span>自动切换所属空间</span>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   )
 })

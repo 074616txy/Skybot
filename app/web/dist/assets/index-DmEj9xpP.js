@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/layout-fetched-umplKeWF.js","assets/measure-wiSVYbtn.js","assets/drag-measure-CrDooLyQ.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/layout-fetched-CekviRuh.js","assets/measure-Di0Ys--9.js","assets/drag-measure-DW46rcgO.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -28499,7 +28499,7 @@ const __vitePreload = function preload2(baseModule, deps, importerUrl) {
 const featureLoaders = {
   layout: {
     keys: ["layout"],
-    load: () => __vitePreload(() => import("./layout-fetched-umplKeWF.js"), true ? __vite__mapDeps([0,1]) : void 0).then((m) => m.layout)
+    load: () => __vitePreload(() => import("./layout-fetched-CekviRuh.js"), true ? __vite__mapDeps([0,1]) : void 0).then((m) => m.layout)
   },
   drag: {
     keys: ["drag", "pan"],
@@ -28507,7 +28507,7 @@ const featureLoaders = {
      * A press made before the code arrives starts a drag once it does.
      */
     whileLoading: watchEarlyPresses,
-    load: () => __vitePreload(() => import("./drag-measure-CrDooLyQ.js"), true ? __vite__mapDeps([2,1]) : void 0).then((m) => m.dragMeasure)
+    load: () => __vitePreload(() => import("./drag-measure-DW46rcgO.js"), true ? __vite__mapDeps([2,1]) : void 0).then((m) => m.dragMeasure)
   }
 };
 const motion = /* @__PURE__ */ createMotionProxy(
@@ -45810,6 +45810,14 @@ function AutomationsPage() {
     )
   ] });
 }
+const SOFT_EASE_OUT = [0.16, 1, 0.3, 1];
+const SOFT_EASE_EXIT = [0.4, 0, 0.2, 1];
+const FLUID_HIGHLIGHT_SPRING = {
+  type: "spring",
+  stiffness: 430,
+  damping: 36,
+  mass: 0.68
+};
 const SCOPE_TABS = [
   { id: "all", label: "全部" },
   { id: "flow", label: "Flow" },
@@ -46050,36 +46058,76 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
       handleSelect(displayItems[cursor]);
     }
   }
-  if (!open) return null;
   const hasQuery = query.trim().length > 0;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "div",
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(MotionConfig, { reducedMotion: "user", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: open && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    motion.div,
     {
       "data-command-palette": "true",
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0 },
+      transition: { duration: 0.22, ease: SOFT_EASE_EXIT },
       className: "fixed inset-0 z-[100] flex items-start justify-center pt-[12vh]",
       onMouseDown: (e) => {
         if (e.target === e.currentTarget) setOpen(false);
       },
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "div",
+          motion.div,
           {
-            className: "absolute inset-0 bg-black/45 backdrop-blur-[3px]",
+            initial: { opacity: 0 },
+            animate: { opacity: 1 },
+            exit: { opacity: 0 },
+            transition: { duration: 0.24, ease: SOFT_EASE_OUT },
+            className: "absolute inset-0 bg-black/45 backdrop-blur-[5px]",
             "aria-hidden": "true",
             onMouseDown: () => setOpen(false)
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "div",
+          motion.div,
           {
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "全局搜索",
-            style: { width: "100%", maxWidth: 560 },
-            className: "relative mx-4 rounded-[16px] bg-[#222630]/95 backdrop-blur-xl border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden text-[#E8ECF4]",
+            initial: { opacity: 0, y: -14, scale: 0.965, filter: "blur(6px)" },
+            animate: {
+              opacity: 1,
+              y: 0,
+              scale: 1,
+              filter: "blur(0px)",
+              transition: {
+                duration: 0.27,
+                ease: SOFT_EASE_OUT
+              }
+            },
+            exit: {
+              opacity: 0,
+              y: -8,
+              scale: 0.975,
+              filter: "blur(4px)",
+              transition: {
+                duration: 0.19,
+                ease: SOFT_EASE_EXIT
+              }
+            },
+            style: {
+              width: "100%",
+              maxWidth: 560,
+              boxShadow: "0 26px 70px rgba(0,0,0,0.72), 0 0 0 1px rgba(255,255,255,0.04), inset 0 1px 0 rgba(255,255,255,0.1)"
+            },
+            className: "relative mx-4 rounded-[16px] bg-[#222630]/95 backdrop-blur-2xl border border-white/[0.11] overflow-hidden text-[#E8ECF4]",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.08]", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size: 16, className: "text-[#DCE4F2] shrink-0" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  motion.span,
+                  {
+                    animate: loading ? { opacity: [0.55, 1, 0.55], scale: [1, 1.06, 1] } : { opacity: 1, scale: 1 },
+                    transition: loading ? { duration: 1.1, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 },
+                    className: "text-[#DCE4F2] shrink-0 flex items-center justify-center",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size: 16 })
+                  }
+                ),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "input",
                   {
@@ -46095,42 +46143,95 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
                     className: "flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
                   }
                 ),
-                query && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
+                /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: query && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  motion.button,
                   {
+                    initial: { opacity: 0, scale: 0.78, rotate: -25 },
+                    animate: { opacity: 1, scale: 1, rotate: 0 },
+                    exit: { opacity: 0, scale: 0.78, rotate: 25 },
+                    whileHover: { scale: 1.08 },
+                    whileTap: { scale: 0.9 },
+                    transition: { duration: 0.16, ease: SOFT_EASE_OUT },
                     type: "button",
                     onClick: () => {
                       var _a;
                       setQuery("");
                       (_a = inputRef.current) == null ? void 0 : _a.focus();
                     },
-                    className: "p-1 rounded-md text-zinc-400 hover:text-zinc-100 cursor-pointer",
+                    className: "p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer",
                     "aria-label": "清空输入",
                     children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 14 })
+                  },
+                  "clear-query"
+                ) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  motion.button,
+                  {
+                    whileHover: { scale: 1.04 },
+                    whileTap: { scale: 0.93 },
+                    transition: { duration: 0.14 },
+                    type: "button",
+                    onClick: () => setOpen(false),
+                    "aria-label": "关闭全局搜索",
+                    title: "关闭 (Esc)",
+                    className: "px-1.5 py-0.5 rounded bg-[#1A1D24] border border-white/[0.1] hover:border-white/[0.2] hover:text-zinc-200 text-[10.5px] font-mono text-zinc-400 transition-colors cursor-pointer",
+                    children: "Esc"
                   }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "px-1.5 py-0.5 rounded bg-[#1A1D24] border border-white/[0.1] text-[10.5px] font-mono text-zinc-400", children: "Esc" })
+                )
               ] }),
-              hasQuery && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 border-b border-white/[0.07] bg-[#1A1D24]/70 flex items-center gap-1.5 overflow-x-auto", children: [
-                SCOPE_TABS.map((tab) => {
-                  const active = scope === tab.id;
-                  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      onClick: () => {
-                        setScope(tab.id);
-                        setCursor(0);
-                      },
-                      className: `px-2.5 py-1 rounded-full text-[11.5px] transition-colors cursor-pointer shrink-0 ${active ? "bg-[#DCE4F2]/[0.15] text-[#DCE4F2] border border-[#DCE4F2]/35 font-medium" : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.05]"}`,
-                      children: tab.label
-                    },
-                    tab.id
-                  );
-                }),
-                loading && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-auto text-[11px] text-zinc-400", children: "检索中…" })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-[400px] overflow-y-auto py-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { initial: false, children: hasQuery && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                motion.div,
+                {
+                  initial: { height: 0, opacity: 0 },
+                  animate: { height: "auto", opacity: 1 },
+                  exit: { height: 0, opacity: 0 },
+                  transition: { duration: 0.2, ease: SOFT_EASE_OUT },
+                  className: "overflow-hidden border-b border-white/[0.07] bg-[#1A1D24]/70",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 flex items-center gap-1.5 overflow-x-auto", children: [
+                    SCOPE_TABS.map((tab) => {
+                      const active = scope === tab.id;
+                      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                        motion.button,
+                        {
+                          whileTap: { scale: 0.95 },
+                          type: "button",
+                          onClick: () => {
+                            setScope(tab.id);
+                            setCursor(0);
+                          },
+                          className: `relative px-2.5 py-1 rounded-full text-[11.5px] transition-colors cursor-pointer shrink-0 ${active ? "text-[#DCE4F2] font-medium" : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"}`,
+                          children: [
+                            active && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                              motion.span,
+                              {
+                                layoutId: "cmd-scope-active-pill",
+                                transition: FLUID_HIGHLIGHT_SPRING,
+                                "aria-hidden": "true",
+                                className: "pointer-events-none absolute inset-0 rounded-full bg-[#DCE4F2]/[0.15] border border-[#DCE4F2]/35"
+                              }
+                            ),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10", children: tab.label })
+                          ]
+                        },
+                        tab.id
+                      );
+                    }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: loading && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      motion.span,
+                      {
+                        initial: { opacity: 0 },
+                        animate: { opacity: 1 },
+                        exit: { opacity: 0 },
+                        transition: { duration: 0.16 },
+                        className: "ml-auto text-[11px] text-zinc-400",
+                        children: "检索中…"
+                      }
+                    ) })
+                  ] })
+                },
+                "scope-tabs-bar"
+              ) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-[400px] overflow-y-auto py-2 skybot-thin-scroll", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-1 text-[11px] font-medium text-zinc-400 flex items-center justify-between", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: hasQuery ? "匹配结果" : "最近访问" }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tabular-nums text-[10.5px]", children: [
@@ -46138,34 +46239,60 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
                     " 条"
                   ] })
                 ] }),
-                displayItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-10 text-center text-[12.5px] text-zinc-400", children: [
-                  "未找到与「",
-                  query,
-                  "」匹配的对话、事项或资料"
-                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "listbox", className: "px-2 flex flex-col gap-0.5", children: displayItems.map((item, idx) => {
+                displayItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  motion.div,
+                  {
+                    initial: { opacity: 0, y: 4 },
+                    animate: { opacity: 1, y: 0 },
+                    transition: { duration: 0.2, ease: SOFT_EASE_OUT },
+                    className: "px-4 py-10 text-center text-[12.5px] text-zinc-400",
+                    children: [
+                      "未找到与「",
+                      query,
+                      "」匹配的对话、事项或资料"
+                    ]
+                  }
+                ) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "listbox", className: "px-2 flex flex-col gap-0.5", children: displayItems.map((item, idx) => {
                   const selected = idx === cursor;
                   const isStudio = item.space === "studio";
                   const badgeColor = isStudio ? "#8CC8FF" : "#8CE0C3";
                   const badgeBg = isStudio ? "rgba(140, 200, 255, 0.14)" : "rgba(140, 224, 195, 0.14)";
                   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "li",
+                    motion.li,
                     {
                       role: "option",
                       "aria-selected": selected,
+                      initial: { opacity: 0, y: 5 },
+                      animate: { opacity: 1, y: 0 },
+                      transition: {
+                        duration: 0.22,
+                        ease: SOFT_EASE_OUT,
+                        delay: Math.min(idx * 0.018, 0.11)
+                      },
+                      whileTap: { scale: 0.988 },
                       onMouseEnter: () => setCursor(idx),
                       onClick: () => handleSelect(item),
-                      className: `flex items-center gap-3 px-2.5 py-2 rounded-[10px] cursor-pointer transition-colors ${selected ? "bg-white/[0.09]" : "hover:bg-white/[0.05]"}`,
+                      className: "relative flex items-center gap-3 px-2.5 py-2 rounded-[10px] cursor-pointer",
                       children: [
+                        selected && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                          motion.span,
+                          {
+                            layoutId: "cmd-result-active-bg",
+                            transition: FLUID_HIGHLIGHT_SPRING,
+                            "aria-hidden": "true",
+                            className: "pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.085] border border-white/[0.06]"
+                          }
+                        ),
                         /* @__PURE__ */ jsxRuntimeExports.jsx(
                           "span",
                           {
                             style: { color: badgeColor, backgroundColor: badgeBg, borderColor: `${badgeColor}40` },
-                            className: "w-7 h-7 rounded-[8px] border flex items-center justify-center shrink-0",
+                            className: `relative z-10 w-7 h-7 rounded-[8px] border flex items-center justify-center shrink-0 transition-transform duration-150 ${selected ? "scale-[1.04]" : ""}`,
                             title: isStudio ? "Studio 工程舱" : "Flow 随行空间",
                             children: item.kind === "task" ? /* @__PURE__ */ jsxRuntimeExports.jsx(SquareCheckBig, { size: 13.5 }) : item.kind === "library" ? /* @__PURE__ */ jsxRuntimeExports.jsx(BookMarked, { size: 13.5 }) : isStudio ? /* @__PURE__ */ jsxRuntimeExports.jsx(StudioPrecisionCubeIcon, { size: 14 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FlowTwinSparkIcon, { size: 14 })
                           }
                         ),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-10 flex-1 min-w-0", children: [
                           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
                             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium text-[#E8ECF4] truncate", children: highlightText(item.title, query) }),
                             /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -46182,7 +46309,7 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
                             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: highlightText(item.summary, query) })
                           ] })
                         ] }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative z-10 text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums", children: [
                           /* @__PURE__ */ jsxRuntimeExports.jsx(Clock, { size: 10.5 }),
                           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: item.relativeTime })
                         ] })
@@ -46209,8 +46336,9 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
           }
         )
       ]
-    }
-  );
+    },
+    "command-palette-root"
+  ) }) });
 });
 function statusDot(status) {
   if (status === "online") return "bg-[#10B981]";
