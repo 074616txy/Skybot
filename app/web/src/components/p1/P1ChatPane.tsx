@@ -4,21 +4,20 @@ import {
   ChevronDown,
   Plus,
   RefreshCw,
-  Send,
   Shield,
-  Square,
   Wrench,
 } from 'lucide-react'
 import { buildP1SessionScopeKey, deriveBotDisplayMeta } from '../../api/p1Api'
 import { useChatStreamStore } from '../../stores/chatStreamStore'
-import type { LiveMessage } from '../../types/api'
+import type { LiveMessage, ReasoningEffort } from '../../types/api'
 import type {
   P1BotView,
   P1ChatPermissionMode,
   P1StudioPermissionMode,
   P1WorkspaceMode,
 } from '../../types/p1Api'
-import { STUDIO_PERMISSION_OPTIONS, getStudioPermissionLabel } from './p1Helpers'
+import { getStudioPermissionLabel } from './p1Helpers'
+import { P1AdaptiveComposer } from './P1AdaptiveComposer'
 
 const EMPTY_MSGS: LiveMessage[] = []
 
@@ -105,6 +104,7 @@ export function P1ChatPane({
   const [input, setInput] = useState('')
   const [modelOverride, setModelOverride] = useState('')
   const [permOverride, setPermOverride] = useState<'' | P1StudioPermissionMode>('')
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium')
   const scrollEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -116,6 +116,7 @@ export function P1ChatPane({
   useEffect(() => {
     setModelOverride('')
     setPermOverride('')
+    setReasoningEffort('medium')
   }, [scopeKey])
 
   useEffect(() => {
@@ -132,10 +133,18 @@ export function P1ChatPane({
     ? deriveBotDisplayMeta(bot.id, bot.name)
     : deriveBotDisplayMeta(defaultManagerBotId || 'manager', managerLabel)
 
-  const canSend =
-    !running
-    && input.trim().length > 0
-    && (workspaceMode === 'flow' ? !!botId : !!projectId)
+  const estimatedContextTokens = useMemo(() => {
+    let chars = 0
+    for (const msg of messages) {
+      chars += (msg.text || '').length
+    }
+    return Math.round(chars * 0.75)
+  }, [messages])
+
+  const composerDisabled = workspaceMode === 'flow' ? !botId : !projectId
+  const composerTargetName = useDefaultManager
+    ? (defaultManagerBotId ? managerLabel : '工程大管家')
+    : (bot?.name ?? (workspaceMode === 'flow' ? '随行助手' : '项目成员'))
 
   async function handleSendText(text: string) {
     const trimmed = text.trim()
@@ -156,19 +165,13 @@ export function P1ChatPane({
       targetSessionId: sessionId,
       permissionMode: effectivePerm,
       lockedConfig: {
-        model: modelOverride.trim() || null,
+        model: workspaceMode === 'studio' ? (modelOverride.trim() || null) : null,
         channel: 'api',
-        reasoning_effort: null,
+        reasoning_effort: workspaceMode === 'studio'
+          ? (reasoningEffort === 'off' ? null : reasoningEffort)
+          : null,
       },
     })
-  }
-
-  function handleSubmit(e?: React.FormEvent) {
-    e?.preventDefault()
-    if (!canSend) return
-    const text = input
-    setInput('')
-    void handleSendText(text)
   }
 
   function handleRetryLastUser(failedMsgId: string) {
@@ -226,37 +229,7 @@ export function P1ChatPane({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <select
-            aria-label="选择对话模型"
-            value={modelOverride}
-            onChange={e => setModelOverride(e.target.value)}
-            className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-[#8CE0C3]/60 max-w-[168px]"
-          >
-            <option value="">
-              模型：默认{bot?.default_model ? ` (${bot.default_model})` : ''}
-            </option>
-            {filteredModels.map(m => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-
-          {workspaceMode === 'studio' ? (
-            <select
-              aria-label="本轮文件权限"
-              value={permOverride}
-              onChange={e => setPermOverride(e.target.value as '' | P1StudioPermissionMode)}
-              className="h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11.5px] text-zinc-200 outline-none focus:border-cyan-500/60 max-w-[170px]"
-            >
-              <option value="">权限：跟随项目设置</option>
-              {STUDIO_PERMISSION_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          ) : (
+          {workspaceMode === 'flow' && (
             <span className="hidden sm:inline-flex h-8 px-2.5 rounded-lg bg-[#0A0A0A] border border-[#262626] text-[11px] text-zinc-400 items-center gap-1.5">
               <Shield size={11.5} className="text-[#8CE0C3]" />
               <span>仅对话不碰文件</span>
@@ -399,53 +372,29 @@ export function P1ChatPane({
         <div ref={scrollEndRef} />
       </div>
 
-      {/* Composer */}
-      <form
-        onSubmit={handleSubmit}
-        className="px-4 py-3 border-t border-[#262626] bg-[#161616] flex items-end gap-2.5 shrink-0"
-      >
-        <textarea
-          aria-label={workspaceMode === 'flow' ? '输入随行消息' : '输入工程对话消息'}
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              handleSubmit()
-            }
-          }}
-          rows={2}
-          placeholder={
-            workspaceMode === 'flow'
-              ? '输入你想聊的内容…（Enter 发送，Shift+Enter 换行）'
-              : '向工程舱发送指令或问题…（Enter 发送，Shift+Enter 换行）'
-          }
-          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0A0A0A] border border-[#262626] text-[13px] text-zinc-100 placeholder:text-zinc-400 outline-none focus:border-[#8CE0C3]/60 resize-none"
-        />
-        {running ? (
-          <button
-            type="button"
-            onClick={() => stopStream(scopeKey)}
-            className="h-10 px-4 rounded-xl bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/40 text-rose-200 text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-          >
-            <Square size={12} />
-            <span>停止</span>
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!canSend}
-            className={`h-10 px-4 rounded-xl text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors ${
-              workspaceMode === 'flow'
-                ? 'bg-[#8CE0C3] hover:bg-[#7AD3B4] text-[#121418]'
-                : 'bg-[#8CC8FF] hover:bg-[#78BAFA] text-[#121418]'
-            }`}
-          >
-            <Send size={13} />
-            <span>发送</span>
-          </button>
-        )}
-      </form>
+      {/* 双空间自适应输入框（Flow 极简 Mira 风 / Studio 上下文电量模板） */}
+      <P1AdaptiveComposer
+        workspaceMode={workspaceMode}
+        targetName={composerTargetName}
+        value={input}
+        onChange={setInput}
+        running={running}
+        disabled={composerDisabled}
+        onSend={text => { void handleSendText(text) }}
+        onStop={() => stopStream(scopeKey)}
+        modelOverride={modelOverride}
+        defaultModelLabel={bot?.default_model ?? null}
+        models={filteredModels}
+        onModelChange={setModelOverride}
+        permOverride={permOverride}
+        projectPermission={projectPermission}
+        onPermChange={setPermOverride}
+        reasoningEffort={reasoningEffort}
+        onReasoningEffortChange={setReasoningEffort}
+        contextUsedTokens={estimatedContextTokens}
+        contextLimitTokens={128_000}
+        onClearSession={handleResetSession}
+      />
     </div>
   )
 }
