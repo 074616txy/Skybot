@@ -29481,14 +29481,17 @@ function formatCompactTokenCount(tokens) {
 function ContextBattery({ used, contextMetrics, compacting = false, onCompress, onClear }) {
   const [open, setOpen] = reactExports.useState(false);
   const [hoverOpen, setHoverOpen] = reactExports.useState(false);
+  const [clearingFlash, setClearingFlash] = reactExports.useState(false);
   const ref = reactExports.useRef(null);
   const hoverTimerRef = reactExports.useRef(null);
+  const flashTimerRef = reactExports.useRef(null);
   const usedTokens = (contextMetrics == null ? void 0 : contextMetrics.usedTokens) ?? Math.round(used * 128e3);
   const limitTokens = Math.max(1, (contextMetrics == null ? void 0 : contextMetrics.limitTokens) ?? 128e3);
   const usedRatio = Math.min(1, Math.max(0, usedTokens / limitTokens));
   const usedPct = usedTokens > 0 && usedRatio * 100 < 1 ? 1 : Math.round(usedRatio * 100);
-  const color = usedPct < 60 ? "#10B981" : usedPct < 85 ? "#F59E0B" : "#EF4444";
+  const color = usedPct < 70 ? "#8CC8FF" : usedPct < 90 ? "#F59E0B" : "#EF4444";
   const barWidthPct = usedTokens > 0 ? Math.max(4, Math.min(100, usedRatio * 100)) : 0;
+  const fillW = usedTokens > 0 ? Math.max(2, Math.round(usedRatio * 20)) : 0;
   const pulse = usedPct >= 90 && !compacting;
   const cacheRead = (contextMetrics == null ? void 0 : contextMetrics.cacheReadTokens) ?? 0;
   const cacheWrite = (contextMetrics == null ? void 0 : contextMetrics.cacheWriteTokens) ?? 0;
@@ -29512,6 +29515,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
   }
   reactExports.useEffect(() => () => {
     if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
   }, []);
   reactExports.useEffect(() => {
     if (!popoverOpen) return;
@@ -29540,6 +29544,12 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
   }
   function doClear() {
     onClear();
+    setClearingFlash(true);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      flashTimerRef.current = null;
+      setClearingFlash(false);
+    }, 900);
     setOpen(false);
     setHoverOpen(false);
   }
@@ -29562,13 +29572,71 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
             title: `上下文已用 ${usedPct}%（${formatCompactTokenCount(usedTokens)} / ${formatCompactTokenCount(limitTokens)}）`,
             className: "flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-[#222222] transition-colors cursor-pointer",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-12 h-1.5 bg-[#262626] rounded-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "div",
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "svg",
                 {
-                  className: `h-full rounded-full transition-all duration-300 ${pulse ? "animate-pulse" : ""}`,
-                  style: { width: `${barWidthPct}%`, backgroundColor: color }
+                  "data-battery-icon": "true",
+                  width: "30",
+                  height: "15",
+                  viewBox: "0 0 30 15",
+                  fill: "none",
+                  "aria-hidden": "true",
+                  className: "shrink-0",
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "rect",
+                      {
+                        x: "0.75",
+                        y: "0.75",
+                        width: "24.5",
+                        height: "13.5",
+                        rx: "3",
+                        ry: "3",
+                        fill: "#0F1115",
+                        stroke: "#52525B",
+                        strokeWidth: "1.5"
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "rect",
+                      {
+                        x: "26.25",
+                        y: "4.5",
+                        width: "3",
+                        height: "6",
+                        rx: "1",
+                        ry: "1",
+                        fill: "#52525B"
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "rect",
+                      {
+                        x: "3",
+                        y: "3",
+                        width: fillW,
+                        height: "9",
+                        rx: "1.5",
+                        ry: "1.5",
+                        fill: color,
+                        className: `transition-all duration-300 ${pulse ? "animate-pulse" : ""}`
+                      }
+                    ),
+                    (clearingFlash || compacting) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "text",
+                      {
+                        x: "13",
+                        y: "10.8",
+                        textAnchor: "middle",
+                        fontSize: "8.5",
+                        fill: "#FFFFFF",
+                        className: "select-none animate-pulse",
+                        children: "⚡"
+                      }
+                    )
+                  ]
                 }
-              ) }),
+              ),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono tabular-nums", style: { color }, children: compacting ? "压缩…" : `${usedPct}%` })
             ]
           }
@@ -29603,7 +29671,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-[#101012] border border-[#262626] px-2.5 py-2 flex flex-col gap-1.5 text-[11px]", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-400", children: "缓存命中率" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono font-medium text-[#10B981]", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono font-medium", style: { color: "#8CC8FF" }, children: [
                     cacheHitRate,
                     "%",
                     (contextMetrics == null ? void 0 : contextMetrics.isEstimated) ? "（估算）" : ""
@@ -29632,7 +29700,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
                     "data-context-compact-btn": "true",
                     disabled: compacting,
                     onClick: doCompress,
-                    className: "flex-1 h-7 rounded-lg text-[11px] bg-[#10B981]/15 border border-[#10B981]/40 text-[#6EE7B7] hover:bg-[#10B981]/25 disabled:opacity-50 transition-colors cursor-pointer",
+                    className: "flex-1 h-7 rounded-lg text-[11px] bg-[#8CC8FF]/15 border border-[#8CC8FF]/40 text-[#8CC8FF] hover:bg-[#8CC8FF]/25 disabled:opacity-50 transition-colors cursor-pointer",
                     children: compacting ? "压缩中…" : "压缩对话"
                   }
                 ),
@@ -29640,9 +29708,10 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
                   "button",
                   {
                     type: "button",
+                    "data-context-clear-btn": "true",
                     onClick: doClear,
-                    className: "flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer",
-                    children: "清空会话"
+                    className: "flex-1 h-7 rounded-lg text-[11px] bg-[#1f1f1f] border border-[#262626] text-zinc-200 hover:border-[#8CC8FF]/50 hover:text-white transition-colors cursor-pointer font-medium",
+                    children: "Clear 清空"
                   }
                 )
               ] })
