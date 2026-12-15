@@ -981,6 +981,7 @@ export function P1StudioWorkspace() {
               <button
                 type="button"
                 data-studio-workspace-switcher="true"
+                data-studio-project-switcher="true"
                 onClick={() => setProjectSwitcherOpen(v => !v)}
                 className="w-full px-2.5 py-1.5 rounded-[10px] bg-[#121418] hover:bg-white/[0.05] border border-[#8CC8FF]/30 text-left flex items-center gap-2 transition-colors cursor-pointer"
               >

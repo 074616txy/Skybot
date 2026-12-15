@@ -25,7 +25,7 @@ export function ArchiveTrashPage() {
 
   function handleRestore(item: ArchivedRecord) {
     setItems(prev => prev.filter(x => x.id !== item.id))
-    setNotice(`已恢复「${item.title}」到原空间`)
+    setNotice(`已撤销归档并恢复「${item.title}」到原空间`)
   }
 
   function handlePurge(item: ArchivedRecord) {
@@ -78,11 +78,13 @@ export function ArchiveTrashPage() {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  title="撤销归档"
+                  aria-label="撤销归档"
                   onClick={() => handleRestore(item)}
                   className="h-7 px-2.5 rounded-lg bg-[#DCE4F2]/[0.12] hover:bg-[#DCE4F2]/[0.2] text-[#DCE4F2] text-[11.5px] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw size={11.5} />
-                  <span>恢复</span>
+                  <span>撤销归档</span>
                 </button>
                 <button
                   type="button"

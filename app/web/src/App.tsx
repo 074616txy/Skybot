@@ -16,6 +16,7 @@ import { AutomationsPage } from './components/AutomationsPage'
 import { CommandPalette } from './components/CommandPalette'
 import { RightDrawer } from './components/RightDrawer'
 import { StudioEntryView } from './components/StudioEntryView'
+import { StudioMonitorPanel } from './components/StudioMonitorPanel'
 import { P1DualWorkspaceShell } from './components/p1/P1DualWorkspaceShell'
 import { SettingsModal } from './components/settings/SettingsModal'
 import { GlobalDynamicIsland } from './components/shell/GlobalDynamicIsland'
@@ -48,6 +49,8 @@ export function App() {
   const workspaceMode = useStore(s => s.workspaceMode)
   const p1WorkspaceEnabled = useStore(s => s.p1WorkspaceEnabled)
   const studioProjectId = useStore(s => s.studioProjectId)
+  const studioMonitorOpen = useStore(s => s.studioMonitorOpen)
+  const setStudioMonitorOpen = useStore(s => s.setStudioMonitorOpen)
 
   const selectedBotId = useChatStreamStore(s => s.selectedBotId)
   const projects = useChatStreamStore(s => s.projects)
@@ -255,6 +258,16 @@ export function App() {
                 ? <StudioEntryView />
                 : <ChatWorkspace onOpenRightDrawer={handleOpenRightDrawer} />}
             </div>
+
+            {workspaceMode === 'studio' && activeStudioProject && studioMonitorOpen && (
+              <StudioMonitorPanel
+                project={activeStudioProject}
+                width={drawerWidth}
+                resizing={drawerResizing}
+                onResizeStart={onDrawerResizeStart}
+                onClose={() => setStudioMonitorOpen(false)}
+              />
+            )}
 
             <RightDrawer
               open={drawerOpen}

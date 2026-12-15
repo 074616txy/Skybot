@@ -250,6 +250,7 @@ export function VerticalMorphingToggle() {
         aria-checked={isStudio}
         aria-label={isStudio ? '当前：Studio 工程舱（点击、滚轮或上拖切回 Flow）' : '当前：Flow 随行空间（点击、滚轮或下拖切往 Studio）'}
         tabIndex={0}
+        data-workspace-switcher="true"
         data-vertical-space-toggle="true"
         data-space-mode={workspaceMode}
         title={isStudio ? 'Studio 工程舱 · 点击 / 滚轮 / 拖拽切回 Flow' : 'Flow 随行空间 · 点击 / 滚轮 / 拖拽切往 Studio'}

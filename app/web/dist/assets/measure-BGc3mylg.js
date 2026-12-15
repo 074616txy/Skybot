@@ -1,4 +1,4 @@
-import { m as mixNumber, n as noop, a1 as measureViewportBox } from "./index-BSTg1Vzc.js";
+import { m as mixNumber, n as noop, a1 as measureViewportBox } from "./index-B-2O9HTc.js";
 function isIdentityScale(scale) {
   return scale === void 0 || scale === 1;
 }

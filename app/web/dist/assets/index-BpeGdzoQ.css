@@ -604,10 +604,6 @@
     bottom: calc(var(--spacing) * 4);
   }
 
-  .bottom-9 {
-    bottom: calc(var(--spacing) * 9);
-  }
-
   .bottom-10 {
     bottom: calc(var(--spacing) * 10);
   }
@@ -1383,10 +1379,6 @@
 
   .w-40 {
     width: calc(var(--spacing) * 40);
-  }
-
-  .w-44 {
-    width: calc(var(--spacing) * 44);
   }
 
   .w-48 {
