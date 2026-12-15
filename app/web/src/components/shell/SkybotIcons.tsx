@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react'
+import { motion } from 'motion/react'
 
 /**
  * Flow 永久图标 —— 灵动双星（Twin Spark）
@@ -81,6 +82,13 @@ export function MoreFoldIcon({
   size?: number
   className?: string
 }) {
+  const dotTransition = (delay: number) => ({
+    type: 'spring' as const,
+    stiffness: 520,
+    damping: 28,
+    delay: open ? delay : (0.04 - delay),
+  })
+
   return (
     <svg
       width={size}
@@ -90,21 +98,50 @@ export function MoreFoldIcon({
       className={className}
       aria-hidden="true"
     >
-      {/* 左侧纵向三个圆点 */}
-      <circle cx="8" cy="6.2" r="1.45" fill="currentColor" />
-      <circle cx="8" cy="12" r="1.45" fill="currentColor" />
-      <circle cx="8" cy="17.8" r="1.45" fill="currentColor" />
+      {/* 左侧纵向三个圆点：展开时微幅左移错峰响应，增强折角张力 */}
+      <motion.circle
+        cx={8}
+        cy={6.2}
+        r={1.45}
+        fill="currentColor"
+        animate={{ cx: open ? 7.1 : 8, opacity: open ? 0.92 : 0.88 }}
+        transition={dotTransition(0)}
+      />
+      <motion.circle
+        cx={8}
+        cy={12}
+        r={1.45}
+        fill="currentColor"
+        animate={{ cx: open ? 6.5 : 8, r: open ? 1.6 : 1.45, opacity: 1 }}
+        transition={dotTransition(0.02)}
+      />
+      <motion.circle
+        cx={8}
+        cy={17.8}
+        r={1.45}
+        fill="currentColor"
+        animate={{ cx: open ? 7.1 : 8, opacity: open ? 0.92 : 0.88 }}
+        transition={dotTransition(0.04)}
+      />
 
-      {/* 右侧垂直细线：展开时正中间向右折出圆润折角 */}
-      <path
-        d={open ? 'M14 5.2 L17.6 11.4 Q18.1 12 17.6 12.6 L14 18.8' : 'M14.5 5.2 L14.5 12 L14.5 18.8'}
+      {/* 右侧垂直细线：展开时正中间向右弹簧折出圆润折角 */}
+      <motion.path
+        initial={false}
+        animate={{
+          d: open
+            ? 'M13.8 5.2 L17.6 11.4 Q18.2 12 17.6 12.6 L13.8 18.8'
+            : 'M14.5 5.2 L14.5 12 Q14.5 12 14.5 12 L14.5 18.8',
+        }}
+        transition={{
+          type: 'spring',
+          stiffness: 460,
+          damping: 26,
+          mass: 0.72,
+        }}
         stroke="currentColor"
         strokeWidth={1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
-        style={{
-          transition: 'd 240ms cubic-bezier(0.34, 1.56, 0.64, 1)',
-        }}
       />
     </svg>
   )

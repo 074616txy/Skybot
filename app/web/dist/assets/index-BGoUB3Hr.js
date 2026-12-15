@@ -1,3 +1,4 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/layout-fetched-umplKeWF.js","assets/measure-wiSVYbtn.js","assets/drag-measure-CrDooLyQ.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -137,7 +138,7 @@ pureComponentPrototype.constructor = PureComponent;
 assign$1(pureComponentPrototype, Component.prototype);
 pureComponentPrototype.isPureReactComponent = true;
 var isArrayImpl$1 = Array.isArray;
-function noop$3() {
+function noop$4() {
 }
 var ReactSharedInternals$2 = { H: null, A: null, T: null, S: null }, hasOwnProperty$1 = Object.prototype.hasOwnProperty;
 function ReactElement(type, key, props) {
@@ -173,7 +174,7 @@ function resolveThenable(thenable) {
     case "rejected":
       throw thenable.reason;
     default:
-      switch ("string" === typeof thenable.status ? thenable.then(noop$3, noop$3) : (thenable.status = "pending", thenable.then(
+      switch ("string" === typeof thenable.status ? thenable.then(noop$4, noop$4) : (thenable.status = "pending", thenable.then(
         function(fulfilledValue) {
           "pending" === thenable.status && (thenable.status = "fulfilled", thenable.value = fulfilledValue);
         },
@@ -311,7 +312,7 @@ function startTransition$1(scope) {
   try {
     var returnValue = scope(), onStartTransitionFinish = ReactSharedInternals$2.S;
     null !== onStartTransitionFinish && onStartTransitionFinish(currentTransition, returnValue);
-    "object" === typeof returnValue && null !== returnValue && "function" === typeof returnValue.then && returnValue.then(noop$3, reportGlobalError$1);
+    "object" === typeof returnValue && null !== returnValue && "function" === typeof returnValue.then && returnValue.then(noop$4, reportGlobalError$1);
   } catch (error) {
     reportGlobalError$1(error);
   } finally {
@@ -552,15 +553,15 @@ var scheduler_production = {};
   }
   function pop2(heap) {
     if (0 === heap.length) return null;
-    var first = heap[0], last = heap.pop();
-    if (last !== first) {
-      heap[0] = last;
+    var first = heap[0], last2 = heap.pop();
+    if (last2 !== first) {
+      heap[0] = last2;
       a: for (var index2 = 0, length = heap.length, halfLength = length >>> 1; index2 < halfLength; ) {
         var leftIndex = 2 * (index2 + 1) - 1, left = heap[leftIndex], rightIndex = leftIndex + 1, right = heap[rightIndex];
-        if (0 > compare(left, last))
-          rightIndex < length && 0 > compare(right, left) ? (heap[index2] = right, heap[rightIndex] = last, index2 = rightIndex) : (heap[index2] = left, heap[leftIndex] = last, index2 = leftIndex);
-        else if (rightIndex < length && 0 > compare(right, last))
-          heap[index2] = right, heap[rightIndex] = last, index2 = rightIndex;
+        if (0 > compare(left, last2))
+          rightIndex < length && 0 > compare(right, left) ? (heap[index2] = right, heap[rightIndex] = last2, index2 = rightIndex) : (heap[index2] = left, heap[leftIndex] = last2, index2 = leftIndex);
+        else if (rightIndex < length && 0 > compare(right, last2))
+          heap[index2] = right, heap[rightIndex] = last2, index2 = rightIndex;
         else break a;
       }
     }
@@ -669,10 +670,10 @@ var scheduler_production = {};
       localSetImmediate(performWorkUntilDeadline);
     };
   else if ("undefined" !== typeof MessageChannel) {
-    var channel = new MessageChannel(), port = channel.port2;
-    channel.port1.onmessage = performWorkUntilDeadline;
+    var channel2 = new MessageChannel(), port2 = channel2.port2;
+    channel2.port1.onmessage = performWorkUntilDeadline;
     schedulePerformWorkUntilDeadline = function() {
-      port.postMessage(null);
+      port2.postMessage(null);
     };
   } else
     schedulePerformWorkUntilDeadline = function() {
@@ -810,21 +811,21 @@ function formatProdErrorMessage$1(code) {
   }
   return "Minified React error #" + code + "; visit " + url + " for the full message or use the non-minified dev environment for full errors and additional helpful warnings.";
 }
-function noop$2() {
+function noop$3() {
 }
 var Internals = {
   d: {
-    f: noop$2,
+    f: noop$3,
     r: function() {
       throw Error(formatProdErrorMessage$1(522));
     },
-    D: noop$2,
-    C: noop$2,
-    L: noop$2,
-    m: noop$2,
-    X: noop$2,
-    S: noop$2,
-    M: noop$2
+    D: noop$3,
+    C: noop$3,
+    L: noop$3,
+    m: noop$3,
+    X: noop$3,
+    S: noop$3,
+    M: noop$3
   },
   p: 0,
   findDOMNode: null
@@ -1408,9 +1409,9 @@ function describeNativeComponentFrame(fn, construct) {
           if (1 !== RunInRootFrame || 1 !== namePropDescriptor) {
             do
               if (RunInRootFrame--, namePropDescriptor--, 0 > namePropDescriptor || sampleLines[RunInRootFrame] !== controlLines[namePropDescriptor]) {
-                var frame = "\n" + sampleLines[RunInRootFrame].replace(" at new ", " at ");
-                fn.displayName && frame.includes("<anonymous>") && (frame = frame.replace("<anonymous>", fn.displayName));
-                return frame;
+                var frame2 = "\n" + sampleLines[RunInRootFrame].replace(" at new ", " at ");
+                fn.displayName && frame2.includes("<anonymous>") && (frame2 = frame2.replace("<anonymous>", fn.displayName));
+                return frame2;
               }
             while (1 <= RunInRootFrame && 0 <= namePropDescriptor);
           }
@@ -1460,7 +1461,7 @@ function getStackByFiberInDevAndProd(workInProgress2) {
     return "\nError generating stack: " + x.message + "\n" + x.stack;
   }
 }
-var hasOwnProperty = Object.prototype.hasOwnProperty, scheduleCallback$3 = Scheduler.unstable_scheduleCallback, cancelCallback$1 = Scheduler.unstable_cancelCallback, shouldYield = Scheduler.unstable_shouldYield, requestPaint = Scheduler.unstable_requestPaint, now = Scheduler.unstable_now, getCurrentPriorityLevel = Scheduler.unstable_getCurrentPriorityLevel, ImmediatePriority = Scheduler.unstable_ImmediatePriority, UserBlockingPriority = Scheduler.unstable_UserBlockingPriority, NormalPriority$1 = Scheduler.unstable_NormalPriority, LowPriority = Scheduler.unstable_LowPriority, IdlePriority = Scheduler.unstable_IdlePriority, log$1 = Scheduler.log, unstable_setDisableYieldValue = Scheduler.unstable_setDisableYieldValue, rendererID = null, injectedHook = null;
+var hasOwnProperty = Object.prototype.hasOwnProperty, scheduleCallback$3 = Scheduler.unstable_scheduleCallback, cancelCallback$1 = Scheduler.unstable_cancelCallback, shouldYield = Scheduler.unstable_shouldYield, requestPaint = Scheduler.unstable_requestPaint, now$1 = Scheduler.unstable_now, getCurrentPriorityLevel = Scheduler.unstable_getCurrentPriorityLevel, ImmediatePriority = Scheduler.unstable_ImmediatePriority, UserBlockingPriority = Scheduler.unstable_UserBlockingPriority, NormalPriority$1 = Scheduler.unstable_NormalPriority, LowPriority = Scheduler.unstable_LowPriority, IdlePriority = Scheduler.unstable_IdlePriority, log$1 = Scheduler.log, unstable_setDisableYieldValue = Scheduler.unstable_setDisableYieldValue, rendererID = null, injectedHook = null;
 function setIsStrictModeForDevtools(newIsStrictMode) {
   "function" === typeof log$1 && unstable_setDisableYieldValue(newIsStrictMode);
   if (injectedHook && "function" === typeof injectedHook.setStrictMode)
@@ -1902,11 +1903,11 @@ function updateValueIfChanged(node) {
   if (!node) return false;
   var tracker = node._valueTracker;
   if (!tracker) return true;
-  var lastValue = tracker.getValue();
+  var lastValue2 = tracker.getValue();
   var value = "";
   node && (value = isCheckable(node) ? node.checked ? "true" : "false" : node.value);
   node = value;
-  return node !== lastValue ? (tracker.setValue(node), true) : false;
+  return node !== lastValue2 ? (tracker.setValue(node), true) : false;
 }
 var escapeSelectorAttributeValueInsideDoubleQuotesRegex = /[\n"\\]/g;
 function escapeSelectorAttributeValueInsideDoubleQuotes(value) {
@@ -2259,11 +2260,11 @@ if (canUseDOM)
 var root = null, startText = null, fallbackText = null;
 function getData() {
   if (fallbackText) return fallbackText;
-  var start, startValue = startText, startLength = startValue.length, end, endValue = "value" in root ? root.value : root.textContent, endLength = endValue.length;
-  for (start = 0; start < startLength && startValue[start] === endValue[start]; start++) ;
+  var start, startValue = startText, startLength = startValue.length, end, endValue2 = "value" in root ? root.value : root.textContent, endLength = endValue2.length;
+  for (start = 0; start < startLength && startValue[start] === endValue2[start]; start++) ;
   var minEnd = startLength - start;
-  for (end = 1; end <= minEnd && startValue[startLength - end] === endValue[endLength - end]; end++) ;
-  return fallbackText = endValue.slice(start, 1 < end ? 1 - end : void 0);
+  for (end = 1; end <= minEnd && startValue[startLength - end] === endValue2[endLength - end]; end++) ;
+  return fallbackText = endValue2.slice(start, 1 < end ? 1 - end : void 0);
 }
 function getEventCharCode(nativeEvent) {
   var keyCode = nativeEvent.keyCode;
@@ -3370,8 +3371,8 @@ function entangleAsyncAction(transition, thenable) {
     currentEntangledActionThenable = {
       status: "pending",
       value: void 0,
-      then: function(resolve) {
-        entangledListeners.push(resolve);
+      then: function(resolve2) {
+        entangledListeners.push(resolve2);
       }
     };
   }
@@ -3394,8 +3395,8 @@ function chainThenableValue(thenable, result) {
     status: "pending",
     value: null,
     reason: null,
-    then: function(resolve) {
-      listeners.push(resolve);
+    then: function(resolve2) {
+      listeners.push(resolve2);
     }
   };
   thenable.then(
@@ -3415,7 +3416,7 @@ function chainThenableValue(thenable, result) {
 }
 var prevOnStartTransitionFinish = ReactSharedInternals.S;
 ReactSharedInternals.S = function(transition, returnValue) {
-  globalMostRecentTransitionTime = now();
+  globalMostRecentTransitionTime = now$1();
   "object" === typeof returnValue && null !== returnValue && "function" === typeof returnValue.then && entangleAsyncAction(transition, returnValue);
   if (null !== entangledTransitionTypes)
     for (var root$28 = firstScheduledRoot; null !== root$28; )
@@ -4661,13 +4662,13 @@ function onActionSuccess(actionQueue, actionNode, nextState) {
   null !== actionNode && (nextState = actionNode.next, nextState === actionNode ? actionQueue.pending = null : (nextState = nextState.next, actionNode.next = nextState, runActionStateAction(actionQueue, nextState)));
 }
 function onActionError(actionQueue, actionNode, error) {
-  var last = actionQueue.pending;
+  var last2 = actionQueue.pending;
   actionQueue.pending = null;
-  if (null !== last) {
-    last = last.next;
+  if (null !== last2) {
+    last2 = last2.next;
     do
       actionNode.status = "rejected", actionNode.reason = error, notifyActionListeners(actionNode), actionNode = actionNode.next;
-    while (actionNode !== last);
+    while (actionNode !== last2);
   }
   actionQueue.action = null;
 }
@@ -4848,8 +4849,8 @@ function useEffectEventImpl(payload) {
   if (null === componentUpdateQueue)
     componentUpdateQueue = createFunctionComponentUpdateQueue(), currentlyRenderingFiber.updateQueue = componentUpdateQueue, componentUpdateQueue.events = [payload];
   else {
-    var events = componentUpdateQueue.events;
-    null === events ? componentUpdateQueue.events = [payload] : events.push(payload);
+    var events2 = componentUpdateQueue.events;
+    null === events2 ? componentUpdateQueue.events = [payload] : events2.push(payload);
   }
 }
 function updateEvent(callback) {
@@ -4972,7 +4973,7 @@ function startTransition(fiber, queue, pendingState, finishedState, callback) {
     ReactDOMSharedInternals.p = previousPriority, null !== prevTransition && null !== currentTransition.types && (prevTransition.types = currentTransition.types), ReactSharedInternals.T = prevTransition;
   }
 }
-function noop() {
+function noop$2() {
 }
 function startHostTransition(formFiber, pendingState, action, formData) {
   if (5 !== formFiber.tag) throw Error(formatProdErrorMessage(476));
@@ -4982,7 +4983,7 @@ function startHostTransition(formFiber, pendingState, action, formData) {
     queue,
     pendingState,
     sharedNotPendingObject,
-    null === action ? noop : function() {
+    null === action ? noop$2 : function() {
       requestFormReset$1(formFiber);
       return action(formData);
     }
@@ -7214,7 +7215,7 @@ function completeWork(current, workInProgress2, renderLanes2) {
               }
               current = current.sibling;
             }
-          null !== newProps.tail && now() > workInProgressRootRenderTargetTime && (workInProgress2.flags |= 128, type = true, cutOffTailIfNeeded(newProps, false), workInProgress2.lanes = 4194304);
+          null !== newProps.tail && now$1() > workInProgressRootRenderTargetTime && (workInProgress2.flags |= 128, type = true, cutOffTailIfNeeded(newProps, false), workInProgress2.lanes = 4194304);
         }
       else {
         if (!type)
@@ -7222,7 +7223,7 @@ function completeWork(current, workInProgress2, renderLanes2) {
             if (workInProgress2.flags |= 128, type = true, current = current.updateQueue, workInProgress2.updateQueue = current, scheduleRetryEffect(workInProgress2, current), cutOffTailIfNeeded(newProps, true), null === newProps.tail && "collapsed" !== newProps.tailMode && "visible" !== newProps.tailMode && !nextResource.alternate && !isHydrating)
               return bubbleProperties(workInProgress2), null;
           } else
-            2 * now() - newProps.renderingStartTime > workInProgressRootRenderTargetTime && 536870912 !== renderLanes2 && (workInProgress2.flags |= 128, type = true, cutOffTailIfNeeded(newProps, false), workInProgress2.lanes = 4194304);
+            2 * now$1() - newProps.renderingStartTime > workInProgressRootRenderTargetTime && 536870912 !== renderLanes2 && (workInProgress2.flags |= 128, type = true, cutOffTailIfNeeded(newProps, false), workInProgress2.lanes = 4194304);
         newProps.isBackwards ? (nextResource.sibling = workInProgress2.child, workInProgress2.child = nextResource) : (current = newProps.last, null !== current ? current.sibling = nextResource : workInProgress2.child = nextResource, newProps.last = nextResource);
       }
       if (null !== newProps.tail) {
@@ -7239,7 +7240,7 @@ function completeWork(current, workInProgress2, renderLanes2) {
         }
         newProps.rendering = current;
         newProps.tail = current.sibling;
-        newProps.renderingStartTime = now();
+        newProps.renderingStartTime = now$1();
         current.sibling = null;
         nextResource = suspenseStackCursor.current;
         nextResource = type ? nextResource & 1 | 2 : nextResource & 1;
@@ -8641,7 +8642,7 @@ function commitMutationEffectsOnFiber(finishedWork, root2, lanes) {
     case 13:
       recursivelyTraverseMutationEffects(root2, finishedWork, lanes);
       commitReconciliationEffects(finishedWork);
-      finishedWork.child.flags & 8192 && null !== finishedWork.memoizedState !== (null !== current && null !== current.memoizedState) && (globalMostRecentFallbackTime = now());
+      finishedWork.child.flags & 8192 && null !== finishedWork.memoizedState !== (null !== current && null !== current.memoizedState) && (globalMostRecentFallbackTime = now$1());
       flags & 4 && (root2 = finishedWork.updateQueue, null !== root2 && (finishedWork.updateQueue = null, attachSuspenseRetryListeners(finishedWork, root2)));
       break;
     case 22:
@@ -9132,9 +9133,9 @@ function commitPassiveMountOnFiber(finishedRoot, finishedWork, committedLanes, c
         );
         flags = finishedWork.stateNode;
         try {
-          var _finishedWork$memoize2 = finishedWork.memoizedProps, id = _finishedWork$memoize2.id, onPostCommit = _finishedWork$memoize2.onPostCommit;
+          var _finishedWork$memoize2 = finishedWork.memoizedProps, id2 = _finishedWork$memoize2.id, onPostCommit = _finishedWork$memoize2.onPostCommit;
           "function" === typeof onPostCommit && onPostCommit(
-            id,
+            id2,
             null === finishedWork.alternate ? "mount" : "update",
             flags.passiveEffectDuration,
             -0
@@ -9170,8 +9171,8 @@ function commitPassiveMountOnFiber(finishedRoot, finishedWork, committedLanes, c
       break;
     case 22:
       _finishedWork$memoize2 = finishedWork.stateNode;
-      id = finishedWork.alternate;
-      null !== finishedWork.memoizedState ? (isViewTransitionEligible && null !== id && null === id.memoizedState && restoreEnterOrExitViewTransitions(id), _finishedWork$memoize2._visibility & 2 ? recursivelyTraversePassiveMountEffects(
+      id2 = finishedWork.alternate;
+      null !== finishedWork.memoizedState ? (isViewTransitionEligible && null !== id2 && null === id2.memoizedState && restoreEnterOrExitViewTransitions(id2), _finishedWork$memoize2._visibility & 2 ? recursivelyTraversePassiveMountEffects(
         finishedRoot,
         finishedWork,
         committedLanes,
@@ -9179,7 +9180,7 @@ function commitPassiveMountOnFiber(finishedRoot, finishedWork, committedLanes, c
       ) : recursivelyTraverseAtomicPassiveEffects(
         finishedRoot,
         finishedWork
-      )) : (isViewTransitionEligible && null !== id && null !== id.memoizedState && restoreEnterOrExitViewTransitions(finishedWork), _finishedWork$memoize2._visibility & 2 ? recursivelyTraversePassiveMountEffects(
+      )) : (isViewTransitionEligible && null !== id2 && null !== id2.memoizedState && restoreEnterOrExitViewTransitions(finishedWork), _finishedWork$memoize2._visibility & 2 ? recursivelyTraversePassiveMountEffects(
         finishedRoot,
         finishedWork,
         committedLanes,
@@ -9191,7 +9192,7 @@ function commitPassiveMountOnFiber(finishedRoot, finishedWork, committedLanes, c
         committedTransitions,
         0 !== (finishedWork.subtreeFlags & 10256) || false
       )));
-      flags & 2048 && commitOffscreenPassiveMountEffects(id, finishedWork);
+      flags & 2048 && commitOffscreenPassiveMountEffects(id2, finishedWork);
       break;
     case 24:
       recursivelyTraversePassiveMountEffects(
@@ -9639,7 +9640,7 @@ function performWorkOnRoot(root$jscomp$0, lanes, forceSync) {
           default:
             throw Error(formatProdErrorMessage(329));
         }
-        if ((lanes & 62914560) === lanes && (exitStatus = globalMostRecentFallbackTime + 300 - now(), 10 < exitStatus)) {
+        if ((lanes & 62914560) === lanes && (exitStatus = globalMostRecentFallbackTime + 300 - now$1(), 10 < exitStatus)) {
           markRootSuspended(
             shouldTimeSlice,
             lanes,
@@ -9710,7 +9711,7 @@ function completeRootWhenReady(root2, finishedWork, recoverableErrors, transitio
       finishedWork,
       lanes,
       suspendedCommitReason
-    ), isViewTransitionEligible && (subtreeFlags = suspendedCommitReason, isViewTransitionEligible = root2.containerInfo, isViewTransitionEligible = (9 === isViewTransitionEligible.nodeType ? isViewTransitionEligible : isViewTransitionEligible.ownerDocument).__reactViewTransition, null != isViewTransitionEligible && (subtreeFlags.count++, subtreeFlags.waitingForViewTransition = true, subtreeFlags = onUnsuspend.bind(subtreeFlags), isViewTransitionEligible.finished.then(subtreeFlags, subtreeFlags))), subtreeFlags = (lanes & 62914560) === lanes ? globalMostRecentFallbackTime - now() : (lanes & 4194048) === lanes ? globalMostRecentTransitionTime - now() : 0, subtreeFlags = waitForCommitToBeReady(
+    ), isViewTransitionEligible && (subtreeFlags = suspendedCommitReason, isViewTransitionEligible = root2.containerInfo, isViewTransitionEligible = (9 === isViewTransitionEligible.nodeType ? isViewTransitionEligible : isViewTransitionEligible.ownerDocument).__reactViewTransition, null != isViewTransitionEligible && (subtreeFlags.count++, subtreeFlags.waitingForViewTransition = true, subtreeFlags = onUnsuspend.bind(subtreeFlags), isViewTransitionEligible.finished.then(subtreeFlags, subtreeFlags))), subtreeFlags = (lanes & 62914560) === lanes ? globalMostRecentFallbackTime - now$1() : (lanes & 4194048) === lanes ? globalMostRecentTransitionTime - now$1() : 0, subtreeFlags = waitForCommitToBeReady(
       suspendedCommitReason,
       subtreeFlags
     ), null !== subtreeFlags) {
@@ -9759,10 +9760,10 @@ function isRenderConsistentWithExternalStores(finishedWork) {
     var tag = node.tag;
     if ((0 === tag || 11 === tag || 15 === tag) && node.flags & 16384 && (tag = node.updateQueue, null !== tag && (tag = tag.stores, null !== tag)))
       for (var i = 0; i < tag.length; i++) {
-        var check = tag[i], getSnapshot = check.getSnapshot;
-        check = check.value;
+        var check2 = tag[i], getSnapshot = check2.getSnapshot;
+        check2 = check2.value;
         try {
-          if (!objectIs(getSnapshot(), check)) return false;
+          if (!objectIs(getSnapshot(), check2)) return false;
         } catch (error) {
           return false;
         }
@@ -9924,7 +9925,7 @@ function renderRootConcurrent(root2, lanes) {
   var prevExecutionContext = executionContext;
   executionContext |= 2;
   var prevDispatcher = pushDispatcher(), prevAsyncDispatcher = pushAsyncDispatcher();
-  workInProgressRoot !== root2 || workInProgressRootRenderLanes !== lanes ? (workInProgressTransitions = null, workInProgressRootRenderTargetTime = now() + 500, prepareFreshStack(root2, lanes)) : workInProgressRootIsPrerendering = checkIfRootIsPrerendering(
+  workInProgressRoot !== root2 || workInProgressRootRenderLanes !== lanes ? (workInProgressTransitions = null, workInProgressRootRenderTargetTime = now$1() + 500, prepareFreshStack(root2, lanes)) : workInProgressRootIsPrerendering = checkIfRootIsPrerendering(
     root2,
     lanes
   );
@@ -10471,7 +10472,7 @@ function pingSuspendedRoot(root2, wakeable, pingedLanes) {
   null !== pingCache && pingCache.delete(wakeable);
   root2.pingedLanes |= root2.suspendedLanes & pingedLanes;
   root2.warmLanes &= ~pingedLanes;
-  workInProgressRoot === root2 && (workInProgressRootRenderLanes & pingedLanes) === pingedLanes && (4 === workInProgressRootExitStatus || 3 === workInProgressRootExitStatus && (workInProgressRootRenderLanes & 62914560) === workInProgressRootRenderLanes && 300 > now() - globalMostRecentFallbackTime ? 0 === (executionContext & 2) ? prepareFreshStack(root2, 0) : workInProgressRootPingedLanes |= pingedLanes : workInProgressRootPingedLanes |= pingedLanes, workInProgressSuspendedRetryLanes === workInProgressRootRenderLanes && (workInProgressSuspendedRetryLanes = 0));
+  workInProgressRoot === root2 && (workInProgressRootRenderLanes & pingedLanes) === pingedLanes && (4 === workInProgressRootExitStatus || 3 === workInProgressRootExitStatus && (workInProgressRootRenderLanes & 62914560) === workInProgressRootRenderLanes && 300 > now$1() - globalMostRecentFallbackTime ? 0 === (executionContext & 2) ? prepareFreshStack(root2, 0) : workInProgressRootPingedLanes |= pingedLanes : workInProgressRootPingedLanes |= pingedLanes, workInProgressSuspendedRetryLanes === workInProgressRootRenderLanes && (workInProgressSuspendedRetryLanes = 0));
   ensureRootIsScheduled(root2);
 }
 function retryTimedOutBoundary(boundaryFiber, retryLane) {
@@ -10549,7 +10550,7 @@ function processRootScheduleInMicrotask() {
   mightHavePendingSyncWork = didScheduleMicrotask = false;
   var syncTransitionLanes = 0;
   0 !== currentEventTransitionLane && shouldAttemptEagerTransition() && (syncTransitionLanes = currentEventTransitionLane);
-  for (var currentTime = now(), prev = null, root2 = firstScheduledRoot; null !== root2; ) {
+  for (var currentTime = now$1(), prev = null, root2 = firstScheduledRoot; null !== root2; ) {
     var next = root2.next, nextLanes = scheduleTaskForRootDuringMicrotask(root2, currentTime);
     if (0 === nextLanes)
       root2.next = null, null === prev ? firstScheduledRoot = next : prev.next = next, null === next && (lastScheduledRoot = prev);
@@ -10622,7 +10623,7 @@ function performWorkOnRootViaSchedulerTask(root2, didTimeout) {
   );
   if (0 === workInProgressRootRenderLanes$jscomp$0) return null;
   performWorkOnRoot(root2, workInProgressRootRenderLanes$jscomp$0, didTimeout);
-  scheduleTaskForRootDuringMicrotask(root2, now());
+  scheduleTaskForRootDuringMicrotask(root2, now$1());
   return null != root2.callbackNode && root2.callbackNode === originalCallbackNode ? performWorkOnRootViaSchedulerTask.bind(null, root2) : null;
 }
 function performSyncWorkOnRoot(root2, lanes) {
@@ -12173,9 +12174,9 @@ function measureInstance(instance) {
 function forceLayout(ownerDocument) {
   return ownerDocument.documentElement.clientHeight;
 }
-function waitForImageToLoad(resolve) {
-  this.addEventListener("load", resolve);
-  this.addEventListener("error", resolve);
+function waitForImageToLoad(resolve2) {
+  this.addEventListener("load", resolve2);
+  this.addEventListener("error", resolve2);
 }
 function startViewTransition(suspendedState, rootContainer, transitionTypes, mutationCallback, layoutCallback, afterMutationCallback, spawnedWorkCallback, passiveCallback, errorCallback) {
   var ownerDocument = 9 === rootContainer.nodeType ? rootContainer : rootContainer.ownerDocument;
@@ -12208,8 +12209,8 @@ function startViewTransition(suspendedState, rootContainer, transitionTypes, mut
         if (0 < blockingPromises.length)
           return ownerWindow = Promise.race([
             Promise.all(blockingPromises),
-            new Promise(function(resolve) {
-              return setTimeout(resolve, 500);
+            new Promise(function(resolve2) {
+              return setTimeout(resolve2, 500);
             })
           ]).then(layoutCallback, layoutCallback), (pendingNavigation ? Promise.allSettled([pendingNavigation.finished, ownerWindow]) : ownerWindow).then(afterMutationCallback, afterMutationCallback);
         layoutCallback();
@@ -12288,10 +12289,10 @@ function ViewTransitionPseudoElement(pseudo, name) {
   this._scope = document.documentElement;
   this._selector = "::view-transition-" + pseudo + "(" + name + ")";
 }
-ViewTransitionPseudoElement.prototype.animate = function(keyframes, options) {
+ViewTransitionPseudoElement.prototype.animate = function(keyframes2, options) {
   options = "number" === typeof options ? { duration: options } : assign({}, options);
   options.pseudoElement = this._selector;
-  return this._scope.animate(keyframes, options);
+  return this._scope.animate(keyframes2, options);
 };
 ViewTransitionPseudoElement.prototype.getAnimations = function() {
   for (var scope = this._scope, selector = this._selector, animations = scope.getAnimations({ subtree: true }), result = [], i = 0; i < animations.length; i++) {
@@ -12513,9 +12514,9 @@ function observeChild(child, observer) {
   return false;
 }
 FragmentInstance.prototype.unobserveUsing = function(observer) {
-  var observers = this._observers;
-  if (null !== observers && observers.has(observer)) {
-    observers.delete(observer);
+  var observers2 = this._observers;
+  if (null !== observers2 && observers2.has(observer)) {
+    observers2.delete(observer);
     traverseVisibleInstancesAndTextInstances(
       this._fragmentFiber.child,
       false,
@@ -12524,11 +12525,11 @@ FragmentInstance.prototype.unobserveUsing = function(observer) {
       void 0,
       void 0
     );
-    for (var i = observers = 0; i < pendingIntersectionUnobserves.length; i++) {
+    for (var i = observers2 = 0; i < pendingIntersectionUnobserves.length; i++) {
       var pending = pendingIntersectionUnobserves[i];
-      pending.fragmentInstance === this && pending.observer === observer ? observer.unobserve(pending.instance) : pendingIntersectionUnobserves[observers++] = pending;
+      pending.fragmentInstance === this && pending.observer === observer ? observer.unobserve(pending.instance) : pendingIntersectionUnobserves[observers2++] = pending;
     }
-    pendingIntersectionUnobserves.length = observers;
+    pendingIntersectionUnobserves.length = observers2;
   }
 };
 function unobserveChild(child, observer) {
@@ -12950,8 +12951,8 @@ function setFocusIfFocusable(node, focusOptions) {
 }
 function requestPostPaintCallback(callback) {
   localRequestAnimationFrame(function() {
-    localRequestAnimationFrame(function(time) {
-      return callback(time);
+    localRequestAnimationFrame(function(time2) {
+      return callback(time2);
     });
   });
 }
@@ -13124,8 +13125,8 @@ function preinitStyle(href, precedence, options) {
         var link = resource = ownerDocument.createElement("link");
         markNodeAsHoistable(link);
         setInitialProperties(link, "link", href);
-        link._p = new Promise(function(resolve, reject) {
-          link.onload = resolve;
+        link._p = new Promise(function(resolve2, reject) {
+          link.onload = resolve2;
           link.onerror = reject;
         });
         link.addEventListener("load", function() {
@@ -13308,8 +13309,8 @@ function acquireResource(hoistableRoot, resource, props) {
         instance$274 = (hoistableRoot.ownerDocument || hoistableRoot).createElement("link");
         markNodeAsHoistable(instance$274);
         var linkInstance = instance$274;
-        linkInstance._p = new Promise(function(resolve, reject) {
-          linkInstance.onload = resolve;
+        linkInstance._p = new Promise(function(resolve2, reject) {
+          linkInstance.onload = resolve2;
           linkInstance.onerror = reject;
         });
         setInitialProperties(instance$274, "link", instance);
@@ -13343,10 +13344,10 @@ function acquireResource(hoistableRoot, resource, props) {
 function insertStylesheet(instance, precedence, root2) {
   for (var nodes = root2.querySelectorAll(
     'link[rel="stylesheet"][data-precedence],style[data-precedence]'
-  ), last = nodes.length ? nodes[nodes.length - 1] : null, prior = last, i = 0; i < nodes.length; i++) {
+  ), last2 = nodes.length ? nodes[nodes.length - 1] : null, prior = last2, i = 0; i < nodes.length; i++) {
     var node = nodes[i];
     if (node.dataset.precedence === precedence) prior = node;
-    else if (prior !== last) break;
+    else if (prior !== last2) break;
   }
   prior ? prior.parentNode.insertBefore(instance, prior.nextSibling) : (precedence = 9 === root2.nodeType ? root2.head : root2, precedence.insertBefore(instance, precedence.firstChild));
 }
@@ -13446,8 +13447,8 @@ function suspendResource(state, hoistableRoot, resource, props) {
       instance = instance.createElement("link");
       markNodeAsHoistable(instance);
       var linkInstance = instance;
-      linkInstance._p = new Promise(function(resolve, reject) {
-        linkInstance.onload = resolve;
+      linkInstance._p = new Promise(function(resolve2, reject) {
+        linkInstance.onload = resolve2;
         linkInstance.onerror = reject;
       });
       setInitialProperties(instance, "link", props);
@@ -13461,7 +13462,7 @@ function suspendResource(state, hoistableRoot, resource, props) {
 var estimatedBytesWithinLimit = 0;
 function waitForCommitToBeReady(state, timeoutOffset) {
   state.stylesheets && 0 === state.count && insertSuspendedStylesheets(state, state.stylesheets);
-  return 0 < state.count || 0 < state.imgCount ? function(commit) {
+  return 0 < state.count || 0 < state.imgCount ? function(commit2) {
     var stylesheetTimer = setTimeout(function() {
       state.stylesheets && insertSuspendedStylesheets(state, state.stylesheets);
       if (state.unsuspend) {
@@ -13482,7 +13483,7 @@ function waitForCommitToBeReady(state, timeoutOffset) {
       },
       (state.imgBytes > estimatedBytesWithinLimit ? 50 : 800) + timeoutOffset
     );
-    state.unsuspend = commit;
+    state.unsuspend = commit2;
     return function() {
       state.unsuspend = null;
       clearTimeout(stylesheetTimer);
@@ -13516,7 +13517,7 @@ function insertSuspendedStylesheets(state, resources) {
 function insertStylesheetIntoRoot(root2, resource) {
   if (!(resource.state.loading & 4)) {
     var precedences = precedencesByRoot.get(root2);
-    if (precedences) var last = precedences.get(null);
+    if (precedences) var last2 = precedences.get(null);
     else {
       precedences = /* @__PURE__ */ new Map();
       precedencesByRoot.set(root2, precedences);
@@ -13525,19 +13526,19 @@ function insertStylesheetIntoRoot(root2, resource) {
       ), i = 0; i < nodes.length; i++) {
         var node = nodes[i];
         if ("LINK" === node.nodeName || "not all" !== node.getAttribute("media"))
-          precedences.set(node.dataset.precedence, node), last = node;
+          precedences.set(node.dataset.precedence, node), last2 = node;
       }
-      last && precedences.set(null, last);
+      last2 && precedences.set(null, last2);
     }
     nodes = resource.instance;
     node = nodes.getAttribute("data-precedence");
-    i = precedences.get(node) || last;
-    i === last && precedences.set(null, nodes);
+    i = precedences.get(node) || last2;
+    i === last2 && precedences.set(null, nodes);
     precedences.set(node, nodes);
     this.count++;
-    last = onUnsuspend.bind(this);
-    nodes.addEventListener("load", last);
-    nodes.addEventListener("error", last);
+    last2 = onUnsuspend.bind(this);
+    nodes.addEventListener("load", last2);
+    nodes.addEventListener("error", last2);
     i ? i.parentNode.insertBefore(nodes, i.nextSibling) : (root2 = 9 === root2.nodeType ? root2.head : root2, root2.insertBefore(nodes, root2.firstChild));
     resource.state.loading |= 4;
   }
@@ -13700,7 +13701,7 @@ function dispatchEvent(domEventName, eventSystemFlags, targetContainer, nativeEv
                     lanes &= ~lane;
                   }
                   ensureRootIsScheduled(fiber);
-                  0 === (executionContext & 6) && (workInProgressRootRenderTargetTime = now() + 500, flushSyncWorkAcrossRoots_impl(0));
+                  0 === (executionContext & 6) && (workInProgressRootRenderTargetTime = now$1() + 500, flushSyncWorkAcrossRoots_impl(0));
                 }
               }
               break;
@@ -14085,8 +14086,8 @@ function defaultOnDefaultTransitionIndicator() {
   function handleNavigate(event) {
     event.canIntercept && "react-transition" === event.info && event.intercept({
       handler: function() {
-        return new Promise(function(resolve) {
-          return pendingResolve = resolve;
+        return new Promise(function(resolve2) {
+          return pendingResolve = resolve2;
         });
       },
       focusReset: "manual",
@@ -14313,7 +14314,7 @@ var defaultAttributes = {
  */
 const Icon = reactExports.forwardRef(
   ({
-    color = "currentColor",
+    color: color2 = "currentColor",
     size = 24,
     strokeWidth = 2,
     absoluteStrokeWidth,
@@ -14328,7 +14329,7 @@ const Icon = reactExports.forwardRef(
       ...defaultAttributes,
       width: size,
       height: size,
-      stroke: color,
+      stroke: color2,
       strokeWidth: absoluteStrokeWidth ? Number(strokeWidth) * 24 / Number(size) : strokeWidth,
       className: mergeClasses("lucide", className),
       ...!children && !hasA11yProp(rest) && { "aria-hidden": "true" },
@@ -16434,7 +16435,7 @@ const __iconNode = [
   ]
 ];
 const Zap = createLucideIcon("zap", __iconNode);
-const createStoreImpl = (createState) => {
+const createStoreImpl = (createState2) => {
   let state;
   const listeners = /* @__PURE__ */ new Set();
   const setState = (partial, replace) => {
@@ -16452,10 +16453,10 @@ const createStoreImpl = (createState) => {
     return () => listeners.delete(listener);
   };
   const api = { setState, getState, getInitialState, subscribe };
-  const initialState = state = createState(setState, getState, api);
+  const initialState = state = createState2(setState, getState, api);
   return api;
 };
-const createStore = (createState) => createState ? createStoreImpl(createState) : createStoreImpl;
+const createStore = (createState2) => createState2 ? createStoreImpl(createState2) : createStoreImpl;
 const identity = (arg) => arg;
 function useStore$1(api, selector = identity) {
   const slice = React$2.useSyncExternalStore(
@@ -16466,13 +16467,13 @@ function useStore$1(api, selector = identity) {
   React$2.useDebugValue(slice);
   return slice;
 }
-const createImpl = (createState) => {
-  const api = createStore(createState);
+const createImpl = (createState2) => {
+  const api = createStore(createState2);
   const useBoundStore = (selector) => useStore$1(api, selector);
   Object.assign(useBoundStore, api);
   return useBoundStore;
 };
-const create = (createState) => createState ? createImpl(createState) : createImpl;
+const create = (createState2) => createState2 ? createImpl(createState2) : createImpl;
 const isIterable = (obj) => Symbol.iterator in obj;
 const hasIterableEntries = (value) => (
   // HACK: avoid checking entries type
@@ -16727,8 +16728,8 @@ const useStore = create((set, get) => ({
     settingsPage: p ? normalizeSettingsTab(p) : normalizeSettingsTab(s.settingsPage)
   })),
   focusedInboxItemId: null,
-  setFocusedInboxItemId: (id) => set({ focusedInboxItemId: id }),
-  openInboxItem: (id) => set({ activeView: "tasks", focusedInboxItemId: id }),
+  setFocusedInboxItemId: (id2) => set({ focusedInboxItemId: id2 }),
+  openInboxItem: (id2) => set({ activeView: "tasks", focusedInboxItemId: id2 }),
   pendingComposerDraft: null,
   requestComposerDraft: (text) => set((s) => {
     var _a;
@@ -16873,26 +16874,26 @@ const useStore = create((set, get) => ({
   activeTabId: "t1",
   addTab: () => {
     var _a;
-    const id = `t${++tabCnt}`;
+    const id2 = `t${++tabCnt}`;
     const conv = CONVS[tabCnt % CONVS.length];
     const rpBotId = ((_a = BOTS.find((b) => b.id === conv.botId)) == null ? void 0 : _a.id) ?? "b1";
     set((s) => ({
-      tabs: [...s.tabs, { id, convId: conv.id, label: conv.name.slice(0, 7) + "…" }],
-      activeTabId: id,
+      tabs: [...s.tabs, { id: id2, convId: conv.id, label: conv.name.slice(0, 7) + "…" }],
+      activeTabId: id2,
       rpBotId
     }));
   },
-  closeTab: (id) => {
+  closeTab: (id2) => {
     const { tabs, activeTabId } = get();
     if (tabs.length <= 1) return;
-    const idx = tabs.findIndex((t) => t.id === id);
+    const idx = tabs.findIndex((t) => t.id === id2);
     const next = tabs[idx > 0 ? idx - 1 : 1];
-    set({ tabs: tabs.filter((t) => t.id !== id), activeTabId: activeTabId === id ? next.id : activeTabId });
+    set({ tabs: tabs.filter((t) => t.id !== id2), activeTabId: activeTabId === id2 ? next.id : activeTabId });
   },
-  switchTab: (id) => {
-    const tab = get().tabs.find((t) => t.id === id);
+  switchTab: (id2) => {
+    const tab = get().tabs.find((t) => t.id === id2);
     const conv = tab ? CONVS.find((c) => c.id === tab.convId) : null;
-    set({ activeTabId: id, rpBotId: (conv == null ? void 0 : conv.botId) ?? "b1" });
+    set({ activeTabId: id2, rpBotId: (conv == null ? void 0 : conv.botId) ?? "b1" });
   },
   convs: CONVS,
   switchConv: (convId) => {
@@ -16911,12 +16912,12 @@ const useStore = create((set, get) => ({
     history: { ...s.history, [convId]: [...s.history[convId] ?? [], msg] }
   })),
   tasks: [...INITIAL_TASKS],
-  toggleTask: (id) => set((s) => ({
-    tasks: s.tasks.map((t) => t.id === id ? { ...t, done: !t.done } : t),
+  toggleTask: (id2) => set((s) => ({
+    tasks: s.tasks.map((t) => t.id === id2 ? { ...t, done: !t.done } : t),
     ctxFrac: Math.min(1, s.ctxFrac + 0.03)
   })),
-  confirmTask: (id) => set((s) => ({
-    tasks: s.tasks.map((t) => t.id === id ? { ...t, done: true } : t)
+  confirmTask: (id2) => set((s) => ({
+    tasks: s.tasks.map((t) => t.id === id2 ? { ...t, done: true } : t)
   })),
   selPerm: "standard",
   setSelPerm: (v) => set({ selPerm: v }),
@@ -17409,19 +17410,19 @@ async function fetchDetailsByIds(ids, fetcher, concurrency = 8) {
 }
 async function listFlowBotsWithDetails(signal) {
   const { ids } = await listFlowBotIds(signal);
-  return fetchDetailsByIds(ids, (id) => getFlowBot(id, signal));
+  return fetchDetailsByIds(ids, (id2) => getFlowBot(id2, signal));
 }
 async function listStudioProjectsWithDetails(signal) {
   const { ids } = await listStudioProjectIds(signal);
-  return fetchDetailsByIds(ids, (id) => getStudioProject(id, signal));
+  return fetchDetailsByIds(ids, (id2) => getStudioProject(id2, signal));
 }
 async function listStudioProjectBotsWithDetails(projectId, signal) {
   const { ids } = await listStudioProjectBotIds(projectId, signal);
-  return fetchDetailsByIds(ids, (id) => getStudioProjectBot(projectId, id, signal));
+  return fetchDetailsByIds(ids, (id2) => getStudioProjectBot(projectId, id2, signal));
 }
 async function listStudioProjectGroupsWithDetails(projectId, signal) {
   const { ids } = await listStudioProjectGroupIds(projectId, signal);
-  return fetchDetailsByIds(ids, (id) => getStudioProjectGroup(projectId, id, signal));
+  return fetchDetailsByIds(ids, (id2) => getStudioProjectGroup(projectId, id2, signal));
 }
 const BOT_DISPLAY_PALETTE = [
   { theme_color: "#6366F1", avatar_bg: "#EEF2FF", avatar_text: "#4338CA" },
@@ -17853,11 +17854,11 @@ async function streamGroupChat(groupId, req, handlers, signal) {
     var _a2, _b, _c, _d, _e;
     const frames = (buf + chunk).split(/\r?\n\r?\n/);
     buf = frames.pop() ?? "";
-    for (const frame of frames) {
+    for (const frame2 of frames) {
       if (signal.aborted || terminal) break;
       let eventType = "";
       const dataLines = [];
-      for (const line of frame.split(/\r?\n/)) {
+      for (const line of frame2.split(/\r?\n/)) {
         if (line.startsWith("event:")) eventType = line.slice(6).trim();
         else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
       }
@@ -18207,11 +18208,11 @@ async function streamChat(req, handlers, signal) {
     var _a2, _b, _c, _d, _e, _f, _g, _h;
     const frames = (buf + chunk).split(/\r?\n\r?\n/);
     buf = frames.pop() ?? "";
-    for (const frame of frames) {
+    for (const frame2 of frames) {
       if (signal.aborted || terminal) break;
       let eventType = "";
       const dataLines = [];
-      for (const line of frame.split(/\r?\n/)) {
+      for (const line of frame2.split(/\r?\n/)) {
         if (line.startsWith("event:")) eventType = line.slice(6).trim();
         else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
       }
@@ -19545,9 +19546,9 @@ const useChatStreamStore = create((set, get) => ({
       return get().globalApiModels;
     }
   },
-  setSelectedModel: (id) => set((s) => ({
-    selectedModel: id,
-    selectedModelByBot: { ...s.selectedModelByBot, [s.selectedBotId]: id }
+  setSelectedModel: (id2) => set((s) => ({
+    selectedModel: id2,
+    selectedModelByBot: { ...s.selectedModelByBot, [s.selectedBotId]: id2 }
   })),
   loadModels: async (targetBotId) => {
     const botId = targetBotId ?? get().selectedBotId;
@@ -20887,16 +20888,16 @@ const useChatStreamStore = create((set, get) => ({
     }
   },
   stopStream: (botId, reason = "manual") => {
-    const id = botId ?? get().selectedBotId;
-    const stoppedSessionId = get().activeSessionByRun[id] ?? (id === get().selectedBotId ? get().activeSessionId : void 0) ?? get().activeSessionByBot[id] ?? get().activeSessionId;
-    const controller = get().controllers[id];
+    const id2 = botId ?? get().selectedBotId;
+    const stoppedSessionId = get().activeSessionByRun[id2] ?? (id2 === get().selectedBotId ? get().activeSessionId : void 0) ?? get().activeSessionByBot[id2] ?? get().activeSessionId;
+    const controller = get().controllers[id2];
     if (!controller) return;
-    set((s) => ({ abortReasonByBot: { ...s.abortReasonByBot, [id]: reason } }));
+    set((s) => ({ abortReasonByBot: { ...s.abortReasonByBot, [id2]: reason } }));
     controller.abort();
     set((s) => ({
-      controllers: { ...s.controllers, [id]: null },
-      phase: { ...s.phase, [id]: "idle" },
-      toolDetail: { ...s.toolDetail, [id]: "" },
+      controllers: { ...s.controllers, [id2]: null },
+      phase: { ...s.phase, [id2]: "idle" },
+      toolDetail: { ...s.toolDetail, [id2]: "" },
       messages: {
         ...s.messages,
         [stoppedSessionId]: (s.messages[stoppedSessionId] ?? []).map((m) => m.isStreaming ? { ...m, isStreaming: false } : m)
@@ -21026,33 +21027,33 @@ const DEFAULT_PERSISTED = {
 };
 const VALID_NAV_SET = new Set(Object.keys(NAV_ITEM_REGISTRY));
 function sanitizeNavLists(pinned, unpinned) {
-  const seen = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
   const nextPinned = [];
   const nextUnpinned = [];
   if (Array.isArray(pinned)) {
-    for (const id of pinned) {
-      if (typeof id === "string" && VALID_NAV_SET.has(id) && !seen.has(id)) {
-        seen.add(id);
-        nextPinned.push(id);
+    for (const id2 of pinned) {
+      if (typeof id2 === "string" && VALID_NAV_SET.has(id2) && !seen2.has(id2)) {
+        seen2.add(id2);
+        nextPinned.push(id2);
       }
     }
   }
   if (Array.isArray(unpinned)) {
-    for (const id of unpinned) {
-      if (typeof id === "string" && VALID_NAV_SET.has(id) && !seen.has(id)) {
-        seen.add(id);
-        nextUnpinned.push(id);
+    for (const id2 of unpinned) {
+      if (typeof id2 === "string" && VALID_NAV_SET.has(id2) && !seen2.has(id2)) {
+        seen2.add(id2);
+        nextUnpinned.push(id2);
       }
     }
   }
-  for (const id of [...DEFAULT_PINNED_NAV_IDS, ...DEFAULT_UNPINNED_NAV_IDS]) {
-    if (!seen.has(id)) {
-      if (DEFAULT_PINNED_NAV_IDS.includes(id) && nextPinned.length < 4) {
-        nextPinned.push(id);
+  for (const id2 of [...DEFAULT_PINNED_NAV_IDS, ...DEFAULT_UNPINNED_NAV_IDS]) {
+    if (!seen2.has(id2)) {
+      if (DEFAULT_PINNED_NAV_IDS.includes(id2) && nextPinned.length < 4) {
+        nextPinned.push(id2);
       } else {
-        nextUnpinned.push(id);
+        nextUnpinned.push(id2);
       }
-      seen.add(id);
+      seen2.add(id2);
     }
   }
   return { pinnedNavIds: nextPinned, unpinnedNavIds: nextUnpinned };
@@ -21089,12 +21090,12 @@ const CONTROLLER_MODEL_MAP = {
   lanxi: "deepseek-chat",
   "claude-main": "claude-sonnet-4"
 };
-function toBackendNavId(id) {
-  return id === "directory" ? "agents" : id;
+function toBackendNavId(id2) {
+  return id2 === "directory" ? "agents" : id2;
 }
-function fromBackendNavId(id) {
-  if (typeof id !== "string") return null;
-  const normalized = id === "agents" ? "directory" : id;
+function fromBackendNavId(id2) {
+  if (typeof id2 !== "string") return null;
+  const normalized = id2 === "agents" ? "directory" : id2;
   return VALID_NAV_SET.has(normalized) ? normalized : null;
 }
 function resolveControllerPayload(controllerId) {
@@ -21184,19 +21185,19 @@ const useShellStore = create((set, get) => {
     }),
     shortcutsModalOpen: false,
     setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
-    pinNavItem: (id) => commitPersisted((s) => {
-      if (s.pinnedNavIds.includes(id)) return {};
+    pinNavItem: (id2) => commitPersisted((s) => {
+      if (s.pinnedNavIds.includes(id2)) return {};
       return {
-        pinnedNavIds: [...s.pinnedNavIds, id],
-        unpinnedNavIds: s.unpinnedNavIds.filter((x) => x !== id)
+        pinnedNavIds: [...s.pinnedNavIds, id2],
+        unpinnedNavIds: s.unpinnedNavIds.filter((x) => x !== id2)
       };
     }),
-    unpinNavItem: (id) => commitPersisted((s) => {
-      if (!s.pinnedNavIds.includes(id)) return {};
+    unpinNavItem: (id2) => commitPersisted((s) => {
+      if (!s.pinnedNavIds.includes(id2)) return {};
       if (s.pinnedNavIds.length <= 1) return {};
       return {
-        pinnedNavIds: s.pinnedNavIds.filter((x) => x !== id),
-        unpinnedNavIds: [id, ...s.unpinnedNavIds.filter((x) => x !== id)]
+        pinnedNavIds: s.pinnedNavIds.filter((x) => x !== id2),
+        unpinnedNavIds: [id2, ...s.unpinnedNavIds.filter((x) => x !== id2)]
       };
     }),
     reorderNavItems: (section, fromIndex, toIndex) => commitPersisted((s) => {
@@ -21233,8 +21234,8 @@ const useShellStore = create((set, get) => {
         const rawPinned = Array.isArray(data.pinned_nav_items) ? data.pinned_nav_items.map(fromBackendNavId).filter((x) => x !== null) : get().pinnedNavIds;
         const pinnedSet = new Set(rawPinned);
         const derivedUnpinned = [
-          ...get().unpinnedNavIds.filter((id) => !pinnedSet.has(id)),
-          ...[...DEFAULT_PINNED_NAV_IDS, ...DEFAULT_UNPINNED_NAV_IDS].filter((id) => !pinnedSet.has(id))
+          ...get().unpinnedNavIds.filter((id2) => !pinnedSet.has(id2)),
+          ...[...DEFAULT_PINNED_NAV_IDS, ...DEFAULT_UNPINNED_NAV_IDS].filter((id2) => !pinnedSet.has(id2))
         ];
         const lists = sanitizeNavLists(rawPinned, derivedUnpinned);
         const remoteAgentId = typeof data.default_agent_id === "string" && data.default_agent_id.trim() ? data.default_agent_id.trim() : null;
@@ -21254,6 +21255,7266 @@ const useShellStore = create((set, get) => {
     }
   };
 });
+const LayoutGroupContext = /* @__PURE__ */ reactExports.createContext({});
+function useConstant(init) {
+  const ref = reactExports.useRef(null);
+  if (ref.current === null) {
+    ref.current = init();
+  }
+  return ref.current;
+}
+const isBrowser$2 = typeof window !== "undefined";
+const useIsomorphicLayoutEffect = isBrowser$2 ? reactExports.useLayoutEffect : reactExports.useEffect;
+const PresenceContext = /* @__PURE__ */ reactExports.createContext(null);
+function addUniqueItem(arr, item) {
+  if (arr.indexOf(item) === -1)
+    arr.push(item);
+}
+function removeItem(arr, item) {
+  const index2 = arr.indexOf(item);
+  if (index2 > -1)
+    arr.splice(index2, 1);
+}
+const clamp = (min, max, v) => {
+  if (v > max)
+    return max;
+  if (v < min)
+    return min;
+  return v;
+};
+function formatErrorMessage(message, errorCode) {
+  return message;
+}
+const MotionGlobalConfig = {};
+const isNumericalString = (v) => /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?$/iu.test(v);
+const isObject = (value) => typeof value === "object" && value !== null;
+const isZeroValueString = (v) => /^0[^.\s]+$/u.test(v);
+// @__NO_SIDE_EFFECTS__
+function memo(callback) {
+  let result;
+  return () => {
+    if (result === void 0)
+      result = callback();
+    return result;
+  };
+}
+const noop = /* @__NO_SIDE_EFFECTS__ */ (any) => any;
+const pipe = (...transformers) => transformers.reduce((a, b) => (v) => b(a(v)));
+const progress = /* @__NO_SIDE_EFFECTS__ */ (from, to, value) => {
+  const range = to - from;
+  return range ? (value - from) / range : 1;
+};
+class SubscriptionManager {
+  constructor() {
+    this.subscriptions = [];
+  }
+  add(handler) {
+    addUniqueItem(this.subscriptions, handler);
+    return () => this.remove(handler);
+  }
+  remove(handler) {
+    removeItem(this.subscriptions, handler);
+  }
+  notify(a, b, c) {
+    const numSubscriptions = this.subscriptions.length;
+    if (!numSubscriptions)
+      return;
+    if (numSubscriptions === 1) {
+      this.subscriptions[0](a, b, c);
+    } else {
+      for (let i = 0; i < numSubscriptions; i++) {
+        const handler = this.subscriptions[i];
+        handler && handler(a, b, c);
+      }
+    }
+  }
+  getSize() {
+    return this.subscriptions.length;
+  }
+  clear() {
+    this.subscriptions.length = 0;
+  }
+}
+const secondsToMilliseconds = /* @__NO_SIDE_EFFECTS__ */ (seconds) => seconds * 1e3;
+const millisecondsToSeconds = /* @__NO_SIDE_EFFECTS__ */ (milliseconds) => milliseconds / 1e3;
+const velocityPerSecond = /* @__NO_SIDE_EFFECTS__ */ (velocity, frameDuration) => frameDuration ? velocity * (1e3 / frameDuration) : 0;
+const warned = /* @__PURE__ */ new Set();
+function warnOnce(condition, message, errorCode) {
+  if (warned.has(message))
+    return;
+  console.warn(formatErrorMessage(message));
+  warned.add(message);
+}
+const calcBezier = (t, a1, a2) => t * (3 * (1 - t) * ((1 - t) * a1 + t * a2) + t * t);
+// @__NO_SIDE_EFFECTS__
+function cubicBezier(mX1, mY1, mX2, mY2) {
+  if (mX1 === mY1 && mX2 === mY2)
+    return noop;
+  return (x) => {
+    let lowerBound = 0;
+    let upperBound = 1;
+    let t = x;
+    for (let i = 0; ; i++) {
+      if (!(t >= lowerBound && t <= upperBound)) {
+        t = (lowerBound + upperBound) / 2;
+      }
+      const currentX = calcBezier(t, mX1, mX2) - x;
+      if (currentX * currentX < 1e-28 || i === 40)
+        break;
+      currentX > 0 ? upperBound = t : lowerBound = t;
+      t -= currentX * 1e-7 / (calcBezier(t + 1e-7, mX1, mX2) - x - currentX);
+    }
+    return calcBezier(t, mY1, mY2);
+  };
+}
+const mirrorEasing = /* @__NO_SIDE_EFFECTS__ */ (easing) => (p) => p <= 0.5 ? easing(2 * p) / 2 : (2 - easing(2 * (1 - p))) / 2;
+const reverseEasing = /* @__NO_SIDE_EFFECTS__ */ (easing) => (p) => 1 - easing(1 - p);
+const backOut = /* @__PURE__ */ cubicBezier(0.33, 1.53, 0.69, 0.99);
+const backIn = /* @__PURE__ */ reverseEasing(backOut);
+const backInOut = /* @__PURE__ */ mirrorEasing(backIn);
+const anticipate = (p) => p >= 1 ? 1 : (p *= 2) < 1 ? 0.5 * backIn(p) : 0.5 * (2 - Math.pow(2, -10 * (p - 1)));
+const circIn = (p) => 1 - Math.sin(Math.acos(p));
+const circOut = /* @__PURE__ */ reverseEasing(circIn);
+const circInOut = /* @__PURE__ */ mirrorEasing(circIn);
+const easeIn = /* @__PURE__ */ cubicBezier(0.42, 0, 1, 1);
+const easeOut = /* @__PURE__ */ cubicBezier(0, 0, 0.58, 1);
+const easeInOut = /* @__PURE__ */ cubicBezier(0.42, 0, 0.58, 1);
+const isEasingArray = /* @__NO_SIDE_EFFECTS__ */ (ease2) => {
+  return Array.isArray(ease2) && typeof ease2[0] !== "number";
+};
+const isBezierDefinition = /* @__NO_SIDE_EFFECTS__ */ (easing) => Array.isArray(easing) && typeof easing[0] === "number";
+const easingLookup = {
+  linear: noop,
+  easeIn,
+  easeInOut,
+  easeOut,
+  circIn,
+  circInOut,
+  circOut,
+  backIn,
+  backInOut,
+  backOut,
+  anticipate
+};
+const isValidEasing = (easing) => {
+  return typeof easing === "string";
+};
+const easingDefinitionToFunction = (definition) => {
+  if (/* @__PURE__ */ isBezierDefinition(definition)) {
+    const [x1, y1, x2, y2] = definition;
+    return /* @__PURE__ */ cubicBezier(x1, y1, x2, y2);
+  } else if (isValidEasing(definition)) {
+    return easingLookup[definition];
+  }
+  return definition;
+};
+const frameData = {
+  delta: 0,
+  timestamp: 0,
+  isProcessing: false
+};
+let now;
+function clearTime() {
+  now = void 0;
+}
+const time = {
+  now: () => {
+    if (now === void 0) {
+      time.set(frameData.isProcessing || MotionGlobalConfig.useManualTiming ? frameData.timestamp : performance.now());
+    }
+    return now;
+  },
+  set: (newTime) => {
+    now = newTime;
+    queueMicrotask(clearTime);
+  }
+};
+const isCSSVar = (name) => name.startsWith("--");
+function setStyle(element, name, value) {
+  isCSSVar(name) ? element.style.setProperty(name, value) : element.style[name] = value;
+}
+const animateStyle = (element, keyframes2, options) => element.animate(keyframes2, options);
+const createStyleAnimation = (element, keyframes2, options) => new Animation(new KeyframeEffect(element, keyframes2, options));
+const sampleDelta = 10;
+function getFinalKeyframe(keyframes2, { repeat, repeatType = "loop" }, finalKeyframe, speed = 1) {
+  let first;
+  let last2;
+  let numResolved = 0;
+  for (let i = 0; i < keyframes2.length; i++) {
+    const keyframe = keyframes2[i];
+    if (keyframe !== null) {
+      if (!numResolved++)
+        first = keyframe;
+      last2 = keyframe;
+    }
+  }
+  const useFirstKeyframe = speed < 0 || repeat && repeatType !== "loop" && repeat % 2 === 1;
+  const index2 = useFirstKeyframe ? 0 : numResolved - 1;
+  return !index2 || finalKeyframe === void 0 ? index2 ? last2 : first : finalKeyframe;
+}
+const generateLinearEasing = (easing, duration, resolution = 10) => {
+  let points = "";
+  const numPoints = Math.max(Math.round(duration / resolution), 2);
+  for (let i = 0; i < numPoints; i++) {
+    points += Math.round(easing(i / (numPoints - 1)) * 1e4) / 1e4 + ", ";
+  }
+  return `linear(${points.substring(0, points.length - 2)})`;
+};
+const maxGeneratorDuration = 2e4;
+function calcGeneratorDuration(generator, timeStep = 50, maxDuration2 = maxGeneratorDuration, keyframes2) {
+  let duration = 0;
+  let state = generator.next(duration);
+  while (!state.done && duration < maxDuration2) {
+    duration += timeStep;
+    state = generator.next(duration);
+  }
+  return duration >= maxDuration2 ? Infinity : duration;
+}
+function createGeneratorEasing(options, scale2 = 100, createGenerator) {
+  const { keyframes: k, velocity: v } = options;
+  const delta = k && k[k.length - 1] - k[0];
+  const generator = createGenerator({
+    ...options,
+    velocity: v && delta ? v * scale2 / delta : v,
+    keyframes: [0, scale2]
+  });
+  const duration = Math.min(calcGeneratorDuration(generator), maxGeneratorDuration);
+  return {
+    type: "keyframes",
+    ease: (progress2) => {
+      return generator.next(duration * progress2).value / scale2;
+    },
+    duration: /* @__PURE__ */ millisecondsToSeconds(duration)
+  };
+}
+const defaultStiffness = 100;
+const defaultDamping = 10;
+const defaultMass = 1;
+const defaultDuration = 800;
+const defaultBounce = 0.3;
+const defaultVisualDuration = 0.3;
+const restSpeedGranular = 0.01;
+const restSpeedDefault = 2;
+const restDeltaGranular = 5e-3;
+const restDeltaDefault = 0.5;
+const minDuration = 0.01;
+const maxDuration = 10;
+const minDamping = 0.05;
+const bounceToDampingRatio = (bounce) => bounce < 0 ? 1 / Math.max(1 + bounce, minDamping) : Math.max(1 - bounce, minDamping);
+function overdampedFreqScale(dampingRatio, criticalFreqTime) {
+  if (!(dampingRatio > 1))
+    return 1;
+  const root2 = Math.sqrt(dampingRatio * dampingRatio - 1);
+  const slow = dampingRatio - root2;
+  const fast = dampingRatio + root2;
+  const target = 2 * root2 * Math.exp(-criticalFreqTime) * (1 + criticalFreqTime);
+  return approximateRoot((freqTime) => fast * Math.exp(-slow * freqTime) - slow * Math.exp(-fast * freqTime) - target, (freqTime) => Math.exp(-fast * freqTime) - Math.exp(-slow * freqTime), criticalFreqTime) / criticalFreqTime;
+}
+function calcAngularFreq(undampedFreq, dampingRatio) {
+  return undampedFreq * Math.sqrt(1 - dampingRatio * dampingRatio);
+}
+const rootIterations = 12;
+function approximateRoot(envelope, derivative, initialGuess) {
+  let result = initialGuess;
+  for (let i = 1; i < rootIterations; i++) {
+    result = result - envelope(result) / derivative(result);
+  }
+  return result;
+}
+const safeMin = 1e-3;
+function findSpring({ duration = defaultDuration, bounce = defaultBounce }) {
+  let envelope;
+  let derivative;
+  const dampingRatio = bounceToDampingRatio(bounce);
+  duration = clamp(minDuration, maxDuration, /* @__PURE__ */ millisecondsToSeconds(duration));
+  if (dampingRatio < 1) {
+    envelope = (undampedFreq2) => {
+      const exponentialDecay = undampedFreq2 * dampingRatio;
+      const delta = exponentialDecay * duration;
+      const b = calcAngularFreq(undampedFreq2, dampingRatio);
+      const c = Math.exp(-delta);
+      return safeMin - exponentialDecay / b * c;
+    };
+    derivative = (undampedFreq2) => {
+      const exponentialDecay = undampedFreq2 * dampingRatio;
+      const delta = exponentialDecay * duration;
+      const e = dampingRatio * dampingRatio * undampedFreq2 * undampedFreq2 * duration;
+      const f = Math.exp(-delta);
+      const g = calcAngularFreq(undampedFreq2 * undampedFreq2, dampingRatio);
+      const factor = -envelope(undampedFreq2) + safeMin > 0 ? -1 : 1;
+      return factor * -e * f / g;
+    };
+  } else {
+    envelope = (undampedFreq2) => {
+      const a = Math.exp(-undampedFreq2 * duration);
+      const b = undampedFreq2 * duration + 1;
+      return -safeMin + a * b;
+    };
+    derivative = (undampedFreq2) => {
+      const a = Math.exp(-undampedFreq2 * duration);
+      const b = -undampedFreq2 * (duration * duration);
+      return a * b;
+    };
+  }
+  const initialGuess = 5 / duration;
+  const criticalFreq = approximateRoot(envelope, derivative, initialGuess);
+  const undampedFreq = criticalFreq * overdampedFreqScale(dampingRatio, criticalFreq * duration);
+  const stiffness = undampedFreq * undampedFreq;
+  return {
+    stiffness,
+    damping: dampingRatio * 2 * Math.sqrt(stiffness),
+    duration: /* @__PURE__ */ secondsToMilliseconds(duration)
+  };
+}
+const isValidPhysics = (value, canBeZero) => (canBeZero ? value >= 0 : value > 0) && value < Infinity;
+function resolvePhysics(value, canBeZero) {
+  if (isValidPhysics(value, canBeZero))
+    return value;
+  return void 0;
+}
+function getSpringOptions(options) {
+  const validStiffness = resolvePhysics(options.stiffness);
+  const validDamping = resolvePhysics(options.damping, true);
+  const validMass = resolvePhysics(options.mass);
+  const springOptions = {
+    ...options,
+    stiffness: validStiffness ?? defaultStiffness,
+    damping: validDamping ?? defaultDamping,
+    mass: validMass ?? defaultMass,
+    isResolvedFromDuration: false,
+    // stiffness/damping/mass overrides duration/bounce
+    isTimeDefined: (validStiffness ?? validDamping ?? validMass) === void 0 && (options.duration !== void 0 || options.bounce !== void 0)
+  };
+  if (springOptions.isTimeDefined) {
+    if (options.visualDuration) {
+      const dampingRatio = bounceToDampingRatio(options.bounce || 0);
+      const root2 = 2 * Math.PI / (options.visualDuration * 1.2) * overdampedFreqScale(dampingRatio, 2 * Math.PI / 1.2);
+      springOptions.stiffness = root2 * root2;
+      springOptions.damping = 2 * dampingRatio * Math.sqrt(springOptions.stiffness);
+    } else {
+      Object.assign(springOptions, findSpring(springOptions));
+      springOptions.isResolvedFromDuration = true;
+    }
+    if (!isValidPhysics(springOptions.stiffness) || !isValidPhysics(springOptions.damping, true)) {
+      springOptions.stiffness = defaultStiffness;
+      springOptions.damping = defaultDamping;
+    }
+  }
+  return springOptions;
+}
+function springGenerator(optionsOrVisualDuration = defaultVisualDuration, bounce = defaultBounce) {
+  const options = typeof optionsOrVisualDuration !== "object" ? {
+    visualDuration: optionsOrVisualDuration,
+    keyframes: [0, 1],
+    bounce
+  } : optionsOrVisualDuration;
+  const origin = options.keyframes[0];
+  const target = options.keyframes[options.keyframes.length - 1];
+  const state = { done: false, value: origin };
+  const { stiffness, damping, mass, duration, isResolvedFromDuration, isTimeDefined } = getSpringOptions(options);
+  const inheritVelocity = (velocity) => isResolvedFromDuration ? 0 : -/* @__PURE__ */ millisecondsToSeconds(velocity);
+  const dampingRatio = damping / (2 * Math.sqrt(stiffness * mass));
+  const undampedAngularFreq = /* @__PURE__ */ millisecondsToSeconds(Math.sqrt(stiffness / mass));
+  const decay = dampingRatio * undampedAngularFreq;
+  const s = {
+    target,
+    delta: target - origin,
+    velocity: inheritVelocity(options.velocity) || 0,
+    restSpeed: 0,
+    restDelta: 0
+  };
+  const setRestThresholds = () => {
+    const isGranularScale = Math.abs(s.delta) < 5;
+    s.restSpeed = options.restSpeed || (isGranularScale ? restSpeedGranular : restSpeedDefault);
+    s.restDelta = options.restDelta || (isGranularScale ? restDeltaGranular : restDeltaDefault);
+  };
+  setRestThresholds();
+  let resolveSpring;
+  let resolveVelocity;
+  let update;
+  if (dampingRatio < 1) {
+    const angularFreq = calcAngularFreq(undampedAngularFreq, dampingRatio);
+    const c = { A: 0, sinC: 0, cosC: 0, t: -1, env: 0, sin: 0, cos: 0 };
+    update = () => {
+      c.A = (s.velocity + decay * s.delta) / angularFreq;
+      c.sinC = decay * c.A + s.delta * angularFreq;
+      c.cosC = decay * s.delta - c.A * angularFreq;
+    };
+    const sample = (t) => {
+      if (t !== c.t) {
+        c.t = t;
+        c.env = Math.exp(-decay * t);
+        c.sin = Math.sin(angularFreq * t);
+        c.cos = Math.cos(angularFreq * t);
+      }
+    };
+    resolveSpring = (t) => {
+      sample(t);
+      return s.target - c.env * (c.A * c.sin + s.delta * c.cos);
+    };
+    resolveVelocity = (t) => {
+      sample(t);
+      return c.env * (c.sinC * c.sin + c.cosC * c.cos);
+    };
+  } else if (dampingRatio === 1) {
+    const c = { C: 0 };
+    update = () => {
+      c.C = s.velocity + undampedAngularFreq * s.delta;
+    };
+    resolveSpring = (t) => s.target - Math.exp(-undampedAngularFreq * t) * (s.delta + c.C * t);
+    resolveVelocity = (t) => Math.exp(-undampedAngularFreq * t) * (undampedAngularFreq * c.C * t - s.velocity);
+  } else {
+    const dampedAngularFreq = undampedAngularFreq * Math.sqrt(dampingRatio * dampingRatio - 1);
+    const slow = decay - dampedAngularFreq;
+    const fast = decay + dampedAngularFreq;
+    const limit = dampedAngularFreq < 1 || isTimeDefined ? Infinity : 300 / dampedAngularFreq;
+    const decayAt = (rate, t) => Math.exp(t > limit ? (decay - rate) * limit - decay * t : -rate * t);
+    const c = { S: 0, F: 0 };
+    update = () => {
+      const P = (s.velocity + decay * s.delta) / dampedAngularFreq;
+      c.S = (s.delta + P) / 2;
+      c.F = (s.delta - P) / 2;
+    };
+    resolveSpring = (t) => s.target - c.S * decayAt(slow, t) - c.F * decayAt(fast, t);
+    resolveVelocity = (t) => slow * c.S * decayAt(slow, t) + fast * c.F * decayAt(fast, t);
+  }
+  update();
+  const calculatedDuration = isResolvedFromDuration ? duration || null : null;
+  const generator = {
+    calculatedDuration,
+    /**
+     * Aim the spring at a new target from its current position and
+     * velocity, reusing the resolved physics and closures.
+     */
+    retarget: (keyframes2, newVelocity) => {
+      s.target = keyframes2[keyframes2.length - 1];
+      s.delta = s.target - keyframes2[0];
+      s.velocity = inheritVelocity(newVelocity);
+      if (!(options.restSpeed && options.restDelta))
+        setRestThresholds();
+      generator.calculatedDuration = calculatedDuration;
+      state.done = false;
+      update();
+    },
+    velocity: (t) => /* @__PURE__ */ secondsToMilliseconds(resolveVelocity(t)),
+    next: (t) => {
+      const current = resolveSpring(t);
+      if (!isResolvedFromDuration) {
+        const currentVelocity = /* @__PURE__ */ secondsToMilliseconds(resolveVelocity(t));
+        state.done = Math.abs(currentVelocity) <= s.restSpeed && Math.abs(s.target - current) <= s.restDelta;
+      } else {
+        state.done = t >= duration;
+      }
+      state.value = state.done ? s.target : current;
+      return state;
+    },
+    toString: () => {
+      const easingDuration = Math.min(calcGeneratorDuration(generator), maxGeneratorDuration);
+      const easing = generateLinearEasing((progress2) => generator.next(easingDuration * progress2).value, easingDuration, 30);
+      return easingDuration + "ms " + easing;
+    }
+  };
+  return generator;
+}
+const spring = /* @__PURE__ */ Object.assign(springGenerator, {
+  applyToOptions: (options) => {
+    const generatorOptions = createGeneratorEasing(options, 100, springGenerator);
+    options.ease = generatorOptions.ease;
+    options.duration = /* @__PURE__ */ secondsToMilliseconds(generatorOptions.duration);
+    options.type = "keyframes";
+    return options;
+  }
+});
+function inertia({ keyframes: keyframes2, velocity = 0, power = 0.8, timeConstant = 325, bounceDamping = 10, bounceStiffness = 500, modifyTarget, min, max, restDelta = 0.5, restSpeed }) {
+  const origin = keyframes2[0];
+  const state = {
+    done: false,
+    value: origin
+  };
+  const isOutOfBounds = (v) => v < min || v > max;
+  const nearestBoundary = (v) => {
+    if (min === void 0)
+      return max;
+    if (max === void 0)
+      return min;
+    return Math.abs(min - v) < Math.abs(max - v) ? min : max;
+  };
+  let amplitude = power * velocity;
+  const ideal = origin + amplitude;
+  const target = modifyTarget ? modifyTarget(ideal) : ideal;
+  if (target !== ideal)
+    amplitude = target - origin;
+  const calcDelta = (t) => -amplitude * Math.exp(-t / timeConstant);
+  const applyFriction = (t) => {
+    const delta = calcDelta(t);
+    state.done = Math.abs(delta) <= restDelta;
+    state.value = state.done ? target : t ? target + delta : origin;
+  };
+  let timeReachedBoundary;
+  let spring$1;
+  const checkCatchBoundary = (t) => {
+    if (!isOutOfBounds(state.value))
+      return;
+    timeReachedBoundary = t;
+    spring$1 = spring({
+      keyframes: [state.value, nearestBoundary(state.value)],
+      /**
+       * The friction curve is target + calcDelta(t), so its exact
+       * derivative is -calcDelta(t) / timeConstant in units/ms,
+       * converted here to the units/second expected by spring.
+       */
+      velocity: -calcDelta(t) / timeConstant * 1e3,
+      damping: bounceDamping,
+      stiffness: bounceStiffness,
+      restDelta,
+      restSpeed
+    });
+  };
+  checkCatchBoundary(0);
+  return {
+    calculatedDuration: null,
+    next: (t) => {
+      let hasUpdatedFrame = false;
+      if (!spring$1 && timeReachedBoundary === void 0) {
+        hasUpdatedFrame = true;
+        applyFriction(t);
+        checkCatchBoundary(t);
+      }
+      if (timeReachedBoundary !== void 0 && t >= timeReachedBoundary) {
+        return spring$1.next(t - timeReachedBoundary);
+      } else {
+        !hasUpdatedFrame && applyFriction(t);
+        return state;
+      }
+    }
+  };
+}
+const stepsOrder = [
+  "setup",
+  // Compute
+  "read",
+  // Read
+  "resolveKeyframes",
+  // Write/Read/Write/Read
+  "preUpdate",
+  // Compute
+  "update",
+  // Compute
+  "preRender",
+  // Compute
+  "render",
+  // Write
+  "postRender"
+  // Compute
+];
+function createRenderStep(runNextFrame) {
+  let thisFrame = /* @__PURE__ */ new Set();
+  let nextFrame2 = /* @__PURE__ */ new Set();
+  let isProcessing = false;
+  let flushNextFrame = false;
+  let running;
+  const toKeepAlive = /* @__PURE__ */ new Set();
+  let latestFrameData;
+  function triggerCallback(callback) {
+    if (toKeepAlive.has(callback)) {
+      nextFrame2.add(callback);
+      runNextFrame();
+    }
+    try {
+      ;
+      (running = callback)(latestFrameData);
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    }
+  }
+  const step = {
+    /**
+     * Schedule a process to run on the next frame.
+     */
+    schedule: (callback, keepAlive = false, immediate = false) => {
+      const addToCurrentFrame = immediate && isProcessing;
+      const queue = addToCurrentFrame ? thisFrame : nextFrame2;
+      if (keepAlive)
+        toKeepAlive.add(callback);
+      addToCurrentFrame && callback !== running && queue.delete(callback);
+      queue.add(callback);
+      return callback;
+    },
+    /**
+     * Cancel the provided callback from running on the next frame.
+     */
+    cancel: (callback) => {
+      nextFrame2.delete(callback);
+      toKeepAlive.delete(callback);
+    },
+    /**
+     * Execute all schedule callbacks.
+     */
+    process: (frameData2) => {
+      latestFrameData = frameData2;
+      if (isProcessing) {
+        flushNextFrame = true;
+        return;
+      }
+      isProcessing = true;
+      const prevFrame = thisFrame;
+      thisFrame = nextFrame2;
+      nextFrame2 = prevFrame;
+      thisFrame.forEach(triggerCallback);
+      thisFrame.clear();
+      running = void 0;
+      isProcessing = false;
+      if (flushNextFrame) {
+        flushNextFrame = false;
+        step.process(frameData2);
+      }
+    }
+  };
+  return step;
+}
+const maxElapsed = 40;
+function createRenderBatcher(scheduleNextBatch, allowKeepAlive, state = {
+  delta: 0,
+  timestamp: 0,
+  isProcessing: false
+}) {
+  let runNextFrame = false;
+  let useDefaultElapsed = true;
+  const flagRunNextFrame = () => runNextFrame = true;
+  const steps = {};
+  const schedule = {};
+  for (const key of stepsOrder) {
+    const step = steps[key] = createRenderStep(flagRunNextFrame);
+    schedule[key] = (process2, keepAlive = false, immediate = false) => {
+      if (!runNextFrame)
+        wake();
+      return step.schedule(process2, keepAlive, immediate);
+    };
+  }
+  const { setup, read: read2, resolveKeyframes, preUpdate, update, preRender, render, postRender } = steps;
+  const processBatch = () => {
+    const useManualTiming = MotionGlobalConfig.useManualTiming;
+    const timestamp = useManualTiming ? state.timestamp : performance.now();
+    runNextFrame = false;
+    if (!useManualTiming) {
+      state.delta = useDefaultElapsed ? 1e3 / 60 : Math.max(Math.min(timestamp - state.timestamp, maxElapsed), 1);
+    }
+    state.timestamp = timestamp;
+    state.isProcessing = true;
+    setup.process(state);
+    read2.process(state);
+    resolveKeyframes.process(state);
+    preUpdate.process(state);
+    update.process(state);
+    preRender.process(state);
+    render.process(state);
+    postRender.process(state);
+    state.isProcessing = false;
+    if (runNextFrame && allowKeepAlive) {
+      useDefaultElapsed = false;
+      scheduleNextBatch(processBatch);
+    }
+  };
+  const wake = () => {
+    runNextFrame = true;
+    useDefaultElapsed = true;
+    if (!state.isProcessing) {
+      scheduleNextBatch(processBatch);
+    }
+  };
+  const cancel = (process2) => {
+    for (let i = 0; i < stepsOrder.length; i++) {
+      steps[stepsOrder[i]].cancel(process2);
+    }
+  };
+  return { schedule, cancel, state, steps };
+}
+const frameBatcher = /* @__PURE__ */ createRenderBatcher(typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : noop, true, frameData);
+const frame = /* @__PURE__ */ (() => frameBatcher.schedule)();
+const cancelFrame = /* @__PURE__ */ (() => frameBatcher.cancel)();
+const frameSteps = /* @__PURE__ */ (() => frameBatcher.steps)();
+const frameloopDriver = (update) => {
+  const passTimestamp = ({ timestamp }) => update(timestamp);
+  return {
+    start: (keepAlive = true) => frame.update(passTimestamp, keepAlive),
+    stop: () => cancelFrame(passTimestamp),
+    /**
+     * If we're processing this frame we can use the
+     * framelocked timestamp to keep things in sync.
+     */
+    now: () => frameData.isProcessing ? frameData.timestamp : time.now()
+  };
+};
+const sanitize = (v) => Math.round(v * 1e5) / 1e5;
+const checkStringStartsWith = (token) => (key) => typeof key === "string" && key.startsWith(token);
+const isCSSVariableName = /* @__PURE__ */ checkStringStartsWith("--");
+const startsAsVariableToken = /* @__PURE__ */ checkStringStartsWith("var(--");
+const isCSSVariableToken = (value) => {
+  const startsWithToken = startsAsVariableToken(value);
+  if (!startsWithToken)
+    return false;
+  return singleCssVariableRegex.test(value.split("/*")[0].trim());
+};
+const singleCssVariableRegex = /var\(--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)$/iu;
+function containsCSSVariable(value) {
+  if (typeof value !== "string")
+    return false;
+  return value.split("/*")[0].includes("var(--");
+}
+const test$1 = (v) => typeof v === "number";
+const number = {
+  test: test$1,
+  parse: parseFloat,
+  transform: (v) => v
+};
+const alpha = {
+  test: test$1,
+  parse: parseFloat,
+  transform: (v) => clamp(0, 1, v)
+};
+const scale = {
+  test: test$1,
+  parse: parseFloat,
+  transform: (v) => v,
+  default: 1
+};
+const floatRegex = /-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?/giu;
+const singleColorRegex = /^(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+(?:e[-+]?\d+)?%?[,\s]+){2}-?[\d.]+(?:e[-+]?\d+)?%?\s*(?:[,/]\s*)?(?:(?:\b\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)?%?\))$/iu;
+const isColorString = (type, testProp) => (v) => {
+  return Boolean(typeof v === "string" && singleColorRegex.test(v) && v.startsWith(type) || testProp && v != null && Object.prototype.hasOwnProperty.call(v, testProp));
+};
+const splitColor = (aName, bName, cName) => (v) => {
+  if (typeof v !== "string")
+    return v;
+  const [a, b, c, alpha2] = v.match(floatRegex);
+  return {
+    [aName]: parseFloat(a),
+    [bName]: parseFloat(b),
+    [cName]: parseFloat(c),
+    alpha: alpha2 !== void 0 ? parseFloat(alpha2) : 1
+  };
+};
+const rgbUnit = {
+  test: (v) => typeof v === "number",
+  parse: parseFloat,
+  transform: (v) => Math.round(clamp(0, 255, v))
+};
+const rgbaTransform = ({ red, green, blue, alpha: alpha$1 = 1 }) => "rgba(" + rgbUnit.transform(red) + ", " + rgbUnit.transform(green) + ", " + rgbUnit.transform(blue) + ", " + sanitize(alpha.transform(alpha$1)) + ")";
+const rgba = {
+  test: /* @__PURE__ */ isColorString("rgb", "red"),
+  parse: /* @__PURE__ */ splitColor("red", "green", "blue"),
+  transform: rgbaTransform
+};
+const channel = (v, i, size) => {
+  const c = v.substring(1 + i * size, 1 + (i + 1) * size);
+  return size > 1 ? c : c + c;
+};
+function parseHex(v) {
+  const size = v.length > 5 ? 2 : 1;
+  const alpha2 = channel(v, 3, size);
+  return {
+    red: parseInt(channel(v, 0, size), 16),
+    green: parseInt(channel(v, 1, size), 16),
+    blue: parseInt(channel(v, 2, size), 16),
+    alpha: alpha2 ? parseInt(alpha2, 16) / 255 : 1
+  };
+}
+const hex = {
+  test: /* @__PURE__ */ isColorString("#"),
+  parse: parseHex,
+  transform: rgbaTransform
+};
+const createUnitType = /* @__NO_SIDE_EFFECTS__ */ (unit) => ({
+  test: (v) => typeof v === "string" && v.endsWith(unit) && v.split(" ").length === 1,
+  parse: parseFloat,
+  transform: (v) => `${v}${unit}`
+});
+const degrees = /* @__PURE__ */ createUnitType("deg");
+const percent = /* @__PURE__ */ createUnitType("%");
+const px = /* @__PURE__ */ createUnitType("px");
+const vh = /* @__PURE__ */ createUnitType("vh");
+const vw = /* @__PURE__ */ createUnitType("vw");
+const progressPercentage = /* @__PURE__ */ (() => ({
+  ...percent,
+  parse: (v) => percent.parse(v) / 100,
+  transform: (v) => percent.transform(v * 100)
+}))();
+const hsla = {
+  test: /* @__PURE__ */ isColorString("hsl", "hue"),
+  parse: /* @__PURE__ */ splitColor("hue", "saturation", "lightness"),
+  transform: ({ hue, saturation, lightness, alpha: alpha$1 = 1 }) => {
+    return "hsla(" + Math.round(hue) + ", " + percent.transform(sanitize(saturation)) + ", " + percent.transform(sanitize(lightness)) + ", " + sanitize(alpha.transform(alpha$1)) + ")";
+  }
+};
+const color = {
+  test: (v) => rgba.test(v) || hex.test(v) || hsla.test(v),
+  parse: (v) => {
+    if (rgba.test(v)) {
+      return rgba.parse(v);
+    } else if (hsla.test(v)) {
+      return hsla.parse(v);
+    } else {
+      return hex.parse(v);
+    }
+  },
+  transform: (v) => {
+    return typeof v === "string" ? v : v.hasOwnProperty("red") ? rgba.transform(v) : hsla.transform(v);
+  },
+  getAnimatableNone: (v) => {
+    const parsed = color.parse(v);
+    parsed.alpha = 0;
+    return color.transform(parsed);
+  }
+};
+const hasFloat = /-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?/;
+const hasColor = /(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+(?:e[-+]?\d+)?%?[,\s]+){2}-?[\d.]+(?:e[-+]?\d+)?%?\s*(?:[,/]\s*)?(?:(?:\b\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)?%?\))/i;
+function test(v) {
+  return isNaN(v) && typeof v === "string" && hasComplexValues(v);
+}
+const NUMBER_TOKEN = "number";
+const COLOR_TOKEN = "color";
+const VAR_TOKEN = "var";
+const VAR_FUNCTION_TOKEN = "var(";
+const SPLIT_TOKEN = "${}";
+const complexRegex = /var\s*\(\s*--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)|#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+(?:e[-+]?\d+)?%?[,\s]+){2}-?[\d.]+(?:e[-+]?\d+)?%?\s*(?:[,/]\s*)?(?:(?:\b\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)?%?\)|-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?(?![a-z]*\()/giu;
+function hasComplexValues(value) {
+  const asString = value.toString();
+  return hasFloat.test(asString) || hasColor.test(asString);
+}
+function analyseComplexValue(value) {
+  const originalValue = value.toString();
+  const values = [];
+  const indexes = {
+    color: [],
+    number: [],
+    var: []
+  };
+  const types = [];
+  let i = 0;
+  const tokenised = originalValue.replace(complexRegex, (parsedValue) => {
+    if (color.test(parsedValue)) {
+      indexes.color.push(i);
+      types.push(COLOR_TOKEN);
+      values.push(color.parse(parsedValue));
+    } else if (parsedValue.startsWith(VAR_FUNCTION_TOKEN)) {
+      indexes.var.push(i);
+      types.push(VAR_TOKEN);
+      values.push(parsedValue);
+    } else {
+      indexes.number.push(i);
+      types.push(NUMBER_TOKEN);
+      values.push(parseFloat(parsedValue));
+    }
+    ++i;
+    return SPLIT_TOKEN;
+  });
+  const split = tokenised.split(SPLIT_TOKEN);
+  return { values, split, indexes, types };
+}
+function parseComplexValue(v) {
+  return analyseComplexValue(v).values;
+}
+function buildTransformer({ split, types }) {
+  const numSections = split.length;
+  return (v) => {
+    let output = "";
+    for (let i = 0; i < numSections; i++) {
+      output += split[i];
+      if (v[i] !== void 0) {
+        const type = types[i];
+        if (type === NUMBER_TOKEN) {
+          output += sanitize(v[i]);
+        } else if (type === COLOR_TOKEN) {
+          output += color.transform(v[i]);
+        } else {
+          output += v[i];
+        }
+      }
+    }
+    return output;
+  };
+}
+function createTransformer(source) {
+  return buildTransformer(analyseComplexValue(source));
+}
+const convertToZero = (value, splitBefore) => {
+  if (typeof value === "number") {
+    return (splitBefore == null ? void 0 : splitBefore.trim().endsWith("/")) ? value : 0;
+  }
+  return color.test(value) ? color.getAnimatableNone(value) : value;
+};
+function getAnimatableNone$1(v) {
+  const info = analyseComplexValue(v);
+  const transformer = buildTransformer(info);
+  return transformer(info.values.map((value, i) => convertToZero(value, info.split[i])));
+}
+const complex = {
+  test,
+  parse: parseComplexValue,
+  createTransformer,
+  getAnimatableNone: getAnimatableNone$1
+};
+function hueToRgb(p, q, t) {
+  if (t < 0)
+    t += 1;
+  if (t > 1)
+    t -= 1;
+  if (t < 1 / 6)
+    return p + (q - p) * 6 * t;
+  if (t < 1 / 2)
+    return q;
+  if (t < 2 / 3)
+    return p + (q - p) * (2 / 3 - t) * 6;
+  return p;
+}
+function hslaToRgba({ hue, saturation, lightness, alpha: alpha2 }) {
+  hue /= 360;
+  saturation /= 100;
+  lightness /= 100;
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  if (!saturation) {
+    red = green = blue = lightness;
+  } else {
+    const q = lightness < 0.5 ? lightness * (1 + saturation) : lightness + saturation - lightness * saturation;
+    const p = 2 * lightness - q;
+    red = hueToRgb(p, q, hue + 1 / 3);
+    green = hueToRgb(p, q, hue);
+    blue = hueToRgb(p, q, hue - 1 / 3);
+  }
+  return {
+    red: Math.round(red * 255),
+    green: Math.round(green * 255),
+    blue: Math.round(blue * 255),
+    alpha: alpha2
+  };
+}
+function mixImmediate(a, b) {
+  return (p) => p > 0 ? b : a;
+}
+const mixNumber = (from, to, progress2) => {
+  return from + (to - from) * progress2;
+};
+const createNumberMixer = (from, to) => (p) => mixNumber(from, to, p);
+const mixLinearColor = (from, to, v) => {
+  const fromExpo = from * from;
+  const expo = v * (to * to - fromExpo) + fromExpo;
+  return expo < 0 ? 0 : Math.sqrt(expo);
+};
+const colorTypes = [hex, rgba, hsla];
+const getColorType = (v) => colorTypes.find((type) => type.test(v));
+function asRGBA(color2) {
+  const type = getColorType(color2);
+  if (!type) {
+    return false;
+  }
+  let model = type.parse(color2);
+  if (type === hsla) {
+    model = hslaToRgba(model);
+  }
+  return model;
+}
+const mixColor = (from, to) => {
+  const fromRGBA = asRGBA(from);
+  const toRGBA = asRGBA(to);
+  if (!fromRGBA || !toRGBA) {
+    return mixImmediate(from, to);
+  }
+  const blended = { ...fromRGBA };
+  return (v) => {
+    blended.red = mixLinearColor(fromRGBA.red, toRGBA.red, v);
+    blended.green = mixLinearColor(fromRGBA.green, toRGBA.green, v);
+    blended.blue = mixLinearColor(fromRGBA.blue, toRGBA.blue, v);
+    blended.alpha = mixNumber(fromRGBA.alpha, toRGBA.alpha, v);
+    return rgba.transform(blended);
+  };
+};
+const invisibleValues = /* @__PURE__ */ new Set(["none", "hidden"]);
+function mixVisibility(origin, target) {
+  if (invisibleValues.has(origin)) {
+    return (p) => p <= 0 ? origin : target;
+  } else {
+    return (p) => p >= 1 ? target : origin;
+  }
+}
+function getMixer(a) {
+  if (typeof a === "number") {
+    return createNumberMixer;
+  } else if (typeof a === "string") {
+    return isCSSVariableToken(a) ? mixImmediate : color.test(a) ? mixColor : mixComplex;
+  } else if (Array.isArray(a)) {
+    return mixArray;
+  } else if (typeof a === "object") {
+    return color.test(a) ? mixColor : mixObject;
+  }
+  return mixImmediate;
+}
+function mixArray(a, b) {
+  const output = [...a];
+  const numValues = output.length;
+  const blendValue = a.map((v, i) => getMixer(v)(v, b[i]));
+  return (p) => {
+    for (let i = 0; i < numValues; i++) {
+      output[i] = blendValue[i](p);
+    }
+    return output;
+  };
+}
+function mixObject(a, b) {
+  const output = { ...a, ...b };
+  const blendValue = {};
+  for (const key in output) {
+    if (a[key] !== void 0 && b[key] !== void 0) {
+      blendValue[key] = getMixer(a[key])(a[key], b[key]);
+    }
+  }
+  return (v) => {
+    for (const key in blendValue) {
+      output[key] = blendValue[key](v);
+    }
+    return output;
+  };
+}
+function matchOrder(origin, target) {
+  const orderedOrigin = [];
+  const pointers = { color: 0, var: 0, number: 0 };
+  for (let i = 0; i < target.values.length; i++) {
+    const type = target.types[i];
+    const originIndex = origin.indexes[type][pointers[type]];
+    const originValue = origin.values[originIndex] ?? 0;
+    orderedOrigin[i] = originValue;
+    pointers[type]++;
+  }
+  return orderedOrigin;
+}
+const mixComplex = (origin, target) => {
+  const originStats = analyseComplexValue(origin);
+  const targetStats = analyseComplexValue(target);
+  const canInterpolate = originStats.indexes.var.length === targetStats.indexes.var.length && originStats.indexes.color.length === targetStats.indexes.color.length && originStats.indexes.number.length >= targetStats.indexes.number.length;
+  if (canInterpolate) {
+    if (invisibleValues.has(origin) && !targetStats.values.length || invisibleValues.has(target) && !originStats.values.length) {
+      return mixVisibility(origin, target);
+    }
+    return pipe(mixArray(matchOrder(originStats, targetStats), targetStats.values), buildTransformer(targetStats));
+  } else {
+    return mixImmediate(origin, target);
+  }
+};
+const unitValue = /^(-?(?:\d+(?:\.\d*)?|\.\d+))([a-z%]*)$/iu;
+function mixUnit(from, to) {
+  const a = unitValue.exec(from);
+  if (!a)
+    return;
+  const b = unitValue.exec(to);
+  if (!b || a[2] !== b[2])
+    return;
+  const unit = a[2];
+  const origin = parseFloat(a[1]);
+  const target = parseFloat(b[1]);
+  return (p) => sanitize(mixNumber(origin, target, p)) + unit;
+}
+function mix(from, to, p) {
+  if (typeof from === "number" && typeof to === "number" && typeof p === "number") {
+    return mixNumber(from, to, p);
+  }
+  if (typeof from === "string" && typeof to === "string") {
+    const mixer2 = mixUnit(from, to);
+    if (mixer2)
+      return mixer2;
+  }
+  const mixer = getMixer(from);
+  return mixer(from, to);
+}
+function createMixers(output, ease2, customMixer) {
+  const mixers = [];
+  const mixerFactory = MotionGlobalConfig.mix || mix;
+  const numMixers = output.length - 1;
+  for (let i = 0; i < numMixers; i++) {
+    let mixer = (customMixer == null ? void 0 : customMixer(output[i], output[i + 1])) || mixerFactory(output[i], output[i + 1]);
+    if (ease2) {
+      const easingFunction = Array.isArray(ease2) ? ease2[i] || noop : ease2;
+      mixer = pipe(easingFunction, mixer);
+    }
+    mixers.push(mixer);
+  }
+  return mixers;
+}
+function interpolate(input, output, { clamp: isClamp = true, ease: ease2, mixer } = {}) {
+  const inputLength = input.length;
+  if (inputLength === 1)
+    return () => output[0];
+  if (inputLength === 2 && output[0] === output[1])
+    return () => output[1];
+  const isZeroDeltaRange = input[0] === input[1];
+  if (input[0] > input[inputLength - 1]) {
+    input = [...input].reverse();
+    output = [...output].reverse();
+  }
+  const mixers = createMixers(output, ease2, mixer);
+  const numMixers = mixers.length;
+  const interpolator = (v) => {
+    if (isZeroDeltaRange && v < input[0])
+      return output[0];
+    let i = 0;
+    if (numMixers > 1) {
+      for (; i < input.length - 2; i++) {
+        if (v < input[i + 1])
+          break;
+      }
+    }
+    const progressInRange = /* @__PURE__ */ progress(input[i], input[i + 1], v);
+    return mixers[i](progressInRange);
+  };
+  return isClamp ? (v) => interpolator(clamp(input[0], input[inputLength - 1], v)) : interpolator;
+}
+function defaultOffset(arr) {
+  const offset = [0];
+  const remaining = arr.length - 1;
+  for (let i = 1; i <= remaining; i++)
+    offset.push(i / remaining);
+  return offset;
+}
+function convertOffsetToTimes(offset, duration) {
+  return offset.map((o) => o * duration);
+}
+function defaultEasing(values, easing) {
+  return values.map(() => easing || easeInOut).splice(0, values.length - 1);
+}
+function keyframes(options) {
+  return createKeyframes(options, mix, interpolate);
+}
+function createKeyframes({ duration = 300, keyframes: keyframeValues, times, ease: ease2 = "easeInOut", mixer: transitionMixer }, createMixer, interpolateValues) {
+  const customMixer = typeof keyframeValues[0] === "number" ? void 0 : transitionMixer;
+  const easingFunctions = /* @__PURE__ */ isEasingArray(ease2) ? ease2.map(easingDefinitionToFunction) : easingDefinitionToFunction(ease2) || easeInOut;
+  const state = {
+    done: false,
+    value: keyframeValues[0]
+  };
+  let span2 = interpolateValues ? -1 : 0;
+  if (interpolateValues && !customMixer) {
+    for (let i = 1; i < keyframeValues.length; i++) {
+      if (keyframeValues[i] !== keyframeValues[i - 1]) {
+        if (span2 >= 0) {
+          span2 = -2;
+          break;
+        }
+        span2 = i - 1;
+      }
+    }
+  }
+  const offsets = times && times.length === keyframeValues.length ? times : defaultOffset(keyframeValues);
+  if (span2 >= 0 || !interpolateValues) {
+    const from = offsets[span2] * duration;
+    const to = offsets[span2 + 1] * duration;
+    const origin = keyframeValues[span2];
+    const target = keyframeValues[span2 + 1];
+    const ease3 = Array.isArray(easingFunctions) ? easingFunctions[span2] : easingFunctions;
+    const mixer = (MotionGlobalConfig.mix || createMixer)(origin, target);
+    const last2 = keyframeValues.length - 2;
+    return {
+      calculatedDuration: duration,
+      next: (t) => {
+        state.value = span2 && t < from ? mixer(0) : span2 < last2 && (t >= to || !duration) ? typeof target === "number" ? target : mixer(1) : mixer(ease3(t >= to || !duration ? 1 : t <= from ? 0 : (t - from) / (to - from)));
+        state.done = t >= duration;
+        return state;
+      }
+    };
+  }
+  const absoluteTimes = convertOffsetToTimes(offsets, duration);
+  const mapTimeToKeyframe = interpolateValues(absoluteTimes, keyframeValues, {
+    ease: Array.isArray(easingFunctions) ? easingFunctions : defaultEasing(keyframeValues, easingFunctions),
+    mixer: customMixer
+  });
+  return {
+    calculatedDuration: duration,
+    next: (t) => {
+      state.value = mapTimeToKeyframe(t);
+      state.done = t >= duration;
+      return state;
+    }
+  };
+}
+const transitionTypeMap = {
+  decay: inertia,
+  inertia,
+  spring
+};
+function replaceTransitionType(transition, tween) {
+  const { type } = transition;
+  if (typeof type === "string") {
+    transition.type = type === "tween" || type === "keyframes" ? tween : transitionTypeMap[type];
+  }
+}
+function initTrack(track2, isLazy) {
+  var _a;
+  const { options } = track2;
+  replaceTransitionType(options, keyframes);
+  const { type, repeat = 0, repeatDelay = 0, repeatType, velocity = 0 } = options;
+  let { keyframes: keyframes$1 } = options;
+  const generatorFactory = type || keyframes;
+  if (isLazy && generatorFactory === keyframes && repeatType !== "mirror") {
+    setDurations(track2, options.duration ?? 300, repeat, repeatDelay);
+    track2.generator = void 0;
+    track2.mixKeyframes = void 0;
+    return;
+  }
+  track2.mixKeyframes = void 0;
+  if (generatorFactory !== keyframes && typeof keyframes$1[0] !== "number") {
+    const mixer = ((_a = options.mixer) == null ? void 0 : _a.call(options, keyframes$1[0], keyframes$1[1])) || mix(keyframes$1[0], keyframes$1[1]);
+    track2.mixKeyframes = (t) => mixer(t / 100);
+    keyframes$1 = [0, 100];
+  }
+  const generator = generatorFactory(keyframes$1 === options.keyframes ? options : { ...options, keyframes: keyframes$1 });
+  if (repeatType === "mirror") {
+    track2.mirroredGenerator = generatorFactory({
+      ...options,
+      keyframes: [...keyframes$1].reverse(),
+      velocity: -velocity
+    });
+  }
+  if (generator.calculatedDuration === null) {
+    generator.calculatedDuration = calcGeneratorDuration(generator);
+  }
+  setDurations(track2, generator.calculatedDuration, repeat, repeatDelay);
+  track2.generator = generator;
+}
+function setDurations(track2, calculatedDuration, repeat, repeatDelay) {
+  track2.calculatedDuration = calculatedDuration;
+  track2.resolvedDuration = calculatedDuration + repeatDelay;
+  track2.totalDuration = track2.resolvedDuration * (repeat + 1) - repeatDelay;
+}
+function generateTrack(track2, currentTime, isInDelayPhase) {
+  const { generator, totalDuration, mixKeyframes, mirroredGenerator, resolvedDuration } = track2;
+  const { keyframes: keyframes2, repeat, repeatType, repeatDelay } = track2.options;
+  if (isInDelayPhase) {
+    const state2 = track2.delayState || (track2.delayState = {
+      done: false,
+      value: void 0
+    });
+    state2.value = keyframes2[0];
+    return state2;
+  }
+  let elapsed = currentTime;
+  let frameGenerator = generator;
+  if (repeat) {
+    const progress2 = Math.min(currentTime, totalDuration) / resolvedDuration;
+    let currentIteration = Math.floor(progress2);
+    let iterationProgress = progress2 % 1;
+    if (!iterationProgress && progress2 >= 1) {
+      iterationProgress = 1;
+    }
+    iterationProgress === 1 && currentIteration--;
+    currentIteration = Math.min(currentIteration, repeat + 1);
+    if (currentIteration % 2) {
+      if (repeatType === "reverse") {
+        iterationProgress = 1 - iterationProgress;
+        if (repeatDelay) {
+          iterationProgress -= repeatDelay / resolvedDuration;
+        }
+      } else if (repeatType === "mirror") {
+        frameGenerator = mirroredGenerator;
+      }
+    }
+    elapsed = clamp(0, 1, iterationProgress) * resolvedDuration;
+  }
+  const state = frameGenerator.next(elapsed);
+  if (mixKeyframes) {
+    state.value = mixKeyframes(state.value);
+  }
+  return state;
+}
+const MAX_START_DELAY = 40;
+const resolveStartTime = (startTime, now2) => now2 - startTime > MAX_START_DELAY && !MotionGlobalConfig.useManualTiming ? now2 : startTime;
+function baseRecord(kind, animation) {
+  return {
+    kind,
+    animation,
+    timestamp: time.now(),
+    frameTimestamp: frameData.timestamp,
+    frameIsProcessing: frameData.isProcessing
+  };
+}
+function notifyAnimationStart(animation, options, transition) {
+  const notify2 = globalThis.__MOTION_INSPECT__;
+  if (!notify2)
+    return;
+  try {
+    notify2({
+      ...baseRecord("animation-start", animation),
+      options: transition ? { ...options, ...transition } : options
+    });
+  } catch {
+  }
+}
+function notifyLayoutAnimationStart(animation, node) {
+  const notify2 = globalThis.__MOTION_INSPECT__;
+  if (!notify2)
+    return;
+  try {
+    notify2({
+      ...baseRecord("layout-animation-start", animation),
+      node
+    });
+  } catch {
+  }
+}
+class WithPromise {
+  constructor() {
+    this.isResolved = false;
+  }
+  get finished() {
+    return this._finished || (this._finished = this.isResolved ? Promise.resolve() : new Promise((resolve2) => {
+      this._resolve = resolve2;
+    }));
+  }
+  /** @internal */
+  updateFinished() {
+    this._finished = this._resolve = void 0;
+    this.isResolved = false;
+  }
+  /** @internal */
+  notifyFinished() {
+    var _a;
+    this.isResolved = true;
+    (_a = this._resolve) == null ? void 0 : _a.call(this);
+  }
+  /**
+   * Allows the animation to be awaited.
+   *
+   * @deprecated Use `finished` instead.
+   */
+  then(onResolve, onReject) {
+    return this.finished.then(onResolve, onReject);
+  }
+}
+const transformGroups = /* @__PURE__ */ new WeakMap();
+const repaintHook = {};
+const accelerated = /* @__PURE__ */ new Set();
+let compositorLayers = 0;
+const setCompositorLayer = (layer, isLayer) => {
+  isLayer ? accelerated.add(layer) : accelerated.delete(layer);
+  compositorLayers = accelerated.size;
+};
+const repaintLimit = 6;
+let repainted = /* @__PURE__ */ new Map();
+let repainting = /* @__PURE__ */ new Map();
+const isMany = (elements) => elements.size >= repaintLimit;
+const isHeavy = () => isMany(repainting) || isMany(repainted);
+const isRepainting = (element) => isMany(repainting) && repainting.has(element) || isMany(repainted) && repainted.has(element);
+const held = /* @__PURE__ */ new Set();
+let interval = 1e3 / 60;
+let average = interval;
+let others = 0;
+let work = 0;
+let lastTime = 0;
+let frameEnd = 0;
+let workTime = 0;
+let busyTime = 0;
+let probeTime = 0;
+let port;
+const endFrame = () => frameEnd = performance.now();
+const probeDelay = 4;
+const probe = () => {
+  const now2 = performance.now();
+  if (!lastTime || now2 - frameEnd > 500)
+    return probeTime = 0;
+  busyTime += Math.max(now2 - probeTime - probeDelay - 1, 0);
+  probeTime = now2;
+  setTimeout(probe, probeDelay);
+};
+const layerLimits = { computer: 2e3, touch: 100, max: 500 };
+let touch;
+const isTouch = () => typeof matchMedia !== "undefined" && (touch || (touch = matchMedia("(pointer:coarse)"))).matches;
+const isOver = (limit) => Math.max(repainting.size, repainted.size) > limit;
+const isOverLimit = () => isOver(isTouch() ? layerLimits.touch : layerLimits.computer);
+const isBlocked = (by) => average > interval * by && others > (isOver(layerLimits.max) && isTouch() ? isOver(layerLimits.max * 2) ? Infinity : interval : Math.max(interval, work) / 4);
+let isAway = false;
+let wait = 0;
+let calm = 0;
+let calmFrames = 30;
+const release$2 = (layer) => layer.schedule(true);
+const move = (away) => {
+  isAway = away;
+  wait = 12;
+  calm = 0;
+  if (away) {
+    held.forEach(release$2);
+    held.clear();
+  } else {
+    accelerated.forEach(holdLayer);
+  }
+};
+const judge = () => {
+  const { timestamp } = frameData;
+  if (lastTime && timestamp - lastTime < 500) {
+    average += (Math.min(timestamp - lastTime, 100) - average) * 0.1;
+    others += (Math.max(busyTime - workTime, 0) - others) * 0.1;
+    work += (workTime - work) * 0.1;
+    interval = Math.max(4, Math.min(interval, average));
+  }
+  lastTime = timestamp;
+  busyTime = 0;
+  workTime = (frameEnd = performance.now()) - timestamp;
+  if (!port && typeof MessageChannel !== "undefined" && typeof requestAnimationFrame !== "undefined") {
+    const channel2 = new MessageChannel();
+    port = channel2.port2;
+    channel2.port1.onmessage = () => {
+      workTime += performance.now() - frameEnd;
+      requestAnimationFrame(endFrame);
+    };
+  }
+  if (!probeTime) {
+    probeTime = frameEnd;
+    setTimeout(probe, probeDelay);
+  }
+  port == null ? void 0 : port.postMessage(0);
+  if (wait && --wait)
+    return;
+  if (!isAway) {
+    isBlocked(1.25) ? move(true) : accelerated.forEach(holdLayer);
+  } else if (isBlocked(1.1)) {
+    calm = 0;
+  } else if (++calm >= calmFrames) {
+    calmFrames *= 2;
+    move(false);
+  }
+};
+const holdTransforms = (layer) => !!(repaintHook.mark = markRepaint) && isHeavy() && !isAway && isOverLimit() && !!held.add(layer);
+const holdLayer = (layer) => layer.isScrolling || holdTransforms(layer) && layer.demote(true);
+const forgetLayer = (layer) => held.delete(layer);
+const nextFrame = () => {
+  repainted = repainting;
+  repainting = /* @__PURE__ */ new Map();
+  repainted.forEach((value, element) => {
+    var _a;
+    return ((_a = value == null ? void 0 : value.animation) == null ? void 0 : _a.state) === "running" && repainting.set(element, value);
+  });
+  if (isHeavy() && isOverLimit()) {
+    judge();
+  } else {
+    move(true);
+    isAway = false;
+    wait = lastTime = others = work = 0;
+    average = interval = 1e3 / 60;
+    calmFrames = 30;
+  }
+  repainted.size ? frame.postRender(nextFrame) : lastTime = 0;
+};
+const markRepaint = (element, value) => {
+  if (repainting.has(element)) {
+    value && repainting.set(element, value);
+    return;
+  }
+  repainting.size || frame.postRender(nextFrame);
+  repainting.set(element, value);
+};
+class ValueTrack extends WithPromise {
+  constructor(parent, options, value, plan, onDone) {
+    super();
+    this.parent = parent;
+    this.options = options;
+    this.value = value;
+    this.plan = plan;
+    this.onDone = onDone;
+    this.name = options.name;
+    this.calculatedDuration = this.resolvedDuration = this.totalDuration = 0;
+    this.stop = () => stopTrack(this);
+  }
+  /**
+   * Set the value, and call the transition's onUpdate.
+   */
+  update(latest) {
+    var _a, _b;
+    this.value.set(latest);
+    (_b = (_a = this.plan.transition).onUpdate) == null ? void 0 : _b.call(_a, latest);
+  }
+  /**
+   * Keyframes are resolved: work out the generator and durations.
+   */
+  init() {
+    this.resolver = void 0;
+    if (this.isStopped)
+      return;
+    this.isReady = true;
+    if (this.composition) {
+      this.canAccelerate = this.composition.canAccelerate(this.options);
+    }
+    initTrack(this, this.canAccelerate);
+    this.parent.onTrackReady(this);
+    this.composition && this.parent.state === "running" && joinTrack(this);
+  }
+  /**
+   * Its time in ms, delay included: the shared clock's, or where a
+   * native scroll timeline has it.
+   */
+  at(timestamp) {
+    var _a;
+    return (this.scrollTimeline && ((_a = this.group) == null ? void 0 : _a.scrollTime(this))) ?? timeOf(this.parent, this, at(this.parent, timestamp));
+  }
+  sampleAt(timestamp, resolved) {
+    return this.sampleTime(this.at(timestamp), resolved);
+  }
+  /**
+   * Its value at a time in ms, delay included. Past its end that's its
+   * final keyframe, unless `sampled`, which reads its generator there
+   * too.
+   */
+  sampleTime(t, resolved, sampled) {
+    this.generator || initTrack(this);
+    const { options, totalDuration } = this;
+    t -= options.delay || 0;
+    return !sampled && t >= totalDuration && options.type !== inertia ? getFinalKeyframe(options.keyframes, options, resolved ? void 0 : options.finalKeyframe) : generateTrack(this, Math.max(t, 0), t < 0).value;
+  }
+  /**
+   * Whether its group runs it on the compositor.
+   */
+  isAccelerated() {
+    const { group } = this;
+    return group && !group.isJS && this.canAccelerate && !this.isDone && group.tracks.has(this);
+  }
+  /**
+   * A `transform` moves from WAAPI to the main thread, while too many
+   * elements repaint.
+   */
+  demote() {
+    var _a;
+    const { parent } = this;
+    if (!this.native)
+      return;
+    release$1(parent, this);
+    this.generator || initTrack(this);
+    parent.state === "running" && ((_a = parent.driver) == null ? void 0 : _a.start());
+  }
+  /**
+   * And back, from where the clock has it. One that follows a timeline
+   * from the main thread stays there, as WAAPI would run it on a clock.
+   */
+  schedule() {
+    const { parent, pooled } = this;
+    if (this.native || this.isDone || this.isStopped || parent.isStopped || parent.isCancelled || parent.unfollow || !pooled)
+      return;
+    try {
+      const native = playPooled(this, ...pooled);
+      native.playbackRate = parent.playbackSpeed;
+      syncNative(parent, native);
+    } catch {
+    }
+  }
+  /**
+   * Write where the compositor has it, and its velocity, to the value.
+   */
+  sync() {
+    setNow(this, (timestamp) => this.sampleAt(timestamp, true));
+  }
+  /**
+   * What a group of animations holds for this value: the shared animation, while
+   * the value plays in it.
+   */
+  get grouped() {
+    return this.parent;
+  }
+  /**
+   * The value now, while WAAPI plays it and doesn't set it.
+   */
+  liveValue() {
+    return this.native && !this.isDone || this.isAccelerated() ? this.sampleAt(time.now()) : void 0;
+  }
+  get state() {
+    return this.isDone ? "finished" : this.isStopped ? "idle" : this.parent.state;
+  }
+  get startTime() {
+    return this.parent.startTime;
+  }
+  get speed() {
+    return this.parent.playbackSpeed;
+  }
+  set speed(newSpeed) {
+    this.parent.speed = newSpeed;
+  }
+  /**
+   * Finish this value now, at its end, or played backwards, its start.
+   * Inertia has no target to end at, only where it is by now.
+   */
+  complete() {
+    if (this.isDone)
+      return;
+    this.update(this.options.type === inertia ? this.sampleAt(time.now()) : endTrack(this));
+    finishTrack(this);
+  }
+}
+function joinTrack(track2) {
+  anchor(track2.parent, time.now());
+  const group = track2.group = track2.composition.join(track2);
+  group.isJS || group.schedule(false);
+}
+function finishTrack(track2) {
+  var _a, _b;
+  const { parent, group } = track2;
+  track2.isDone || parent.numDone++;
+  track2.isDone = true;
+  track2.notifyFinished();
+  track2.onDone();
+  track2.pooled && forgetLayer(track2);
+  (_b = (_a = track2.plan.transition).onComplete) == null ? void 0 : _b.call(_a);
+  group && !group.isFinishing && group.release(track2);
+  (track2.native || group) && check(parent);
+}
+function endTrack(track2) {
+  const { options } = track2;
+  return getFinalKeyframe(options.keyframes, options, options.finalKeyframe, track2.parent.playbackSpeed);
+}
+function stopTrack(track2) {
+  var _a, _b, _c;
+  if (track2.isStopped)
+    return;
+  track2.parent.state === "idle" || ((_b = (_a = track2.options).onStop) == null ? void 0 : _b.call(_a));
+  track2.isStopped = true;
+  (_c = track2.resolver) == null ? void 0 : _c.cancel();
+  endValue(track2);
+  removeTrack(track2.parent, track2);
+}
+class MultiValueAnimation extends WithPromise {
+  constructor(driver) {
+    super();
+    this.state = "idle";
+    this.playbackSpeed = 1;
+    this.tracks = [];
+    this.startTime = this.holdTime = null;
+    this.calculatedDuration = this.totalDuration = this.currentTime = this.numPending = this.numDone = this.numOut = 0;
+    this.options = { driver };
+    this.stop = () => this.stopAnimation();
+  }
+  updateTime(timestamp) {
+    this.currentTime = this.holdTime ?? Math.round(timestamp - this.startTime) * this.playbackSpeed;
+  }
+  /**
+   * Add a value. Its track joins the clock once init() is called with
+   * its keyframes resolved.
+   */
+  add(options, value, plan, onComplete) {
+    const track2 = new ValueTrack(this, options, value, plan, onComplete);
+    this.tracks.push(track2);
+    this.numPending++;
+    return track2;
+  }
+  onTrackReady(track2, handle = track2) {
+    var _a;
+    notifyAnimationStart(handle, track2.options);
+    this.numPending--;
+    (_a = this.js) == null ? void 0 : _a.start();
+    const { calculatedDuration, totalDuration, options } = track2;
+    if (calculatedDuration > this.calculatedDuration) {
+      this.calculatedDuration = calculatedDuration;
+    }
+    const end = totalDuration + (options.delay || 0);
+    if (end > this.totalDuration)
+      this.totalDuration = end;
+  }
+  /**
+   * Start the clock, once every value is added.
+   */
+  start() {
+    run(this);
+    this.options.autoplay === false ? hold(this) : regroup(this);
+    natives(this, (native) => syncNative(this, native));
+  }
+  /**
+   * Play a track on WAAPI, pooled with the animation's other WAAPI values:
+   * the shared animation controls each one directly, with timing worked out once
+   * for the plan.
+   */
+  pool(track2, element, timing) {
+    if (track2.name === "transform" && !timing[0].pseudoElement) {
+      track2.pooled = [element, timing];
+      if (holdTransforms(track2))
+        return track2.init();
+    }
+    track2.resolver = void 0;
+    const key = poolKey(track2, timing);
+    let native;
+    if (key && (last == null ? void 0 : last[0]) === this && last[1] === element && last[2] === key) {
+      last[4][track2.name] = track2.options.keyframes;
+      native = last[3];
+      shares.set(native, (shares.get(native) || 1) + 1);
+      native.effect.setKeyframes(last[4]);
+      watch(track2.native = native, track2);
+    } else {
+      native = playPooled(track2, element, timing);
+      if (key && native.effect.setKeyframes) {
+        last || queueMicrotask(() => last = void 0);
+        last = [this, element, key, native, played];
+      }
+    }
+    const { duration, iterations } = timing[0];
+    track2.calculatedDuration = track2.resolvedDuration = duration;
+    track2.totalDuration = duration * iterations;
+    track2.isReady = true;
+    this.onTrackReady(track2);
+    syncNative(this, native);
+  }
+  /**
+   * Run the clock again, for values that move to the main thread.
+   */
+  get js() {
+    return this.isOffloaded ? this.driver : void 0;
+  }
+  tick(timestamp) {
+    var _a, _b;
+    if (this.startTime === null)
+      return void 0;
+    anchor(this, timestamp);
+    const { playbackSpeed: speed, holdTime, totalDuration, tracks } = this;
+    if (speed) {
+      this.startTime = Math.min(this.startTime, speed > 0 ? timestamp : timestamp - totalDuration / speed);
+    }
+    this.updateTime(timestamp);
+    const clockTime = this.currentTime;
+    const isForwards = speed >= 0;
+    const isUnheld = holdTime === null;
+    const isFinished = this.state === "finished" && isUnheld;
+    const isRunning = this.state === "running" && isUnheld;
+    const currentSpan = span(this);
+    let numActive = this.numPending;
+    let numOff = 0;
+    let hasTime = false;
+    for (let i = 0; i < tracks.length; i++) {
+      const track2 = tracks[i];
+      if (track2.isDone || track2.isStopped || !track2.isReady)
+        continue;
+      const { options } = track2;
+      const delay = options.delay || 0;
+      const trackDuration = track2.totalDuration;
+      const timeWithoutDelay = timeOf(this, track2, clockTime, currentSpan) - (isForwards ? delay : -delay);
+      const isInDelayPhase = isForwards ? timeWithoutDelay < 0 : timeWithoutDelay > trackDuration;
+      const t = isFinished ? trackDuration : Math.max(timeWithoutDelay, 0);
+      if (!hasTime) {
+        hasTime = true;
+        this.currentTime = t;
+      }
+      if (track2.native || !isFinished && !this.isCancelling && track2.isAccelerated()) {
+        numActive++;
+        numOff++;
+        continue;
+      }
+      if (isInDelayPhase && !isFinished && ((_b = (_a = track2.value).get) == null ? void 0 : _b.call(_a)) === options.keyframes[0] && !track2.plan.transition.onUpdate && !track2.value.passiveEffect) {
+        numActive++;
+        continue;
+      }
+      track2.generator || initTrack(track2);
+      const state = generateTrack(track2, t, isInDelayPhase);
+      let { value } = state;
+      const done = !isInDelayPhase && (isForwards ? track2.calculatedDuration < Infinity ? t >= trackDuration : state.done : t <= 0);
+      const isTrackFinished = isFinished || isRunning && done;
+      if (isTrackFinished && options.type !== inertia) {
+        value = endTrack(track2);
+      }
+      track2.update(value);
+      if (isTrackFinished) {
+        finishTrack(track2);
+      } else {
+        numActive++;
+      }
+    }
+    if (this.numOut) {
+      this.tracks = tracks.filter((track2) => !track2.isStopped);
+      this.numOut = 0;
+    }
+    this.isOffloaded = numActive > 0 && numActive === numOff;
+    if (!numActive && (isRunning || isFinished))
+      this.finish();
+    return void 0;
+  }
+  finish() {
+    teardown(this, "finished");
+    check(this);
+  }
+  stopAnimation() {
+    for (const track2 of this.tracks) {
+      track2.isStopped || leave(this, track2);
+    }
+    this.isStopped = true;
+    endValues(this);
+    if (this.state !== "idle") {
+      teardown(this);
+      fire(this, "onStop");
+    }
+    leaveGroups(this);
+  }
+}
+function at(anim, timestamp) {
+  return anim.holdTime ?? Math.round((timestamp - anim.startTime) * anim.playbackSpeed * 1e4) / 1e4;
+}
+function fire(anim, key) {
+  var _a, _b;
+  for (const track2 of anim.tracks) {
+    track2.isStopped || ((_b = (_a = track2.options)[key]) == null ? void 0 : _b.call(_a));
+  }
+}
+let last;
+let played;
+const poolKey = ({ name, plan, options: { delay, times, keyframes: keyframes2 } }, [timing, easing]) => name !== "transform" && name !== "opacity" || timing.pseudoElement || easing || times ? "" : [
+  timing.duration,
+  timing.easing,
+  timing.iterations,
+  timing.direction,
+  delay,
+  /**
+   * Keyframe counts that differ would be spaced by the
+   * browser over both, and a scroll timeline flattens the
+   * easing of only some values.
+   */
+  keyframes2.length,
+  plan.base.allowFlatten
+] + "";
+const shares = /* @__PURE__ */ new WeakMap();
+function playPooled(track2, element, [timing, easing]) {
+  const { name, keyframes: keyframes2, times, delay } = track2.options;
+  const frames = played = {
+    [name]: keyframes2
+  };
+  if (times)
+    frames.offset = times;
+  if (easing)
+    frames.easing = easing;
+  const native = animateStyle(element, frames, { ...timing, delay });
+  watch(track2.native = native, track2);
+  return native;
+}
+function syncNative(anim, native) {
+  if (anim.isCancelled)
+    return native.cancel();
+  if (anim.startTime === null)
+    return;
+  if (anim.state === "paused") {
+    native.pause();
+    native.currentTime = anim.holdTime ?? 0;
+  } else {
+    native.startTime = anchor(anim, time.now());
+    anim.holdTime === null || (native.currentTime = anim.holdTime);
+  }
+}
+function anchor(anim, now2) {
+  if (anim.startTime === anim.pendingStartTime) {
+    anim.startTime = resolveStartTime(anim.startTime, now2);
+  }
+  anim.pendingStartTime = void 0;
+  return anim.startTime;
+}
+function natives(anim, control, all) {
+  for (const track2 of anim.tracks) {
+    const { native } = track2;
+    native && !track2.isStopped && !track2.isScrolling && control(native, track2);
+  }
+}
+function setNow(track2, sample) {
+  const now2 = time.now();
+  const { state, playbackSpeed } = track2.parent;
+  const current = sample(now2);
+  track2.value.setWithVelocity(state === "running" && playbackSpeed ? sample(now2 - sampleDelta) : current, current, sampleDelta);
+  return current;
+}
+const valueAt = (track2, timestamp) => track2.sampleTime(track2.at(timestamp), false, true);
+function timeOf(anim, { calculatedDuration, options }, clockTime, currentSpan = span(anim)) {
+  return currentSpan ? clockTime * (calculatedDuration + (options.delay || 0)) / currentSpan : clockTime;
+}
+function span(anim) {
+  return anim.unfollow && /* @__PURE__ */ secondsToMilliseconds(anim.iterationDuration);
+}
+function release$1(anim, track2) {
+  const native = track2.native;
+  const isPseudo = track2.options.pseudoElement;
+  track2.native = void 0;
+  watch(native, track2, false);
+  if ((last == null ? void 0 : last[3]) === native)
+    last = void 0;
+  const remaining = (shares.get(native) || 1) - 1;
+  const isShared = remaining > 0;
+  if (isShared)
+    shares.set(native, remaining);
+  isShared && native.effect.setKeyframes(native.effect.getKeyframes().map(({ [track2.name]: _, ...keyframe }) => keyframe));
+  if (!track2.isDone && anim.startTime !== null) {
+    const current = setNow(track2, (timestamp) => valueAt(track2, timestamp));
+    isPseudo || commit(track2, current);
+  }
+  isPseudo || isShared || native.cancel();
+}
+function check(anim) {
+  if (anim.numDone < anim.tracks.length - anim.numOut)
+    return;
+  if (anim.startTime !== null) {
+    anim.currentTime = anim.playbackSpeed < 0 ? 0 : anim.totalDuration;
+    teardown(anim, "finished");
+  }
+  anim.isInterrupted || anim.notifyFinished();
+}
+function run(anim) {
+  const { driver = frameloopDriver, startTime } = anim.options;
+  if (!anim.driver) {
+    anim.driver = driver((timestamp) => {
+      var _a;
+      anim.tick(timestamp);
+      anim.isOffloaded && ((_a = anim.driver) == null ? void 0 : _a.stop());
+    });
+  }
+  fire(anim, "onPlay");
+  const now2 = anim.driver.now();
+  if (anim.state === "finished") {
+    anim.updateFinished();
+    anim.startTime = now2 + (anim.playbackSpeed < 0 ? anim.calculatedDuration : 0);
+  } else if (anim.holdTime !== null) {
+    anim.startTime = now2 - anim.holdTime / (anim.playbackSpeed || 1);
+  } else if (!anim.startTime) {
+    anim.startTime = startTime ?? (anim.pendingStartTime = now2);
+  }
+  anim.holdTime = null;
+  anim.state = "running";
+  anim.driver.start();
+}
+function hold(anim) {
+  anim.state = "paused";
+  anim.updateTime(time.now());
+  anim.holdTime = anim.currentTime;
+}
+function regroup(anim, isSeek, isPlay) {
+  for (const track2 of anim.tracks) {
+    const { group } = track2;
+    if (!track2.composition || !track2.isReady || track2.isStopped || track2.isDone || track2.scrollTimeline) {
+      continue;
+    }
+    joinTrack(track2);
+  }
+}
+function endValue(track2) {
+  const { value } = track2;
+  value.animation === track2 && (value.animation = void 0);
+}
+function endValues(anim) {
+  anim.tracks.forEach(endValue);
+}
+function leaveGroups(anim) {
+  var _a;
+  for (const track2 of anim.tracks)
+    (_a = track2.group) == null ? void 0 : _a.release(track2);
+}
+function teardown(anim, nextState = "idle") {
+  var _a;
+  anim.state = nextState;
+  (_a = anim.driver) == null ? void 0 : _a.stop();
+  anim.driver = void 0;
+  anim.startTime = anim.holdTime = null;
+}
+function leave(anim, track2) {
+  track2.pooled && forgetLayer(track2);
+  if (track2.native) {
+    release$1(anim, track2);
+  } else if (track2.isAccelerated()) {
+    track2.sync();
+  } else {
+    const now2 = time.now();
+    if (track2.isReady && !track2.isDone && anim.startTime !== null && track2.value.updatedAt !== now2) {
+      track2.value.updatedAt = now2;
+      track2.update(valueAt(track2, now2));
+    }
+  }
+}
+function removeTrack(anim, track2) {
+  var _a;
+  leave(anim, track2);
+  (_a = track2.group) == null ? void 0 : _a.release(track2);
+  if (!track2.isReady)
+    anim.numPending--;
+  if (track2.isDone) {
+    track2.isDone = false;
+    anim.numDone--;
+  }
+  anim.isInterrupted = true;
+  anim.numOut++;
+  if (anim.numOut === anim.tracks.length)
+    teardown(anim);
+}
+function onNativeFinish() {
+  const tracks = this.tracks;
+  watch(this);
+  if (!tracks[0].options.pseudoElement) {
+    for (const track2 of tracks) {
+      const keyframe = endTrack(track2);
+      track2.update(keyframe);
+      commit(track2, keyframe);
+    }
+    this.cancel();
+  }
+  tracks.forEach((track2) => track2.isStopped || finishTrack(track2));
+}
+const commit = (track2, value) => {
+  const element = track2.value.owner.current;
+  element && setStyle(element, track2.name, value);
+};
+function watch(native, track2, isOn = true) {
+  let tracks = native.tracks || [];
+  for (const other of track2 ? [track2] : tracks) {
+    other.pooled && setCompositorLayer(other, !!track2 && isOn);
+  }
+  tracks = track2 ? tracks.filter((other) => other !== track2).concat(isOn ? track2 : []) : [];
+  native.tracks = tracks.length ? tracks : void 0;
+  native.onfinish = tracks.length ? onNativeFinish : null;
+}
+const supportsFlags = {};
+function memoSupports(callback, supportsFlag) {
+  const memoized = /* @__PURE__ */ memo(callback);
+  return () => supportsFlags[supportsFlag] ?? memoized();
+}
+const radToDeg = (rad) => rad * 180 / Math.PI;
+const rotate = (v) => {
+  const angle = radToDeg(Math.atan2(v[1], v[0]));
+  return rebaseAngle(angle);
+};
+const matrix2dParsers = {
+  x: 4,
+  y: 5,
+  translateX: 4,
+  translateY: 5,
+  scaleX: 0,
+  scaleY: 3,
+  scaleZ: () => 1,
+  scale: (v) => (Math.abs(v[0]) + Math.abs(v[3])) / 2,
+  rotate,
+  rotateZ: rotate,
+  skewX: (v) => radToDeg(Math.atan(v[1])),
+  skewY: (v) => radToDeg(Math.atan(v[2])),
+  skew: (v) => (Math.abs(v[1]) + Math.abs(v[2])) / 2
+};
+const rebaseAngle = (angle) => {
+  angle = angle % 360;
+  if (angle < 0)
+    angle += 360;
+  return angle;
+};
+const rotateZ = rotate;
+const scaleX = (v) => Math.hypot(v[0], v[1]);
+const scaleY = (v) => Math.hypot(v[4], v[5]);
+const matrix3dParsers = {
+  x: 12,
+  y: 13,
+  z: 14,
+  translateX: 12,
+  translateY: 13,
+  translateZ: 14,
+  scaleX,
+  scaleY,
+  scaleZ: (v) => Math.hypot(v[8], v[9], v[10]),
+  scale: (v) => (scaleX(v) + scaleY(v)) / 2,
+  rotateX: (v) => rebaseAngle(radToDeg(Math.atan2(v[6], v[5]))),
+  rotateY: (v) => rebaseAngle(radToDeg(Math.atan2(-v[2], v[0]))),
+  rotateZ,
+  rotate: rotateZ,
+  skewX: (v) => radToDeg(Math.atan(v[4])),
+  skewY: (v) => radToDeg(Math.atan(v[1])),
+  skew: (v) => (Math.abs(v[1]) + Math.abs(v[4])) / 2
+};
+function defaultTransformValue(name) {
+  return name.includes("scale") ? 1 : 0;
+}
+function parseValueFromTransform(transform, name) {
+  if (!transform || transform === "none") {
+    return defaultTransformValue(name);
+  }
+  const match = transform.match(/^matrix(3d)?\(([-\d.e\s,]+)\)$/u);
+  if (!match) {
+    return defaultTransformValue(name);
+  }
+  const valueParser = (match[1] ? matrix3dParsers : matrix2dParsers)[name];
+  const values = match[2].split(",").map((v) => parseFloat(v));
+  return typeof valueParser === "function" ? valueParser(values) : values[valueParser];
+}
+let isBatching = false;
+let lastInstance;
+let lastTransform;
+function batchTransformReads(read2) {
+  isBatching = true;
+  try {
+    read2();
+  } finally {
+    isBatching = false;
+    lastInstance = lastTransform = void 0;
+  }
+}
+const readTransformValue = (instance, name) => {
+  if (!isBatching || instance !== lastInstance) {
+    lastInstance = instance;
+    lastTransform = getComputedStyle(instance).transform || "none";
+  }
+  return parseValueFromTransform(lastTransform, name);
+};
+const maxDefaults = /* @__PURE__ */ new Set([
+  "brightness",
+  "contrast",
+  "saturate",
+  "opacity"
+]);
+function applyDefaultFilter(v) {
+  const [name, value] = v.slice(0, -1).split("(");
+  if (name === "drop-shadow")
+    return v;
+  const [number2] = value.match(floatRegex) || [];
+  if (!number2)
+    return v;
+  const unit = value.replace(number2, "");
+  let defaultValue = maxDefaults.has(name) ? 1 : 0;
+  if (number2 !== value)
+    defaultValue *= 100;
+  return name + "(" + defaultValue + unit + ")";
+}
+const functionRegex = /\b([a-z-]*)\(.*?\)/gu;
+const filter = /* @__PURE__ */ Object.assign({}, complex, {
+  getAnimatableNone: (v) => {
+    const functions = v.match(functionRegex);
+    return functions ? functions.map(applyDefaultFilter).join(" ") : v;
+  }
+});
+const mask = /* @__PURE__ */ Object.assign({}, complex, {
+  getAnimatableNone: (v) => {
+    const parsed = complex.parse(v);
+    const transformer = complex.createTransformer(v);
+    return transformer(parsed.map((v2) => typeof v2 === "number" ? 0 : typeof v2 === "object" ? { ...v2, alpha: 1 } : v2));
+  }
+});
+let lastKey;
+let lastValue;
+let lastNone;
+function getAnimatableNone(key, value) {
+  if (key === lastKey && value === lastValue)
+    return lastNone;
+  lastNone = (key === "filter" || key === "WebkitFilter" ? filter : key === "mask" || key === "WebkitMask" ? mask : complex).getAnimatableNone(value);
+  lastKey = key;
+  lastValue = value;
+  return lastNone;
+}
+function fillWildcards(keyframes2) {
+  for (let i = 1; i < keyframes2.length; i++) {
+    keyframes2[i] ?? (keyframes2[i] = keyframes2[i - 1]);
+  }
+}
+const transformPropOrder = [
+  "transformPerspective",
+  "x",
+  "y",
+  "z",
+  "translateX",
+  "translateY",
+  "translateZ",
+  "scale",
+  "scaleX",
+  "scaleY",
+  "scaleZ",
+  "rotate",
+  "rotateX",
+  "rotateY",
+  "rotateZ",
+  "skew",
+  "skewX",
+  "skewY"
+];
+const transformProps = /* @__PURE__ */ (() => /* @__PURE__ */ new Set([...transformPropOrder, "pathRotation"]))();
+const isNumOrPxType = (v) => v === number || v === px;
+const transformKeys = /* @__PURE__ */ new Set(["x", "y", "z"]);
+const nonTranslationalTransformKeys = /* @__PURE__ */ transformPropOrder.filter((key) => !transformKeys.has(key));
+function removeNonTranslationalTransform(visualElement) {
+  const removedTransforms = [];
+  nonTranslationalTransformKeys.forEach((key) => {
+    const value = visualElement.getValue(key);
+    if (value !== void 0) {
+      const current = value.get();
+      const reset = defaultTransformValue(key);
+      if (current === reset)
+        return;
+      removedTransforms.push([key, current]);
+      value.set(reset);
+    }
+  });
+  return removedTransforms;
+}
+const boxDependentValues = /* @__PURE__ */ new Set(["bottom", "right"]);
+function measureDimension(computed, measureBox, axis, paddingStart, paddingEnd, boxSizing) {
+  const px2 = parseFloat(computed);
+  if (!isNaN(px2))
+    return px2;
+  const { min, max } = measureBox()[axis];
+  const size = max - min;
+  return boxSizing === "border-box" ? size : size - parseFloat(paddingStart) - parseFloat(paddingEnd);
+}
+const transformX = ({ transform }) => parseValueFromTransform(transform, "x");
+const transformY = ({ transform }) => parseValueFromTransform(transform, "y");
+const positionalValues = {
+  // Dimensions
+  width: ({ width, paddingLeft = "0", paddingRight = "0", boxSizing }, measureBox) => measureDimension(width, measureBox, "x", paddingLeft, paddingRight, boxSizing),
+  height: ({ height, paddingTop = "0", paddingBottom = "0", boxSizing }, measureBox) => measureDimension(height, measureBox, "y", paddingTop, paddingBottom, boxSizing),
+  top: ({ top }) => parseFloat(top),
+  left: ({ left }) => parseFloat(left),
+  bottom: ({ top }, measureBox) => {
+    const { y } = measureBox();
+    return parseFloat(top) + (y.max - y.min);
+  },
+  right: ({ left }, measureBox) => {
+    const { x } = measureBox();
+    return parseFloat(left) + (x.max - x.min);
+  },
+  // Transform, including translate longform names
+  x: transformX,
+  y: transformY,
+  translateX: transformX,
+  translateY: transformY
+};
+const toResolve = /* @__PURE__ */ new Set();
+let isScheduled = false;
+let anyNeedsMeasurement = false;
+let isForced = false;
+function measureAllKeyframes() {
+  if (anyNeedsMeasurement) {
+    const resolversToMeasure = [];
+    const elementsToMeasure = /* @__PURE__ */ new Set();
+    const elementsToUntransform = /* @__PURE__ */ new Set();
+    toResolve.forEach((resolver) => {
+      if (!resolver.needsMeasurement)
+        return;
+      resolversToMeasure.push(resolver);
+      elementsToMeasure.add(resolver.element);
+      if (boxDependentValues.has(resolver.name)) {
+        elementsToUntransform.add(resolver.element);
+      }
+    });
+    const transformsToRestore = /* @__PURE__ */ new Map();
+    elementsToUntransform.forEach((element) => {
+      const removedTransforms = removeNonTranslationalTransform(element);
+      if (!removedTransforms.length)
+        return;
+      transformsToRestore.set(element, removedTransforms);
+      element.render();
+    });
+    resolversToMeasure.forEach((resolver) => resolver.measureInitialState());
+    elementsToMeasure.forEach((element) => {
+      element.render();
+      const restore = transformsToRestore.get(element);
+      if (restore) {
+        restore.forEach(([key, value]) => {
+          var _a;
+          (_a = element.getValue(key)) == null ? void 0 : _a.set(value);
+        });
+      }
+    });
+    resolversToMeasure.forEach((resolver) => resolver.measureEndState());
+    resolversToMeasure.forEach((resolver) => {
+      if (resolver.suspendedScrollY !== void 0) {
+        window.scrollTo(0, resolver.suspendedScrollY);
+      }
+    });
+  }
+  anyNeedsMeasurement = false;
+  isScheduled = false;
+  toResolve.forEach((resolver) => resolver.complete(isForced));
+  toResolve.clear();
+}
+function readAllKeyframes() {
+  batchTransformReads(() => toResolve.forEach((resolver) => {
+    resolver.readKeyframes();
+    if (resolver.needsMeasurement) {
+      anyNeedsMeasurement = true;
+    }
+  }));
+}
+function readOrigin(value, name, target) {
+  if (typeof value === "string") {
+    if (isNumericalString(value) || isZeroValueString(value)) {
+      return parseFloat(value);
+    } else if (!complex.test(value) && complex.test(target)) {
+      return getAnimatableNone(name, target);
+    }
+  }
+  return value ?? void 0;
+}
+function setOrigin(motionValue2, origin, element, name) {
+  motionValue2.setCurrent(origin);
+  if (name && (element == null ? void 0 : element.latestValues))
+    element.latestValues[name] = origin;
+}
+class KeyframeResolver {
+  constructor(unresolvedKeyframes, onComplete, name, motionValue2, element, isAsync = false) {
+    this.state = "pending";
+    this.needsMeasurement = false;
+    this.unresolvedKeyframes = [...unresolvedKeyframes];
+    this.onComplete = onComplete;
+    this.name = name;
+    this.motionValue = motionValue2;
+    this.element = element;
+    this.isAsync = isAsync;
+  }
+  scheduleResolve() {
+    this.state = "scheduled";
+    if (this.isAsync) {
+      toResolve.add(this);
+      if (!isScheduled) {
+        isScheduled = true;
+        frame.read(readAllKeyframes);
+        frame.resolveKeyframes(measureAllKeyframes);
+      }
+    } else {
+      this.readKeyframes();
+      this.complete();
+    }
+  }
+  readKeyframes() {
+    const { unresolvedKeyframes, name, element, motionValue: motionValue2 } = this;
+    if (unresolvedKeyframes[0] === null) {
+      const currentValue = motionValue2 == null ? void 0 : motionValue2.get();
+      const finalKeyframe = unresolvedKeyframes[unresolvedKeyframes.length - 1];
+      if (currentValue !== void 0) {
+        unresolvedKeyframes[0] = currentValue;
+      } else if (element && name) {
+        const valueAsRead = readOrigin(element.readValue(name, finalKeyframe), name, finalKeyframe);
+        if (valueAsRead !== void 0) {
+          unresolvedKeyframes[0] = valueAsRead;
+        }
+      }
+      if (unresolvedKeyframes[0] === void 0) {
+        unresolvedKeyframes[0] = finalKeyframe;
+      }
+      if (motionValue2 && currentValue === void 0) {
+        const origin = unresolvedKeyframes[0];
+        unresolvedKeyframes.some((keyframe) => keyframe !== null && keyframe !== origin) ? setOrigin(motionValue2, origin, element, name) : motionValue2.set(origin);
+      }
+    }
+    fillWildcards(unresolvedKeyframes);
+  }
+  measureInitialState() {
+  }
+  measureEndState() {
+  }
+  complete(isForcedComplete = false) {
+    this.state = "complete";
+    this.onComplete(this.unresolvedKeyframes, this.finalKeyframe, isForcedComplete);
+    toResolve.delete(this);
+  }
+  cancel() {
+    if (this.state === "scheduled") {
+      toResolve.delete(this);
+      this.state = "pending";
+    }
+  }
+  resume() {
+    if (this.state === "pending")
+      this.scheduleResolve();
+  }
+}
+const getValueAsType = (value, type) => {
+  return type && typeof value === "number" ? type.transform(value) : value;
+};
+const int = {
+  test: (v) => typeof v === "number",
+  parse: parseFloat,
+  transform: Math.round
+};
+const transformValueTypes = {
+  rotate: degrees,
+  /**
+   * Internal channel for `transition.path` orientToPath. Composed onto
+   * `rotate` at the transform-build sites so the user's `rotate` is
+   * never read or overwritten. Not part of `transformPropOrder`.
+   */
+  pathRotation: degrees,
+  rotateX: degrees,
+  rotateY: degrees,
+  rotateZ: degrees,
+  scale,
+  scaleX: scale,
+  scaleY: scale,
+  scaleZ: scale,
+  skew: degrees,
+  skewX: degrees,
+  skewY: degrees,
+  distance: px,
+  translateX: px,
+  translateY: px,
+  translateZ: px,
+  x: px,
+  y: px,
+  z: px,
+  perspective: px,
+  transformPerspective: px,
+  opacity: alpha,
+  originX: progressPercentage,
+  originY: progressPercentage,
+  originZ: px
+};
+const numberValueTypes = /* @__PURE__ */ Object.assign({
+  // Border props
+  borderWidth: px,
+  borderTopWidth: px,
+  borderRightWidth: px,
+  borderBottomWidth: px,
+  borderLeftWidth: px,
+  borderRadius: px,
+  borderTopLeftRadius: px,
+  borderTopRightRadius: px,
+  borderBottomRightRadius: px,
+  borderBottomLeftRadius: px,
+  // Positioning props
+  width: px,
+  maxWidth: px,
+  height: px,
+  maxHeight: px,
+  top: px,
+  right: px,
+  bottom: px,
+  left: px,
+  inset: px,
+  insetBlock: px,
+  insetBlockStart: px,
+  insetBlockEnd: px,
+  insetInline: px,
+  insetInlineStart: px,
+  insetInlineEnd: px,
+  // Spacing props
+  padding: px,
+  paddingTop: px,
+  paddingRight: px,
+  paddingBottom: px,
+  paddingLeft: px,
+  paddingBlock: px,
+  paddingBlockStart: px,
+  paddingBlockEnd: px,
+  paddingInline: px,
+  paddingInlineStart: px,
+  paddingInlineEnd: px,
+  margin: px,
+  marginTop: px,
+  marginRight: px,
+  marginBottom: px,
+  marginLeft: px,
+  marginBlock: px,
+  marginBlockStart: px,
+  marginBlockEnd: px,
+  marginInline: px,
+  marginInlineStart: px,
+  marginInlineEnd: px,
+  // Typography
+  fontSize: px,
+  // Misc
+  backgroundPositionX: px,
+  backgroundPositionY: px
+}, transformValueTypes, {
+  zIndex: int,
+  // SVG
+  fillOpacity: alpha,
+  strokeOpacity: alpha,
+  numOctaves: int
+});
+const translateAlias = {
+  x: "translateX",
+  y: "translateY",
+  z: "translateZ",
+  transformPerspective: "perspective"
+};
+const openers = {};
+const transformFunction = (key, value, valueAsType = getValueAsType(value, transformValueTypes[key])) => (openers[key] || (openers[key] = (translateAlias[key] || key) + "(")) + valueAsType + ")";
+const isDefaultTransform = (key, value) => (typeof value === "number" ? value : parseFloat(value)) === (key.startsWith("scale") ? 1 : 0);
+function buildTransform(latestValues, transform, transformTemplate, keys = transformPropOrder) {
+  let transformString = "";
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    const value = latestValues[key];
+    if (value === void 0)
+      continue;
+    const valueAsType = transformTemplate && (transform[key] = getValueAsType(value, numberValueTypes[key]));
+    if (!isDefaultTransform(key, value)) {
+      transformString += (transformString && " ") + transformFunction(key, value, valueAsType || void 0);
+    }
+  }
+  const pathRotation = latestValues.pathRotation;
+  if (pathRotation) {
+    transformString += (transformString && " ") + transformFunction("rotate", pathRotation);
+  }
+  return transformTemplate ? transformTemplate(transform, transformString) : transformString || "none";
+}
+const cubicBezierAsString = ([a, b, c, d]) => `cubic-bezier(${a}, ${b}, ${c}, ${d})`;
+const supportedWaapiEasing = {
+  linear: "linear",
+  ease: "ease",
+  easeIn: "ease-in",
+  easeOut: "ease-out",
+  easeInOut: "ease-in-out",
+  circIn: /* @__PURE__ */ cubicBezierAsString([0, 0.65, 0.55, 1]),
+  circOut: /* @__PURE__ */ cubicBezierAsString([0.55, 0, 1, 0.45]),
+  backIn: /* @__PURE__ */ cubicBezierAsString([0.31, 0.01, 0.66, -0.59]),
+  backOut: /* @__PURE__ */ cubicBezierAsString([0.33, 1.53, 0.69, 0.99])
+};
+const acceleratedValues = /* @__PURE__ */ new Set([
+  "opacity",
+  "clipPath",
+  "filter",
+  "transform"
+]);
+const browserColorFunctions = /^(?:oklch|oklab|lab|lch|color|color-mix|light-dark)\(/;
+const hasBrowserOnlyColors = (keyframes2) => keyframes2.some((keyframe) => typeof keyframe === "string" && browserColorFunctions.test(keyframe));
+const needsMixer = ({ mixer, keyframes: keyframes2 }) => mixer && typeof keyframes2[0] !== "number" && keyframes2.some((keyframe, i) => i && mixer(keyframes2[i - 1], keyframe));
+const colorProperties = /* @__PURE__ */ new Set([
+  "color",
+  "backgroundColor",
+  "outlineColor",
+  "fill",
+  "stroke",
+  "borderColor",
+  "borderTopColor",
+  "borderRightColor",
+  "borderBottomColor",
+  "borderLeftColor"
+]);
+const supportsWaapi = () => !MotionGlobalConfig.useManualTiming && Object.hasOwnProperty.call(Element.prototype, "animate");
+function canAccelerateOptions(options, checkTransformTemplate) {
+  const { onUpdate, transformTemplate } = options.motionValue.owner.getProps();
+  return !onUpdate && !options.hasOnUpdate && (!checkTransformTemplate || !transformTemplate) && options.type !== "inertia" && !needsMixer(options);
+}
+function supportsBrowserAnimation(options) {
+  var _a;
+  const { motionValue: motionValue2, name, repeatDelay, repeatType, damping, keyframes: keyframes2 } = options;
+  const isAccelerated = Boolean(name && acceleratedValues.has(name));
+  if (!isAccelerated && !(name && colorProperties.has(name))) {
+    return false;
+  }
+  const subject = (_a = motionValue2 == null ? void 0 : motionValue2.owner) == null ? void 0 : _a.current;
+  if (!(subject instanceof HTMLElement) && !(subject instanceof SVGElement)) {
+    return false;
+  }
+  return supportsWaapi() && /**
+   * Force WAAPI for color properties with browser-only color formats
+   * (oklch, oklab, lab, lch, etc.) that the JS animation path can't parse.
+   */
+  (isAccelerated || hasBrowserOnlyColors(keyframes2)) && !repeatDelay && repeatType !== "mirror" && damping !== 0 && canAccelerateOptions(options, name === "transform");
+}
+const supportsLinearEasing = /* @__PURE__ */ memoSupports(() => {
+  try {
+    document.createElement("div").animate({ opacity: 0 }, { easing: "linear(0, 1)" });
+  } catch (e) {
+    return false;
+  }
+  return true;
+}, "linearEasing");
+const groupSupport = {};
+const maxSamples = 50;
+const timers = /* @__PURE__ */ new Map();
+const after = (at2, now2, callback) => {
+  at2 = Math.ceil(at2);
+  let due = timers.get(at2);
+  if (!due) {
+    const callbacks = due = /* @__PURE__ */ new Set();
+    timers.set(at2, due);
+    setTimeout(() => {
+      timers.delete(at2);
+      callbacks.forEach((callback2) => callback2());
+    }, at2 - now2);
+  }
+  due.add(callback);
+  return () => due.delete(callback);
+};
+const sampleStep = 16;
+const churnWindow = 100;
+const traced = /* @__PURE__ */ new WeakMap();
+const trace = (ease2, samples) => {
+  let last2 = traced.get(ease2);
+  if ((last2 == null ? void 0 : last2[0]) !== samples) {
+    traced.set(ease2, last2 = [samples, generateLinearEasing(ease2, samples + 1, 1)]);
+  }
+  return last2[1];
+};
+const easingAsString = (ease2, samples) => {
+  if (/* @__PURE__ */ isBezierDefinition(ease2))
+    return cubicBezierAsString(ease2);
+  const native = typeof ease2 === "string" && supportedWaapiEasing[ease2];
+  return native && native[0] !== "c" ? native : trace(easingDefinitionToFunction(ease2), samples);
+};
+const byTime = (a, b) => a - b;
+const getOwner = (options) => options.motionValue.owner;
+const getGroup = (element) => transformGroups.get(element);
+const hasEnded = ({ state }) => state === "idle" || state === "finished";
+const isHeld = (track2) => !track2.scrollTimeline && (track2.parent.holdTime !== null || !track2.speed);
+const endTime = (track2) => track2.startTime + ((track2.options.delay || 0) + track2.totalDuration) / track2.speed;
+const read = (owner, key) => {
+  var _a;
+  const value = owner.getValue(key);
+  return value ? value.get() : (_a = owner.latestValues) == null ? void 0 : _a[key];
+};
+const toTransform = (values) => {
+  let transform = "";
+  for (const key in values) {
+    transform += transformFunction(key, values[key]) + " ";
+  }
+  return transform || "none";
+};
+const composition = { canAccelerate: canAccelerateTransform, join: joinGroup };
+const getTransformComposition = (name, motionValue2, composes) => {
+  var _a;
+  return (name !== "pathRotation" && transformProps.has(name) || composes && name !== "transform" && acceleratedValues.has(name)) && ((_a = motionValue2.owner) == null ? void 0 : _a.current) instanceof HTMLElement && supportsWaapi() && supportsLinearEasing() ? composition : void 0;
+};
+function canAccelerateTransform(options) {
+  var _a;
+  const owner = getOwner(options);
+  return (
+    /**
+     * A literal transform, or pathRotation, replaces or adds to the
+     * transform we'd build. styleEffect builds its own as "none".
+     */
+    (read(owner, "transform") || "none") === "none" && !read(owner, "pathRotation") && /**
+     * Layout animations write transform every frame.
+     */
+    !((_a = owner.projection) == null ? void 0 : _a.isProjecting()) && /**
+     * onUpdate, transformTemplate, inertia and custom mixers stay on
+     * the main thread. Mixer is asked last, as it's user code.
+     */
+    canAccelerateOptions(options, true)
+  );
+}
+function nativeOf(track2, isScroll) {
+  const { startTime, calculatedDuration, resolvedDuration, totalDuration, options } = track2;
+  let { speed } = track2;
+  const { keyframes: keyframes$1, repeat, repeatType, repeatDelay, type, delay } = options;
+  const samples = clamp(2, maxSamples, Math.ceil(calculatedDuration / sampleDelta));
+  let { ease: ease2, times } = options;
+  let offsets = times || defaultOffset(keyframes$1);
+  let easings;
+  if (!(resolvedDuration < Infinity) || !speed || repeatType === "mirror" || isScroll && repeat || offsets.length !== keyframes$1.length || offsets[0] || offsets[offsets.length - 1] !== 1 || offsets.some((o, i) => i && o <= offsets[i - 1])) {
+    return;
+  }
+  if (type === keyframes) {
+    ease2 ?? (ease2 = "easeInOut");
+    easings = offsets.slice(1).map((_, i) => easingAsString(/* @__PURE__ */ isEasingArray(ease2) ? ease2[i] || "linear" : ease2, samples));
+  } else {
+    const from = parseFloat(keyframes$1[0]);
+    const range = parseFloat(keyframes$1[1]) - from;
+    if (!(Math.abs(range) > 0))
+      return;
+    offsets = [0, 1];
+    easings = [
+      generateLinearEasing((p) => (parseFloat(track2.sampleTime(delay + p * calculatedDuration, true)) - from) / range, samples + 1, 1)
+    ];
+  }
+  let values = keyframes$1;
+  let start = startTime + delay / speed;
+  let duration = repeat ? resolvedDuration : totalDuration;
+  let iterations = repeat + 1;
+  const isReversed = repeatType === "reverse";
+  const prepend = () => {
+    offsets.unshift(0);
+    values = [values[0], ...values];
+    easings.unshift("linear");
+  };
+  if (isScroll) {
+    if (delay) {
+      const share = totalDuration / (delay + totalDuration);
+      offsets = offsets.map((o) => 1 - share + o * share);
+      prepend();
+    }
+    start = duration = 0;
+    iterations = speed = 1;
+  } else if (repeat && repeatDelay) {
+    const share = calculatedDuration / resolvedDuration;
+    const lead = isReversed ? (1 - share) / 2 : 0;
+    offsets = [...offsets.map((o) => lead + o * share), 1];
+    values = [...values, values[values.length - 1]];
+    easings.push("linear");
+    if (isReversed) {
+      prepend();
+      start -= lead * resolvedDuration / speed;
+    }
+    iterations -= 1 - share - lead;
+  }
+  return [
+    start,
+    duration,
+    iterations,
+    /**
+     * Over a scroll timeline nothing repeats, as checked above.
+     */
+    repeat && isReversed ? "alternate" : "normal",
+    speed,
+    offsets,
+    values,
+    easings
+  ];
+}
+let lastComposed;
+const isSameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+let builds;
+const buildAhead = 100;
+const buildSoon = (build) => {
+  builds || queueMicrotask(() => {
+    const queue = builds;
+    builds = void 0;
+    queue.forEach((build2) => build2());
+  });
+  (builds || (builds = [])).push(build);
+};
+function joinGroup(track2) {
+  const owner = getOwner(track2.options);
+  const group = getGroup(owner.current) || createGroup(owner);
+  group.tracks.add(track2);
+  return group;
+}
+function createGroup(owner) {
+  const element = owner.current;
+  const tracks = /* @__PURE__ */ new Set();
+  let statics = {};
+  let keys = [];
+  let extras = [];
+  const committed = /* @__PURE__ */ new Set();
+  const built = /* @__PURE__ */ new Map();
+  let wakeTimer;
+  const wake = () => schedule(true);
+  const sleep = (delay) => {
+    clearTimeout(wakeTimer);
+    delay === void 0 || (wakeTimer = setTimeout(wake, delay));
+  };
+  let buildAt;
+  let native;
+  let scrollAnimation;
+  let nativeStart = 0;
+  let nativeLength = 0;
+  let needsBuild = false;
+  let isScheduled2 = false;
+  let cancelEnd;
+  let isComposed = false;
+  let isEndOnly = false;
+  let isStale = false;
+  let isEnded = false;
+  let hasChurned = false;
+  let lastChurn = -Infinity;
+  const has = (key) => {
+    for (const track2 of tracks)
+      if (track2.name === key)
+        return true;
+  };
+  const commit2 = () => {
+    const values = {};
+    let hasTransform;
+    for (const key of transformPropOrder) {
+      const value = read(owner, key);
+      if (value !== void 0)
+        hasTransform = values[key] = value;
+    }
+    committed.forEach((key) => {
+      const value = read(owner, key);
+      if (value !== void 0)
+        setStyle(element, key, value);
+    });
+    hasTransform !== void 0 && setStyle(element, "transform", buildTransform(values, {}));
+  };
+  const stop = (shouldCommit = true) => {
+    shouldCommit && commit2();
+    clearTimeout(wakeTimer);
+    cancelEnd == null ? void 0 : cancelEnd();
+    buildAt = void 0;
+    if (native) {
+      native.onfinish = native.oncancel = null;
+      native.cancel();
+      native = scrollAnimation = void 0;
+      group.isScrolling = false;
+      setCompositorLayer(group, false);
+    }
+  };
+  const readStatics = (now2) => {
+    const byKey = {};
+    statics = {};
+    extras = [];
+    for (const track2 of tracks) {
+      const { name } = track2;
+      byKey[name] = track2;
+      if (!transformProps.has(name)) {
+        extras.push(name);
+        committed.add(name);
+        isHeld(track2) && (statics[name] = track2.sampleAt(now2));
+      }
+    }
+    keys = transformPropOrder.filter((key) => {
+      const track2 = byKey[key];
+      if (track2 && !isHeld(track2))
+        return true;
+      const value = statics[key] = track2 ? track2.sampleAt(now2) : read(owner, key);
+      return value !== void 0 && !isDefaultTransform(key, value);
+    });
+    return byKey;
+  };
+  const listsFor = () => {
+    const props = keys.length ? { transform: [] } : {};
+    for (const key of extras)
+      props[key] = [];
+    return props;
+  };
+  const create2 = (keyframes2, options) => {
+    const animation = createStyleAnimation(element, keyframes2, options);
+    animation.oncancel = () => native === animation && demote();
+    native || setCompositorLayer(group, true);
+    return native = animation;
+  };
+  const compose = (byKey, isScroll) => {
+    var _a, _b;
+    const natives2 = {};
+    let shared;
+    let isSpread = false;
+    const offsets = [];
+    const all = keys.concat(extras);
+    const curves = {};
+    for (const key of all) {
+      const track2 = byKey[key];
+      if (!track2 || isHeld(track2))
+        continue;
+      const keyframes2 = nativeOf(track2, isScroll);
+      if (!keyframes2)
+        return;
+      natives2[key] = keyframes2;
+      const { curve } = track2.options;
+      if (curve && !(((_a = curves[curve]) == null ? void 0 : _a[1]) >= keyframes2[1])) {
+        curves[curve] = keyframes2;
+      }
+    }
+    for (const key in natives2) {
+      const keyframes2 = natives2[key];
+      const longest = curves[byKey[key].options.curve];
+      if (longest) {
+        keyframes2[1] = longest[1];
+        keyframes2[7] = longest[7];
+      }
+      if (shared) {
+        if (keyframes2[2] !== shared[2] || keyframes2[3] !== shared[3] || keyframes2[4] !== shared[4]) {
+          return;
+        }
+        isSpread || (isSpread = Math.abs(keyframes2[0] - shared[0]) > 1 || Math.abs(keyframes2[1] - shared[1]) > 1);
+      }
+      shared || (shared = keyframes2);
+    }
+    if (!shared)
+      return null;
+    let { 0: start, 1: length, 2: iterations, 3: direction, 4: speed } = shared;
+    const list = Object.values(natives2);
+    if (isSpread) {
+      if (iterations !== 1 || !(speed > 0))
+        return;
+      start = Math.min(...list.map((keyframes2) => keyframes2[0]));
+      length = Math.max(...list.map(([from, duration]) => (from - start) * speed + duration));
+      let end2 = start;
+      for (const [from, duration] of [...list].sort((a, b) => a[0] - b[0])) {
+        if (from > end2 + 1)
+          return;
+        end2 = Math.max(end2, from + duration / speed);
+      }
+      for (const keyframes2 of list) {
+        const lead = (keyframes2[0] - start) * speed;
+        keyframes2[5] = keyframes2[5].map((offset) => (lead + offset * keyframes2[1]) / length);
+      }
+    }
+    for (const keyframes2 of list) {
+      for (const offset of keyframes2[5]) {
+        offsets.includes(offset) || offsets.push(offset);
+      }
+    }
+    offsets.sort(byTime);
+    if (list.every((keyframes2) => keyframes2[5].length === offsets.length)) {
+      const easing2 = [];
+      const props2 = listsFor();
+      let fits = true;
+      for (let i = 0; i < offsets.length; i++) {
+        const values = {};
+        let ease2;
+        for (const key of all) {
+          const keyframes2 = natives2[key];
+          const value = keyframes2 ? keyframes2[6][i] : statics[key];
+          if (keyframes2 && value !== keyframes2[6][i + 1]) {
+            if (ease2 && ease2 !== keyframes2[7][i])
+              fits = false;
+            ease2 = keyframes2[7][i];
+          }
+          props2[key] ? props2[key].push(value) : values[key] = value;
+        }
+        (_b = props2.transform) == null ? void 0 : _b.push(toTransform(values));
+        i < offsets.length - 1 && easing2.push(ease2 || "linear");
+      }
+      if (fits) {
+        return [
+          start,
+          length,
+          iterations,
+          direction,
+          speed,
+          offsets,
+          props2,
+          easing2
+        ];
+      }
+    }
+    const canSample = iterations === 1 && !isScroll;
+    const timeAt = (offset) => start + offset * length / speed;
+    const indexAt = (kfOffsets, offset) => {
+      const last2 = kfOffsets.length - 1;
+      const index2 = kfOffsets.indexOf(offset);
+      return index2 >= 0 || offset > kfOffsets[last2] ? index2 >= 0 ? index2 : last2 : kfOffsets.findIndex((o) => o > offset) - 1;
+    };
+    const isMovingAt = (kfValues, index2) => index2 >= 0 && index2 < kfValues.length - 1 && kfValues[index2] !== kfValues[index2 + 1];
+    const eases = offsets.slice(1).map((end2, i) => {
+      let ease2 = "linear";
+      let found;
+      let isExact = true;
+      for (const key in natives2) {
+        const { 5: kfOffsets, 6: kfValues, 7: kfEases } = natives2[key];
+        const index2 = indexAt(kfOffsets, offsets[i]);
+        if (!isMovingAt(kfValues, index2))
+          continue;
+        const own = kfEases[index2];
+        if ((kfOffsets[index2] !== offsets[i] || kfOffsets[index2 + 1] !== end2) && (isScroll || own !== "linear") || found && found !== own) {
+          isExact = false;
+        }
+        ease2 = found = own;
+      }
+      if (isExact)
+        return ease2;
+    });
+    let unfitLength = 0;
+    eases.forEach((ease2, i) => ease2 === void 0 && (unfitLength += offsets[i + 1] - offsets[i]));
+    if (unfitLength && !canSample)
+      return;
+    const step = Math.max(2 * sampleStep * speed / length, 2 * unfitLength / maxSamples);
+    const keyframeOffsets = [];
+    const easing = [];
+    const props = listsFor();
+    const add = (offset, i, isSample) => {
+      var _a2;
+      const values = {};
+      for (const key of all) {
+        let value = statics[key];
+        if (natives2[key]) {
+          const { 5: kfOffsets, 6: kfValues } = natives2[key];
+          const index2 = indexAt(kfOffsets, offsets[i]);
+          value = kfValues[Math.max(index2, 0)];
+          if (isMovingAt(kfValues, index2) && (isSample || kfOffsets[index2] !== offset)) {
+            const own = value;
+            value = byKey[key].sampleAt(timeAt(offset));
+            if (typeof value !== typeof own)
+              return true;
+          }
+        }
+        props[key] ? props[key].push(value) : values[key] = value;
+      }
+      (_a2 = props.transform) == null ? void 0 : _a2.push(toTransform(values));
+      keyframeOffsets.push(offset);
+    };
+    for (let i = 0; i < offsets.length; i++) {
+      if (add(offsets[i], i))
+        return;
+      if (i < eases.length) {
+        const ease2 = eases[i];
+        if (ease2 === void 0) {
+          for (let o = offsets[i] + step; o < offsets[i + 1] - step / 2; o += step) {
+            easing.push("linear");
+            if (add(o, i, true))
+              return;
+          }
+        }
+        easing.push(ease2 || "linear");
+      }
+    }
+    isComposed = isSpread;
+    return [
+      start,
+      length,
+      iterations,
+      direction,
+      speed,
+      keyframeOffsets,
+      props,
+      easing
+    ];
+  };
+  const composeShared = (byKey, now2) => {
+    const inputs = [now2, keys + "", extras + ""];
+    for (const key of keys.concat(extras)) {
+      const track2 = byKey[key];
+      if (track2 && !isHeld(track2)) {
+        const { delay, velocity, times, keyframes: keyframes2 } = track2.options;
+        inputs.push(track2.plan, track2.startTime, track2.speed, delay, velocity, times + "", keyframes2.length, ...keyframes2);
+      } else {
+        inputs.push(statics[key]);
+      }
+    }
+    let composed;
+    if (lastComposed && isSameList(lastComposed[0], inputs)) {
+      [, composed, isComposed] = lastComposed;
+    } else {
+      composed = compose(byKey);
+      if (!composed)
+        return composed;
+      lastComposed || frame.postRender(() => lastComposed = void 0);
+      lastComposed = [inputs, composed, isComposed];
+    }
+    const copy = [...composed];
+    copy[6] = { ...composed[6] };
+    return copy;
+  };
+  const sample = (byKey, now2) => {
+    var _a;
+    let end2 = Infinity;
+    const times = [];
+    const moving = [];
+    for (const track2 of tracks) {
+      if (track2.speed < 0)
+        return;
+      if (isHeld(track2))
+        continue;
+      moving.push(track2);
+      end2 = Math.min(end2, endTime(track2));
+    }
+    if (!(end2 < Infinity))
+      return;
+    const duration = end2 - now2;
+    const step = Math.max(sampleStep, duration / maxSamples);
+    for (let t = now2; t < end2; t += step)
+      times.push(t);
+    times.push(end2);
+    for (const track2 of moving) {
+      const { startTime, speed, resolvedDuration, options } = track2;
+      const { delay, repeat, repeatType } = options;
+      if (!repeat || repeatType !== "loop")
+        continue;
+      const start = startTime + delay / speed;
+      const cycle = resolvedDuration / speed;
+      for (let t = start + cycle * Math.ceil((now2 - start) / cycle); t < end2; t += cycle) {
+        t > now2 && times.push(t, t + 0.01);
+      }
+    }
+    times.sort(byTime);
+    const at2 = (key, t) => {
+      const track2 = byKey[key];
+      return track2 && !isHeld(track2) ? track2.sampleAt(t) : statics[key];
+    };
+    const props = listsFor();
+    for (const t of times) {
+      const values = {};
+      for (const key of keys)
+        values[key] = at2(key, t);
+      (_a = props.transform) == null ? void 0 : _a.push(toTransform(values));
+      for (const key of extras)
+        props[key].push(at2(key, t));
+    }
+    return [
+      now2,
+      duration,
+      1,
+      "normal",
+      1,
+      times.map((t) => (t - now2) / duration),
+      props
+    ];
+  };
+  const animate = (now2) => {
+    isStale = false;
+    built.clear();
+    for (const track2 of tracks) {
+      built.set(track2, [track2.at(now2), track2.speed, isHeld(track2)]);
+    }
+    const byKey = readStatics(now2);
+    isComposed = false;
+    let composed = composeShared(byKey, now2);
+    composed === void 0 && (composed = sample(byKey, now2));
+    stop(false);
+    if (composed === null) {
+      commit2();
+      return true;
+    }
+    if (!composed)
+      return;
+    let [start, duration, iterations, direction, speed, offsets, props, easing] = composed;
+    let endDelay = 0;
+    if (iterations === 1 && speed > 0) {
+      const lists = Object.values(props);
+      const row = (i) => lists.map((list) => list[i]) + "";
+      let first = 0;
+      let last2 = offsets.length - 1;
+      while (first < last2 && row(first + 1) === row(first))
+        first++;
+      while (last2 > first && row(last2 - 1) === row(last2))
+        last2--;
+      if (first < last2) {
+        const from = offsets[first];
+        const span2 = offsets[last2] - from;
+        start += from * duration / speed;
+        endDelay = (1 - offsets[last2]) * duration;
+        duration *= span2;
+        offsets = offsets.slice(first, last2 + 1).map((offset) => (offset - from) / span2);
+        for (const key in props) {
+          props[key] = props[key].slice(first, last2 + 1);
+        }
+        easing && (easing = easing.slice(first, last2));
+        const wait2 = Math.floor((start - buildAhead) / buildAhead) * buildAhead - now2;
+        if (wait2 > 0) {
+          tracks.forEach((track2) => track2.sync());
+          sleep(buildAt = wait2);
+          return true;
+        }
+      }
+    }
+    let keyframes2 = null;
+    let hasHeld = false;
+    for (const key in props) {
+      const values = props[key];
+      values.some((v) => v !== values[0]) ? (keyframes2 || (keyframes2 = {}))[key] = values : hasHeld = true;
+    }
+    hasHeld && commit2();
+    if (keyframes2 && offsets.length > 2) {
+      keyframes2.offset = offsets;
+      (easing == null ? void 0 : easing.some((e) => e !== "linear")) && (keyframes2.easing = easing);
+    }
+    nativeStart = start - now2;
+    nativeLength = duration * iterations + endDelay;
+    const animation = create2(keyframes2, {
+      duration,
+      iterations,
+      direction,
+      endDelay,
+      easing: offsets.length > 2 ? "linear" : (easing == null ? void 0 : easing[0]) || "linear",
+      fill: "both"
+    });
+    speed !== 1 && (animation.playbackRate = speed);
+    animation.startTime = time.now() + nativeStart;
+    if (iterations < Infinity)
+      animation.onfinish = wake;
+    return true;
+  };
+  const buildScroll = (timeline) => {
+    built.clear();
+    const composed = compose(readStatics(time.now()), true);
+    stop(false);
+    if (!composed)
+      return composed === null ? commit2() : demote(true);
+    const props = composed[6];
+    props.offset = composed[5];
+    props.easing = composed[7];
+    const animation = create2(props, { duration: 1e3, fill: "both" });
+    animation.timeline = timeline.timeline;
+    timeline.onAttach ? timeline.onAttach(animation) : animation.play();
+    scrollAnimation = animation;
+    group.isScrolling = true;
+    forgetLayer(group);
+  };
+  const end = () => {
+    if (tracks.size)
+      return false;
+    isEnded = true;
+    forgetLayer(group);
+    getGroup(element) === group && transformGroups.delete(element);
+    group.isJS || stop();
+    return true;
+  };
+  const build = () => {
+    var _a;
+    const now2 = time.now();
+    if (!group.isJS) {
+      group.isFinishing = true;
+      tracks.forEach((track2) => {
+        if (track2.state !== "running" || track2.scrollTimeline)
+          return;
+        const { speed } = track2;
+        if (!(speed > 0 ? endTime(track2) <= now2 + 1 : speed < 0 && track2.at(now2) <= 1)) {
+          return;
+        }
+        track2.complete();
+        statics[track2.name] = read(owner, track2.name);
+        built.has(track2) || (needsBuild = true);
+      });
+      group.isFinishing = false;
+    }
+    isScheduled2 = false;
+    if (isEnded)
+      return;
+    tracks.forEach((track2) => hasEnded(track2) && tracks.delete(track2));
+    if (end())
+      return;
+    let timeline = false;
+    for (const track2 of tracks) {
+      const { scrollTimeline } = track2;
+      if (!track2.canAccelerate || timeline !== false && scrollTimeline !== timeline) {
+        return demote(true);
+      }
+      timeline = scrollTimeline;
+    }
+    if (!timeline && holdTransforms(group))
+      return demote(true);
+    if (group.isJS) {
+      group.isJS = false;
+      needsBuild = true;
+    }
+    const shouldBuild = needsBuild;
+    const churned = hasChurned;
+    const endOnly = isEndOnly && native;
+    needsBuild = hasChurned = isEndOnly = false;
+    if (timeline)
+      return buildScroll(timeline);
+    isStale || (isStale = !!endOnly);
+    if (!endOnly && (shouldBuild || isStale || !((_a = groupSupport.retime) == null ? void 0 : _a.call(groupSupport, tracks, built, native, buildAt, nativeStart, nativeLength, sleep, now2, churned)))) {
+      if (churned) {
+        if (now2 - lastChurn < churnWindow)
+          return demote();
+        lastChurn = now2;
+      }
+      if (!animate(now2))
+        return demote(true);
+    } else if (buildAt !== void 0 && !churned) {
+      return;
+    }
+    arm(now2);
+    tracks.forEach((track2) => isHeld(track2) && track2.sync());
+  };
+  const arm = (now2) => {
+    cancelEnd == null ? void 0 : cancelEnd();
+    if (!native || !isComposed)
+      return;
+    let next = Infinity;
+    let last2 = 0;
+    for (const track2 of tracks) {
+      if (isHeld(track2) || track2.speed <= 0)
+        continue;
+      const end2 = endTime(track2);
+      end2 > now2 + 1 && (next = Math.min(next, end2));
+      last2 = Math.max(last2, end2);
+    }
+    next < last2 - 1 && (cancelEnd = after(next, now2, () => {
+      const wasScheduled = isScheduled2;
+      schedule(false);
+      isEndOnly = !wasScheduled;
+    }));
+  };
+  const schedule = (build_, isChurn) => {
+    if (isEnded)
+      return;
+    isEndOnly = false;
+    needsBuild || (needsBuild = build_);
+    hasChurned || (hasChurned = !!isChurn);
+    if (!isScheduled2) {
+      isScheduled2 = true;
+      frameData.isProcessing ? frame.render(build, false, true) : buildSoon(build);
+    }
+  };
+  const demote = (canReturn) => {
+    if (group.isJS || isEnded)
+      return;
+    tracks.forEach((track2) => {
+      track2.isAccelerated() && track2.sync();
+      canReturn || (track2.canAccelerate = false);
+    });
+    group.isJS = true;
+    built.clear();
+    stop();
+    tracks.forEach((track2) => {
+      var _a;
+      return hasEnded(track2) || ((_a = track2.parent.js) == null ? void 0 : _a.start());
+    });
+    tracks.forEach((track2) => track2.scrollTimeline && track2.observe());
+    return true;
+  };
+  const group = {
+    tracks,
+    isJS: false,
+    isFinishing: false,
+    schedule,
+    demote,
+    scrollTime(track2) {
+      var _a;
+      const progress2 = !group.isJS && ((_a = scrollAnimation == null ? void 0 : scrollAnimation.effect) == null ? void 0 : _a.getComputedTiming().progress);
+      return typeof progress2 === "number" ? progress2 * track2.iterationDuration * 1e3 : void 0;
+    },
+    /**
+     * End the group now, rather than when it next builds, so the
+     * element's transform is the caller's again as soon as its last
+     * animation is stopped.
+     */
+    release(track2) {
+      hasEnded(track2) && tracks.delete(track2);
+      end() || schedule(true);
+    },
+    /**
+     * An outside write. Rebuild once, but if it keeps happening, move
+     * to the main thread.
+     */
+    check() {
+      if (group.isJS)
+        return;
+      for (const key in statics) {
+        if (read(owner, key) !== statics[key] && !has(key)) {
+          return schedule(true, true);
+        }
+      }
+    }
+  };
+  transformGroups.set(element, group);
+  return group;
+}
+function mapEasingToNativeEasing(easing, duration) {
+  if (!easing) {
+    return void 0;
+  } else if (typeof easing === "function") {
+    return supportsLinearEasing() ? generateLinearEasing(easing, duration) : "ease-out";
+  } else if (/* @__PURE__ */ isBezierDefinition(easing)) {
+    return cubicBezierAsString(easing);
+  } else if (Array.isArray(easing)) {
+    return easing.map((segmentEasing) => mapEasingToNativeEasing(segmentEasing, duration) || supportedWaapiEasing.easeOut);
+  } else {
+    return supportedWaapiEasing[easing];
+  }
+}
+function isGenerator(type) {
+  return typeof type === "function" && "applyToOptions" in type;
+}
+const getChildOrder = (children) => Array.from(children).sort((a, b) => a.sortNodePosition(b));
+function calcChildStagger(children, child, delayChildren, staggerChildren = 0, staggerDirection = 1, order) {
+  const isFunction = typeof delayChildren === "function";
+  if (!isFunction && !staggerChildren)
+    return 0;
+  const index2 = (order || getChildOrder(children)).indexOf(child);
+  const numChildren = children.size;
+  return isFunction ? delayChildren(index2, numChildren) : staggerDirection === 1 ? index2 * staggerChildren : (numChildren - 1 - index2) * staggerChildren;
+}
+const MAX_VELOCITY_DELTA = 30;
+const isFloat = (value) => {
+  return !isNaN(parseFloat(value));
+};
+class MotionValue {
+  /**
+   * @param init - The initiating value
+   * @param config - Optional configuration options
+   *
+   * -  `transformer`: A function to transform incoming values with.
+   */
+  constructor(init, options = {}) {
+    this.canTrackVelocity = null;
+    this.hasAnimated = false;
+    this.setCurrent(init);
+    this.owner = options.owner;
+  }
+  setCurrent(current) {
+    this.current = current;
+    this.updatedAt = time.now();
+    if (this.canTrackVelocity === null && current !== void 0) {
+      this.canTrackVelocity = isFloat(this.current);
+    }
+  }
+  setPrevFrameValue(prevFrameValue = this.current) {
+    this.prevFrameValue = prevFrameValue;
+    this.prevUpdatedAt = this.updatedAt;
+  }
+  /**
+   * Adds a function that will be notified when the `MotionValue` is updated.
+   *
+   * It returns a function that, when called, will cancel the subscription.
+   *
+   * When calling `onChange` inside a React component, it should be wrapped with the
+   * `useEffect` hook. As it returns an unsubscribe function, this should be returned
+   * from the `useEffect` function to ensure you don't add duplicate subscribers..
+   *
+   * ```jsx
+   * export const MyComponent = () => {
+   *   const x = useMotionValue(0)
+   *   const y = useMotionValue(0)
+   *   const opacity = useMotionValue(1)
+   *
+   *   useEffect(() => {
+   *     function updateOpacity() {
+   *       const maxXY = Math.max(x.get(), y.get())
+   *       const newOpacity = transform(maxXY, [0, 100], [1, 0])
+   *       opacity.set(newOpacity)
+   *     }
+   *
+   *     const unsubscribeX = x.on("change", updateOpacity)
+   *     const unsubscribeY = y.on("change", updateOpacity)
+   *
+   *     return () => {
+   *       unsubscribeX()
+   *       unsubscribeY()
+   *     }
+   *   }, [])
+   *
+   *   return <motion.div style={{ x }} />
+   * }
+   * ```
+   *
+   * @param subscriber - A function that receives the latest value.
+   * @returns A function that, when called, will cancel this subscription.
+   *
+   * @deprecated
+   */
+  onChange(subscription) {
+    return this.on("change", subscription);
+  }
+  on(eventName, callback) {
+    var _a;
+    if (eventName === "change") {
+      this.addChangeSubscriber(callback);
+      return () => this.removeChangeSubscriber(callback);
+    }
+    return ((_a = this.events || (this.events = {}))[eventName] || (_a[eventName] = new SubscriptionManager())).add(callback);
+  }
+  /**
+   * on("change"), without making a function to unsubscribe, for
+   * subscribers that unsubscribe with removeChangeSubscriber().
+   */
+  addChangeSubscriber(callback) {
+    var _a;
+    const events2 = this.events;
+    if (!(events2 == null ? void 0 : events2.change) && !this.changeSubscriber) {
+      this.changeSubscriber = callback;
+    } else {
+      const change = (_a = this.events || (this.events = {})).change || (_a.change = new SubscriptionManager());
+      if (this.changeSubscriber) {
+        change.add(this.changeSubscriber);
+        this.changeSubscriber = void 0;
+      }
+      change.add(callback);
+    }
+  }
+  removeChangeSubscriber(callback) {
+    var _a, _b;
+    if (this.changeSubscriber === callback) {
+      this.changeSubscriber = void 0;
+    } else {
+      (_b = (_a = this.events) == null ? void 0 : _a.change) == null ? void 0 : _b.remove(callback);
+    }
+    this.stopIfUnobserved();
+  }
+  /**
+   * If we have no more change listeners by the start
+   * of the next frame, stop active animations.
+   */
+  stopIfUnobserved() {
+    frame.read(() => {
+      var _a, _b;
+      if (!this.changeSubscriber && !((_b = (_a = this.events) == null ? void 0 : _a.change) == null ? void 0 : _b.getSize())) {
+        this.stop();
+      }
+    });
+  }
+  clearListeners() {
+    this.changeSubscriber = void 0;
+    for (const eventManagers in this.events) {
+      this.events[eventManagers].clear();
+    }
+  }
+  /**
+   * Attaches a passive effect to the `MotionValue`.
+   */
+  attach(passiveEffect, stopPassiveEffect) {
+    this.passiveEffect = passiveEffect;
+    this.stopPassiveEffect = stopPassiveEffect;
+  }
+  /**
+   * Sets the state of the `MotionValue`.
+   *
+   * @remarks
+   *
+   * ```jsx
+   * const x = useMotionValue(0)
+   * x.set(10)
+   * ```
+   *
+   * @param latest - Latest value to set.
+   * @param render - Whether to notify render subscribers. Defaults to `true`
+   *
+   * @public
+   */
+  set(v) {
+    this.passiveEffect ? this.passiveEffect(v, this.boundUpdateAndNotify || (this.boundUpdateAndNotify = (v2) => this.updateAndNotify(v2))) : this.updateAndNotify(v);
+  }
+  setWithVelocity(prev, current, delta) {
+    this.set(current);
+    this.prev = void 0;
+    this.prevFrameValue = prev;
+    this.prevUpdatedAt = this.updatedAt - delta;
+  }
+  /**
+   * Set the state of the `MotionValue`, stopping any active animations,
+   * effects, and resets velocity to `0`.
+   */
+  jump(v, endAnimation = true) {
+    var _a;
+    if (endAnimation) {
+      this.updatedAt = time.now();
+      this.stop();
+    }
+    this.updateAndNotify(v);
+    this.prev = v;
+    this.prevUpdatedAt = this.prevFrameValue = void 0;
+    (_a = this.stopPassiveEffect) == null ? void 0 : _a.call(this);
+  }
+  dirty() {
+    var _a, _b;
+    const { current, changeSubscriber } = this;
+    if (changeSubscriber) {
+      changeSubscriber(current);
+    } else {
+      (_b = (_a = this.events) == null ? void 0 : _a.change) == null ? void 0 : _b.notify(current);
+    }
+  }
+  addDependent(dependent) {
+    (this.dependents || (this.dependents = /* @__PURE__ */ new Set())).add(dependent);
+  }
+  removeDependent(dependent) {
+    var _a;
+    (_a = this.dependents) == null ? void 0 : _a.delete(dependent);
+  }
+  updateAndNotify(v) {
+    const currentTime = time.now();
+    const prev = this.prev = this.current;
+    if (this.updatedAt !== currentTime) {
+      this.prevFrameValue = prev;
+      this.prevUpdatedAt = this.updatedAt;
+    }
+    this.current = v;
+    this.updatedAt = currentTime;
+    if (this.canTrackVelocity === null && v !== void 0) {
+      this.canTrackVelocity = isFloat(v);
+    }
+    if (v !== prev) {
+      this.dirty();
+      if (this.dependents) {
+        for (const dependent of this.dependents) {
+          dependent.dirty();
+        }
+      }
+    }
+  }
+  /**
+   * Returns the latest state of `MotionValue`
+   *
+   * @returns - The latest state of `MotionValue`
+   *
+   * @public
+   */
+  get() {
+    var _a, _b;
+    const sampled = (_b = (_a = this.animation) == null ? void 0 : _a.liveValue) == null ? void 0 : _b.call(_a);
+    return sampled === void 0 ? this.current : sampled;
+  }
+  /**
+   * The value as last set. Unlike get(), this doesn't read an animation
+   * running on the compositor, which renders the value itself.
+   */
+  getCurrent() {
+    return this.current;
+  }
+  /**
+   * @public
+   */
+  getPrevious() {
+    return this.prev;
+  }
+  /**
+   * Returns the latest velocity of `MotionValue`
+   *
+   * @returns - The latest velocity of `MotionValue`. Returns `0` if the state is non-numerical.
+   *
+   * @public
+   */
+  getVelocity() {
+    const currentTime = time.now();
+    if (!this.canTrackVelocity || this.prevFrameValue === void 0 || currentTime - this.updatedAt > MAX_VELOCITY_DELTA) {
+      return 0;
+    }
+    const delta = Math.min(this.updatedAt - this.prevUpdatedAt, MAX_VELOCITY_DELTA);
+    const { current, prevFrameValue } = this;
+    return /* @__PURE__ */ velocityPerSecond(typeof current === "number" && typeof prevFrameValue === "number" ? current - prevFrameValue : parseFloat(current) - parseFloat(prevFrameValue), delta);
+  }
+  /**
+   * Registers a new animation to control this `MotionValue`. Only one
+   * animation can drive a `MotionValue` at one time.
+   *
+   * ```jsx
+   * value.start()
+   * ```
+   *
+   * @param animation - A function that starts the provided animation
+   */
+  start(startAnimation) {
+    return new Promise((resolve2) => this.run(startAnimation, resolve2));
+  }
+  /**
+   * As start(), without making a promise, for animations started
+   * internally, which complete through their own controls.
+   */
+  run(startAnimation, onComplete) {
+    var _a, _b;
+    this.stop();
+    this.hasAnimated = true;
+    let isComplete = false;
+    let animation;
+    animation = startAnimation(() => {
+      var _a2, _b2;
+      isComplete = true;
+      (_b2 = (_a2 = this.events) == null ? void 0 : _a2.animationComplete) == null ? void 0 : _b2.notify();
+      if (this.animation === animation)
+        this.animation = void 0;
+      onComplete == null ? void 0 : onComplete();
+    });
+    if (!isComplete)
+      this.animation = animation;
+    (_b = (_a = this.events) == null ? void 0 : _a.animationStart) == null ? void 0 : _b.notify();
+  }
+  /**
+   * Stop the currently active animation.
+   *
+   * @public
+   */
+  stop() {
+    var _a, _b;
+    if (this.animation) {
+      this.animation.stop();
+      (_b = (_a = this.events) == null ? void 0 : _a.animationCancel) == null ? void 0 : _b.notify();
+    }
+    this.animation = void 0;
+  }
+  /**
+   * Returns `true` if this value is currently animating.
+   *
+   * @public
+   */
+  isAnimating() {
+    return !!this.animation;
+  }
+  /**
+   * Destroy and clean up subscribers to this `MotionValue`.
+   *
+   * The `MotionValue` hooks like `useMotionValue` and `useTransform` automatically
+   * handle the lifecycle of the returned `MotionValue`, so this method is only necessary if you've manually
+   * created a `MotionValue` via the `motionValue` function.
+   *
+   * @public
+   */
+  destroy() {
+    var _a, _b, _c, _d;
+    (_a = this.dependents) == null ? void 0 : _a.clear();
+    (_c = (_b = this.events) == null ? void 0 : _b.destroy) == null ? void 0 : _c.notify();
+    this.clearListeners();
+    this.stop();
+    (_d = this.stopPassiveEffect) == null ? void 0 : _d.call(this);
+  }
+}
+function motionValue(init, options) {
+  return new MotionValue(init, options);
+}
+const isAnimatable = (value, name) => {
+  if (name === "zIndex")
+    return false;
+  if (typeof value === "number" || Array.isArray(value))
+    return true;
+  if (typeof value === "string" && // It's animatable if we have a string
+  (complex.test(value) || value === "0") && // And it contains numbers and/or colors
+  !value.startsWith("url(")) {
+    return true;
+  }
+  return false;
+};
+function hasKeyframesChanged(keyframes2) {
+  const current = keyframes2[0];
+  if (keyframes2.length === 1)
+    return true;
+  for (let i = 0; i < keyframes2.length; i++) {
+    if (keyframes2[i] !== current)
+      return true;
+  }
+}
+function canAnimate(keyframes2, name, type, velocity) {
+  const originKeyframe = keyframes2[0];
+  if (originKeyframe === null) {
+    return false;
+  }
+  if (name === "display" || name === "visibility")
+    return true;
+  const targetKeyframe = keyframes2[keyframes2.length - 1];
+  const isOriginAnimatable = isAnimatable(originKeyframe, name);
+  const isTargetAnimatable = isAnimatable(targetKeyframe, name);
+  if (!isOriginAnimatable || !isTargetAnimatable) {
+    return false;
+  }
+  return hasKeyframesChanged(keyframes2) || (type === "spring" || isGenerator(type)) && velocity;
+}
+const underDampedSpring = {
+  type: "spring",
+  stiffness: 500,
+  damping: 25,
+  restSpeed: 10
+};
+const criticallyDampedSpring = (target) => ({
+  type: "spring",
+  stiffness: 550,
+  damping: target === 0 ? 2 * Math.sqrt(550) : 30,
+  restSpeed: 10
+});
+const keyframesTransition = {
+  type: "keyframes",
+  duration: 0.8
+};
+const ease = {
+  type: "keyframes",
+  ease: [0.25, 0.1, 0.35, 1],
+  duration: 0.3
+};
+const getDefaultTransition = (valueKey, { keyframes: keyframes2 }) => {
+  if (keyframes2.length > 2) {
+    return keyframesTransition;
+  } else if (transformProps.has(valueKey)) {
+    return valueKey.startsWith("scale") ? criticallyDampedSpring(keyframes2[1]) : underDampedSpring;
+  }
+  return ease;
+};
+function resolveTransition(transition, parentTransition) {
+  if ((transition == null ? void 0 : transition.inherit) && parentTransition) {
+    const { inherit: _, ...rest } = transition;
+    return { ...parentTransition, ...rest };
+  }
+  return transition;
+}
+function getValueTransition(transition, key) {
+  const valueTransition = (transition == null ? void 0 : transition[key]) ?? (transition == null ? void 0 : transition["default"]) ?? transition;
+  if (valueTransition !== transition) {
+    return resolveTransition(valueTransition, transition);
+  }
+  return valueTransition;
+}
+const orchestrationKeys = /* @__PURE__ */ new Set([
+  "when",
+  "delay",
+  "delayChildren",
+  "staggerChildren",
+  "staggerDirection",
+  "repeat",
+  "repeatType",
+  "repeatDelay",
+  "from",
+  "elapsed",
+  "out",
+  "mixer"
+]);
+function isTransitionDefined(transition) {
+  for (const key in transition) {
+    if (!orchestrationKeys.has(key))
+      return true;
+  }
+  return false;
+}
+function makeAnimationInstant(options) {
+  options.duration = 0;
+  options.type = "keyframes";
+}
+function fillAnimationDefaults(options) {
+  options.autoplay ?? (options.autoplay = true);
+  options.delay ?? (options.delay = 0);
+  options.type ?? (options.type = "keyframes");
+  options.repeat ?? (options.repeat = 0);
+  options.repeatDelay ?? (options.repeatDelay = 0);
+  options.repeatType ?? (options.repeatType = "loop");
+}
+function isSameTransition(a, b) {
+  if (a === b)
+    return true;
+  let n = 0;
+  for (const key in a) {
+    if (key !== "delay" && key !== "times" && !isSame(a[key], b[key])) {
+      return false;
+    }
+    n++;
+  }
+  for (const _ in b)
+    n--;
+  return n === 0;
+}
+const isSame = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+function makePlan(name, transition, keyframes2, element) {
+  const base = {
+    ease: "easeOut",
+    ...transition,
+    name,
+    element,
+    hasOnUpdate: !!transition.onUpdate
+  };
+  base.onUpdate = base.onComplete = base.velocity = void 0;
+  if (!isTransitionDefined(transition)) {
+    Object.assign(base, getDefaultTransition(name, { keyframes: keyframes2 }));
+  }
+  base.duration && (base.duration = /* @__PURE__ */ secondsToMilliseconds(base.duration));
+  base.repeatDelay && (base.repeatDelay = /* @__PURE__ */ secondsToMilliseconds(base.repeatDelay));
+  const isInstant = base.type === false || base.duration === 0 && !base.repeatDelay;
+  const isSkipped = Boolean(MotionGlobalConfig.instantAnimations || MotionGlobalConfig.skipAnimations || (element == null ? void 0 : element.shouldSkipAnimations) || transition.skipAnimations);
+  (isInstant || isSkipped) && makeAnimationInstant(base);
+  base.allowFlatten = !transition.type && !transition.ease;
+  fillAnimationDefaults(base);
+  return {
+    transition,
+    base,
+    isInstant,
+    isSkipped,
+    isLong: keyframes2.length > 2,
+    target: keyframes2[1]
+  };
+}
+function planEase(plan) {
+  if (!("ease" in plan)) {
+    const { ease: ease2 } = plan.base;
+    plan.ease = /* @__PURE__ */ isEasingArray(ease2) ? ease2 : easingDefinitionToFunction(ease2);
+  }
+  return plan.ease;
+}
+function getPlan(ref, name, transition, keyframes2, element) {
+  var _a;
+  const plans = ref.plans || (ref.plans = {});
+  let plan = plans[name];
+  if (!plan || !isSameTransition(plan.transition, transition) || plan.isLong !== keyframes2.length > 2 || plan.target !== keyframes2[1] && (plan.target === 0 || keyframes2[1] === 0) || ((_a = plan.base.element) == null ? void 0 : _a.shouldSkipAnimations) !== (element == null ? void 0 : element.shouldSkipAnimations)) {
+    plan = plans[name] = makePlan(name, transition, keyframes2, element);
+  }
+  return plan;
+}
+function waapiTiming(options, ease2) {
+  const { type, repeat = 0, repeatType, pseudoElement } = options;
+  let { duration = 300 } = options;
+  if (isGenerator(type)) {
+    if (supportsLinearEasing()) {
+      ({ duration, ease: ease2 } = type.applyToOptions({ ...options }));
+    }
+  } else if (type !== keyframes) {
+    return false;
+  }
+  const easing = mapEasingToNativeEasing(ease2 === "anticipate" || ease2 === "backInOut" || ease2 === "circInOut" ? easingDefinitionToFunction(ease2) : ease2, duration);
+  const isArray = Array.isArray(easing);
+  return [
+    {
+      duration,
+      easing: isArray ? "linear" : easing,
+      fill: "both",
+      iterations: repeat + 1,
+      direction: repeatType === "reverse" ? "alternate" : "normal",
+      pseudoElement
+    },
+    isArray ? easing : void 0
+  ];
+}
+function resolveNow(target, value) {
+  const keyframes2 = [...target];
+  if (keyframes2[0] === null) {
+    const current = value.get();
+    keyframes2[0] = current ?? keyframes2[keyframes2.length - 1];
+    current === void 0 && value.set(keyframes2[0]);
+  }
+  fillWildcards(keyframes2);
+  return keyframes2;
+}
+function shareSpring(options, springs) {
+  const { keyframes: keyframes$1 } = options;
+  const distance = Math.abs(parseFloat(keyframes$1[1]) - parseFloat(keyframes$1[0])) || 100;
+  const curve = [
+    options.stiffness,
+    options.damping,
+    options.mass,
+    options.duration,
+    options.bounce,
+    options.visualDuration,
+    options.restDelta,
+    options.restSpeed
+  ] + "";
+  const id2 = curve + distance;
+  if (!springs[id2]) {
+    const easing = createGeneratorEasing(options, distance, spring);
+    springs[id2] = {
+      ease: easing.ease,
+      duration: /* @__PURE__ */ secondsToMilliseconds(easing.duration),
+      type: keyframes,
+      curve
+    };
+  }
+  Object.assign(options, springs[id2]);
+}
+function resolve(track2, parent, value, element, springs) {
+  const { options } = track2;
+  const onResolved = (keyframes$1, finalKeyframe) => {
+    const { name, type, velocity, delay } = options;
+    const canAnimateValue = canAnimate(keyframes$1, name, type, velocity);
+    if (!canAnimateValue) {
+      if (MotionGlobalConfig.instantAnimations || !delay) {
+        track2.update(getFinalKeyframe(keyframes$1, options, finalKeyframe));
+      }
+      keyframes$1[0] = keyframes$1[keyframes$1.length - 1];
+      makeAnimationInstant(options);
+      options.repeat = 0;
+    }
+    options.finalKeyframe = finalKeyframe;
+    options.keyframes = keyframes$1;
+    springs && canAnimateValue && shareSpring(options, springs);
+    if (canAnimateValue && !track2.composition && supportsBrowserAnimation(options)) {
+      replaceTransitionType(options, keyframes);
+      const { plan } = track2;
+      const timing = options.type === keyframes ? plan.waapi ?? (plan.waapi = waapiTiming(options, plan.base.ease)) : waapiTiming(options, plan.base.ease);
+      if (track2.isStopped || parent.isStopped)
+        return;
+      if (timing) {
+        try {
+          return parent.pool(track2, value.owner.current, timing);
+        } catch {
+        }
+      }
+    }
+    track2.init();
+  };
+  const KeyframeResolver$1 = element && (element.KeyframeResolver || KeyframeResolver);
+  if (KeyframeResolver$1) {
+    const resolver = new KeyframeResolver$1(options.keyframes, onResolved, options.name, value, element);
+    track2.resolver = resolver;
+    resolver.scheduleResolve();
+  } else {
+    onResolved(resolveNow(options.keyframes, value));
+  }
+}
+const startValueAnimation = (shared, name, value, target, transition = {}, getComposition, element, composes, isHandoff) => (onComplete) => {
+  const ref = shared || {};
+  const valueTransition = getValueTransition(transition, name) || {};
+  const keyframes2 = Array.isArray(target) ? target : [null, target];
+  const plan = getPlan(ref, name, valueTransition, keyframes2, element);
+  const { base } = plan;
+  const delay = plan.isSkipped ? 0 : -((transition.elapsed || 0) - /* @__PURE__ */ secondsToMilliseconds(valueTransition.delay || transition.delay || 0));
+  if (base.from !== void 0)
+    keyframes2[0] = base.from;
+  if ((plan.isSkipped || plan.isInstant && !delay) && !isHandoff && value.get() !== void 0) {
+    const finalKeyframe = getFinalKeyframe(keyframes2, valueTransition);
+    if (finalKeyframe !== void 0) {
+      frame.update(() => {
+        var _a, _b;
+        value.set(finalKeyframe);
+        (_a = valueTransition.onUpdate) == null ? void 0 : _a.call(valueTransition, finalKeyframe);
+        onComplete();
+        (_b = valueTransition.onComplete) == null ? void 0 : _b.call(valueTransition);
+      });
+      return;
+    }
+  }
+  const velocity = "velocity" in valueTransition ? valueTransition.velocity : value.getVelocity();
+  const composition2 = getComposition == null ? void 0 : getComposition(name, value, composes);
+  const parent = ref.animation || (ref.animation = new MultiValueAnimation(base.driver));
+  const parentOptions = parent.options;
+  if (base.autoplay === false)
+    parentOptions.autoplay = false;
+  parentOptions.startTime ?? (parentOptions.startTime = base.startTime);
+  const resolveElement = isHandoff || base.isSync ? void 0 : element;
+  const options = {
+    ...base,
+    element: resolveElement,
+    ease: composition2 ? base.ease : planEase(plan),
+    keyframes: keyframes2,
+    times: valueTransition.times,
+    delay,
+    velocity,
+    motionValue: value
+  };
+  const { type } = options;
+  const springs = composition2 && (type === "spring" || type === spring) && !velocity && (ref.springs || (ref.springs = {}));
+  const track2 = parent.add(options, value, plan, onComplete);
+  track2.composition = composition2;
+  resolve(track2, parent, value, resolveElement, springs);
+  shared || parent.start();
+  return track2;
+};
+const splitCSSVariableRegex = (
+  // eslint-disable-next-line redos-detector/no-unsafe-regex -- false positive, as it can match a lot of words
+  /^var\(--(?:([\w-]+)|([\w-]+), ?([a-zA-Z\d ()%#.,-]+))\)/u
+);
+function parseCSSVariable(current) {
+  const match = splitCSSVariableRegex.exec(current);
+  if (!match)
+    return [,];
+  const [, token1, token2, fallback] = match;
+  return [`--${token1 ?? token2}`, fallback];
+}
+function getVariableValue(current, element, depth = 1) {
+  const [token, fallback] = parseCSSVariable(current);
+  if (!token)
+    return;
+  const resolved = window.getComputedStyle(element).getPropertyValue(token);
+  if (resolved) {
+    const trimmed = resolved.trim();
+    return isNumericalString(trimmed) ? parseFloat(trimmed) : trimmed;
+  }
+  return isCSSVariableToken(fallback) ? getVariableValue(fallback, element, depth + 1) : fallback;
+}
+const positionalKeys = /* @__PURE__ */ (() => /* @__PURE__ */ new Set([
+  "width",
+  "height",
+  "top",
+  "left",
+  "right",
+  "bottom",
+  ...transformPropOrder
+]))();
+function getValueState(visualElement) {
+  const state = [{}, {}];
+  visualElement == null ? void 0 : visualElement.values.forEach((value, key) => {
+    state[0][key] = value.get();
+    state[1][key] = value.getVelocity();
+  });
+  return state;
+}
+function resolveVariantFromProps(props, definition, custom, visualElement) {
+  const resolveFunction = (def) => typeof def === "function" ? def(custom !== void 0 ? custom : props.custom, ...getValueState(visualElement)) : def;
+  definition = resolveFunction(definition);
+  if (typeof definition === "string") {
+    definition = props.variants && props.variants[definition];
+  }
+  return resolveFunction(definition);
+}
+function resolveVariant(visualElement, definition, custom) {
+  return resolveVariantFromProps(visualElement.getProps(), definition, custom, visualElement);
+}
+const getTypeCustom = (visualElement, type) => {
+  var _a;
+  return type === "exit" ? (_a = visualElement.presenceContext) == null ? void 0 : _a.custom : void 0;
+};
+const isKeyframesTarget = (v) => {
+  return Array.isArray(v);
+};
+function setMotionValue(visualElement, key, value) {
+  if (visualElement.hasValue(key)) {
+    visualElement.getValue(key).set(value);
+  } else {
+    visualElement.addValue(key, motionValue(value));
+  }
+}
+function resolveFinalValueInKeyframes(v) {
+  return isKeyframesTarget(v) ? v[v.length - 1] || 0 : v;
+}
+function setTarget(visualElement, definition) {
+  const resolved = resolveVariant(visualElement, definition);
+  let { transitionEnd = {}, transition = {}, ...target } = resolved || {};
+  target = { ...target, ...transitionEnd };
+  for (const key in target) {
+    const value = resolveFinalValueInKeyframes(target[key]);
+    setMotionValue(visualElement, key, value);
+  }
+}
+const isMotionValue = (value) => Boolean(value && value.getVelocity);
+function isWillChangeMotionValue(value) {
+  return Boolean(isMotionValue(value) && value.add);
+}
+function addValueToWillChange(visualElement, key) {
+  const willChange = visualElement.getValue("willChange");
+  if (isWillChangeMotionValue(willChange)) {
+    return willChange.add(key);
+  } else if (!willChange && MotionGlobalConfig.WillChange) {
+    const newWillChange = new MotionGlobalConfig.WillChange("auto");
+    visualElement.addValue("willChange", newWillChange);
+    newWillChange.add(key);
+  }
+}
+const optimizedAppearDataAttribute = "data-framer-appear-id";
+function getOptimisedAppearId(visualElement) {
+  return visualElement.props[optimizedAppearDataAttribute];
+}
+const isBrowser$1 = typeof window !== "undefined";
+function shouldBlockAnimation({ protectedKeys, needsAnimating }, key) {
+  const shouldBlock = key in protectedKeys && !needsAnimating[key];
+  needsAnimating[key] = false;
+  return shouldBlock;
+}
+function animateTarget(visualElement, targetAndTransition, { delay = 0, transitionOverride, type } = {}) {
+  var _a, _b, _c, _d;
+  let { transition, transitionEnd, ...target } = targetAndTransition;
+  const defaultTransition = visualElement.getDefaultTransition();
+  transition = transition ? resolveTransition(transition, defaultTransition) : defaultTransition;
+  const reduceMotion = transition == null ? void 0 : transition.reduceMotion;
+  const skipAnimations = transition == null ? void 0 : transition.skipAnimations;
+  if (transitionOverride)
+    transition = transitionOverride;
+  const animations = [];
+  const ref = {};
+  const handoffRef = {};
+  const animationTypeState = type && ((_a = visualElement.animationState) == null ? void 0 : _a.getState()[type]);
+  const path = transition == null ? void 0 : transition.path;
+  if (path) {
+    path.animateValues ? path.animateValues((key) => visualElement.getValue(key, visualElement.latestValues[key] ?? 0), target, transition, delay, animations) : (_b = path.animateVisualElement) == null ? void 0 : _b.call(path, visualElement, target, transition, delay, animations);
+  }
+  for (const key in target) {
+    const value = visualElement.getValue(key, visualElement.latestValues[key] ?? null);
+    const valueTarget = target[key];
+    if (valueTarget === void 0 || animationTypeState && shouldBlockAnimation(animationTypeState, key)) {
+      continue;
+    }
+    const valueTransition = {
+      delay,
+      ...getValueTransition((animationTypeState == null ? void 0 : animationTypeState.out[key]) || transition, key)
+    };
+    if (skipAnimations)
+      valueTransition.skipAnimations = true;
+    const currentValue = value.get();
+    if (currentValue !== void 0 && !value.isAnimating() && !Array.isArray(valueTarget) && valueTarget === currentValue && !valueTransition.velocity) {
+      frame.update(() => value.set(valueTarget));
+      continue;
+    }
+    let isHandoff = false;
+    if (isBrowser$1 && window.MotionHandoffAnimation) {
+      const appearId = getOptimisedAppearId(visualElement);
+      if (appearId) {
+        const startTime = window.MotionHandoffAnimation(appearId, key, frame);
+        if (startTime !== null) {
+          valueTransition.startTime = startTime;
+          isHandoff = true;
+        }
+      }
+    }
+    addValueToWillChange(visualElement, key);
+    const shouldReduceMotion = reduceMotion ?? visualElement.shouldReduceMotion;
+    value.run(startValueAnimation(isHandoff ? handoffRef : ref, key, value, valueTarget, shouldReduceMotion && positionalKeys.has(key) ? { type: false } : valueTransition, getTransformComposition, visualElement, false, isHandoff));
+    const animation = value.animation;
+    if (animation) {
+      animations.push(animation);
+    }
+  }
+  (_c = ref.animation) == null ? void 0 : _c.start();
+  (_d = handoffRef.animation) == null ? void 0 : _d.start();
+  if (transitionEnd) {
+    const applyTransitionEnd = () => frame.update(() => setTarget(visualElement, transitionEnd));
+    if (animations.length) {
+      Promise.all(animations).then(applyTransitionEnd);
+    } else {
+      applyTransitionEnd();
+    }
+  }
+  return animations;
+}
+function animateVariant(visualElement, variant, options = {}) {
+  const resolved = resolveVariant(visualElement, variant, getTypeCustom(visualElement, options.type));
+  const transition = options.transitionOverride || ((resolved == null ? void 0 : resolved.transition) ?? (visualElement.getDefaultTransition() || {}));
+  const getAnimation = () => Promise.all(resolved ? animateTarget(visualElement, resolved, options) : []);
+  const getChildAnimations = (delay = 0) => {
+    const { variantChildren } = visualElement;
+    const { delayChildren = 0, staggerChildren, staggerDirection } = transition;
+    const animations = [];
+    const order = variantChildren && (typeof delayChildren === "function" || staggerChildren) && getChildOrder(variantChildren);
+    variantChildren == null ? void 0 : variantChildren.forEach((child) => {
+      child.notify("AnimationStart", variant);
+      animations.push(animateVariant(child, variant, {
+        ...options,
+        delay: delay + (typeof delayChildren === "function" ? 0 : delayChildren) + calcChildStagger(variantChildren, child, delayChildren, staggerChildren, staggerDirection, order || void 0)
+      }).then(() => child.notify("AnimationComplete", variant)));
+    });
+    return Promise.all(animations);
+  };
+  const { when } = transition;
+  return when ? when === "beforeChildren" ? getAnimation().then(() => getChildAnimations()) : getChildAnimations().then(getAnimation) : Promise.all([getAnimation(), getChildAnimations(options.delay)]);
+}
+function animateVisualElement(visualElement, definition, options = {}) {
+  visualElement.notify("AnimationStart", definition);
+  const animation = Array.isArray(definition) ? Promise.all(definition.map((variant) => animateVariant(visualElement, variant, options))) : typeof definition === "string" ? animateVariant(visualElement, definition, options) : Promise.all(animateTarget(visualElement, resolveVariant(visualElement, definition, options.custom), options));
+  return animation.then(() => {
+    visualElement.notify("AnimationComplete", definition);
+  });
+}
+const auto = {
+  test: (v) => v === "auto",
+  parse: (v) => v
+};
+const testValueType = (v) => (type) => type.test(v);
+const dimensionValueTypes = [number, px, percent, degrees, vw, vh, auto];
+const findDimensionValueType = (v) => dimensionValueTypes.find(testValueType(v));
+function isNone(value) {
+  if (typeof value === "number") {
+    return value === 0;
+  } else if (value !== null) {
+    return value === "none" || value === "0" || isZeroValueString(value);
+  } else {
+    return true;
+  }
+}
+const invalidTemplates = /* @__PURE__ */ new Set(["auto", "none", "0"]);
+function makeNoneKeyframesAnimatable(unresolvedKeyframes, noneKeyframeIndexes, name) {
+  let i = 0;
+  let animatableTemplate = void 0;
+  while (i < unresolvedKeyframes.length && !animatableTemplate) {
+    const keyframe = unresolvedKeyframes[i];
+    if (typeof keyframe === "string" && !invalidTemplates.has(keyframe) && hasComplexValues(keyframe)) {
+      animatableTemplate = unresolvedKeyframes[i];
+    }
+    i++;
+  }
+  if (animatableTemplate && name) {
+    for (const noneIndex of noneKeyframeIndexes) {
+      if (unresolvedKeyframes[noneIndex] === animatableTemplate)
+        continue;
+      unresolvedKeyframes[noneIndex] = getAnimatableNone(name, animatableTemplate);
+    }
+  }
+}
+class DOMKeyframesResolver extends KeyframeResolver {
+  /**
+   * Passes isAsync to the base constructor rather than setting it as a
+   * class field, which would compile to a constructor that spreads
+   * `arguments` into super(). That spread is slow in the interpreter,
+   * and animate() constructs one resolver per value.
+   */
+  constructor(unresolvedKeyframes, onComplete, name, motionValue2, element) {
+    super(unresolvedKeyframes, onComplete, name, motionValue2, element, true);
+  }
+  /**
+   * Keyframes that don't need reading from the DOM, or measuring,
+   * resolve straight away rather than in the frame loop's batched read.
+   */
+  scheduleResolve() {
+    if (this.canReadNow()) {
+      this.readKeyframes();
+      if (!this.needsMeasurement)
+        return this.complete();
+    }
+    super.scheduleResolve();
+  }
+  canReadNow() {
+    const { unresolvedKeyframes, element, motionValue: motionValue2 } = this;
+    const origin = unresolvedKeyframes[0] ?? (motionValue2 == null ? void 0 : motionValue2.get());
+    if (!(element == null ? void 0 : element.current) || origin === void 0)
+      return false;
+    for (let i = 0; i < unresolvedKeyframes.length; i++) {
+      if (containsCSSVariable(i ? unresolvedKeyframes[i] : origin)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  readKeyframes() {
+    const { unresolvedKeyframes, element, name } = this;
+    if (!(element == null ? void 0 : element.current))
+      return;
+    super.readKeyframes();
+    for (let i = 0; i < unresolvedKeyframes.length; i++) {
+      let keyframe = unresolvedKeyframes[i];
+      if (typeof keyframe === "string") {
+        keyframe = keyframe.trim();
+        if (isCSSVariableToken(keyframe)) {
+          const resolved = getVariableValue(keyframe, element.current);
+          if (resolved !== void 0) {
+            unresolvedKeyframes[i] = resolved;
+          }
+          if (i === unresolvedKeyframes.length - 1) {
+            this.finalKeyframe = keyframe;
+          }
+        }
+      }
+    }
+    this.resolveNoneKeyframes();
+    if (!positionalKeys.has(name) || unresolvedKeyframes.length !== 2) {
+      return;
+    }
+    const [origin, target] = unresolvedKeyframes;
+    if (typeof origin === "number" && typeof target === "number")
+      return;
+    const originType = findDimensionValueType(origin);
+    const targetType = findDimensionValueType(target);
+    const originHasVar = containsCSSVariable(origin);
+    const targetHasVar = containsCSSVariable(target);
+    if (originHasVar !== targetHasVar && positionalValues[name]) {
+      this.needsMeasurement = true;
+      return;
+    }
+    if (originType === targetType)
+      return;
+    if (isNumOrPxType(originType) && isNumOrPxType(targetType)) {
+      for (let i = 0; i < unresolvedKeyframes.length; i++) {
+        const value = unresolvedKeyframes[i];
+        if (typeof value === "string") {
+          unresolvedKeyframes[i] = parseFloat(value);
+        }
+      }
+    } else if (positionalValues[name]) {
+      this.needsMeasurement = true;
+    }
+  }
+  resolveNoneKeyframes() {
+    const { unresolvedKeyframes, name } = this;
+    const noneKeyframeIndexes = [];
+    for (let i = 0; i < unresolvedKeyframes.length; i++) {
+      if (unresolvedKeyframes[i] === null || isNone(unresolvedKeyframes[i])) {
+        noneKeyframeIndexes.push(i);
+      }
+    }
+    if (noneKeyframeIndexes.length) {
+      makeNoneKeyframesAnimatable(unresolvedKeyframes, noneKeyframeIndexes, name);
+    }
+  }
+  measure() {
+    const { element, name } = this;
+    return positionalValues[name](window.getComputedStyle(element.current), () => element.measureViewportBox());
+  }
+  measureInitialState() {
+    var _a;
+    const { element, unresolvedKeyframes, name } = this;
+    if (!(element == null ? void 0 : element.current))
+      return;
+    if (name === "height")
+      this.suspendedScrollY = window.pageYOffset;
+    this.measuredOrigin = this.measure();
+    unresolvedKeyframes[0] = this.measuredOrigin;
+    const measureKeyframe = unresolvedKeyframes[unresolvedKeyframes.length - 1];
+    if (measureKeyframe !== void 0) {
+      (_a = this.motionValue) == null ? void 0 : _a.jump(measureKeyframe, false);
+    }
+  }
+  measureEndState() {
+    var _a;
+    const { element, unresolvedKeyframes } = this;
+    if (!(element == null ? void 0 : element.current))
+      return;
+    (_a = this.motionValue) == null ? void 0 : _a.jump(this.measuredOrigin, false);
+    const finalKeyframeIndex = unresolvedKeyframes.length - 1;
+    const finalKeyframe = unresolvedKeyframes[finalKeyframeIndex];
+    unresolvedKeyframes[finalKeyframeIndex] = this.measure();
+    if (finalKeyframe !== null && this.finalKeyframe === void 0) {
+      this.finalKeyframe = finalKeyframe;
+    }
+    this.resolveNoneKeyframes();
+  }
+}
+const nodeStore = /* @__PURE__ */ new WeakMap();
+function isHTMLElement(element) {
+  return isObject(element) && "offsetHeight" in element && !("ownerSVGElement" in element);
+}
+const activeScope = {};
+function addToScope(cleanup) {
+  var _a;
+  (_a = activeScope.current) == null ? void 0 : _a.add(cleanup);
+  return cleanup;
+}
+const bindToScope = (callback) => activeScope.current ? activeScope.current.bind(callback) : callback;
+function resolveElements(elementOrSelector, scope, selectorCache) {
+  var _a;
+  if (elementOrSelector == null) {
+    return [];
+  }
+  if (elementOrSelector instanceof EventTarget) {
+    return [elementOrSelector];
+  } else if (typeof elementOrSelector === "string") {
+    const root2 = scope ? scope.current : ((_a = activeScope.current) == null ? void 0 : _a.root) || document;
+    const elements = (selectorCache == null ? void 0 : selectorCache[elementOrSelector]) ?? root2.querySelectorAll(elementOrSelector);
+    return elements ? Array.from(elements) : [];
+  }
+  return Array.from(elementOrSelector).filter((element) => element != null);
+}
+const createAxisDelta = () => ({
+  translate: 0,
+  scale: 1,
+  origin: 0,
+  originPoint: 0
+});
+const createDelta = () => ({
+  x: createAxisDelta(),
+  y: createAxisDelta()
+});
+const createAxis = () => ({ min: 0, max: 0 });
+const createBox = () => ({
+  x: createAxis(),
+  y: createAxis()
+});
+const noProps = {};
+const batches = /* @__PURE__ */ new Map();
+function getBatch(step) {
+  let batch = batches.get(step);
+  if (!batch) {
+    const created = {
+      nodes: [],
+      flush: () => {
+        const { nodes } = created;
+        created.nodes = [];
+        for (let i = 0; i < nodes.length; i++)
+          nodes[i].flush();
+        created.nodes.length && step(created.flush);
+      }
+    };
+    batches.set(step, batch = created);
+  }
+  return batch;
+}
+class MotionNode {
+  /**
+   * @param step - The frameloop step writes are scheduled in. Defaults
+   * to `frame.render`. Nodes that feed a render loop running in
+   * `frame.render` (GPU scenes) should write in `frame.preRender`.
+   * @param isSync - During a frame, write each change as it's made
+   * rather than in `step`, for subjects a write can't make the browser
+   * lay out, like plain objects and 3D scenes. Outside a frame, changes
+   * still wait for `step`.
+   */
+  constructor(step = frame.render, isSync) {
+    this.step = step;
+    this.isSync = isSync;
+    this.current = null;
+    this.latestValues = {};
+    this.values = /* @__PURE__ */ new Map();
+    this.bindings = {};
+    this.pending = [];
+    this.numPending = 0;
+    this.batch = getBatch(step);
+  }
+  /**
+   * Bind `value` to `name`, writing it with `render` whenever it changes.
+   *
+   * @param render - Writes to the subject. Reads `latestValues`, or the
+   * motion value itself. Keys that write the same thing pass the same
+   * function, marked `shared`.
+   */
+  set(name, value, render) {
+    this.unbind(name);
+    const { latestValues, isSync, onChange: notify2 } = this;
+    const binding = {
+      render,
+      value,
+      onChange: void 0
+    };
+    this.bindings[name] = binding;
+    if (value) {
+      this.values.set(name, value);
+      const latest = value.get();
+      if (latest !== void 0) {
+        latestValues[name] = latest;
+        render && !this.isSilent && this.schedule(render);
+      }
+      value.addChangeSubscriber(binding.onChange = (v) => {
+        if (isSync && frameData.isProcessing) {
+          render == null ? void 0 : render(v);
+        } else {
+          latestValues[name] = v;
+          notify2 == null ? void 0 : notify2.call(this, name);
+          render && this.schedule(render);
+        }
+      });
+    } else if (render) {
+      this.schedule(render);
+    }
+    return () => {
+      if (this.bindings[name] === binding) {
+        this.unbind(name);
+        this.values.delete(name);
+      }
+    };
+  }
+  unbind(name) {
+    const binding = this.bindings[name];
+    if (!binding)
+      return;
+    const { render } = binding;
+    this.stop(binding);
+    if (render) {
+      if (render.shared) {
+        this.schedule(render);
+      } else {
+        const { pending } = this;
+        for (let i = 0; i < this.numPending; i++) {
+          if (pending[i] === render) {
+            pending[i] = pending[--this.numPending];
+          }
+        }
+      }
+    }
+    this.bindings[name] = void 0;
+  }
+  /**
+   * Stop a binding listening to its value.
+   */
+  stop({ value, onChange, stop }) {
+    onChange && value.removeChangeSubscriber(onChange);
+    stop == null ? void 0 : stop();
+  }
+  /**
+   * Bind a key to the subject, with the motion value it has, if any.
+   */
+  bindValue(name, value) {
+    this.bind ? this.bind(this.current, this, name, value) : this.set(name, value);
+  }
+  /**
+   * Add a motion value and bind it to the subject, if there is one.
+   * A value that starts undefined (it's read from the subject when it
+   * animates) leaves the key's latest value in place.
+   */
+  addValue(name, value) {
+    if (value === this.values.get(name))
+      return;
+    if (this.current)
+      return this.bindValue(name, value);
+    this.unbind(name);
+    this.values.set(name, value);
+    const latest = value.get();
+    if (latest !== void 0)
+      this.latestValues[name] = latest;
+  }
+  /**
+   * Remove a motion value and what binds it to the subject.
+   */
+  removeValue(name) {
+    this.unbind(name);
+    this.values.delete(name);
+    delete this.latestValues[name];
+  }
+  getValue(name, defaultValue) {
+    var _a;
+    let value = this.values.get(name);
+    if (!value && defaultValue !== void 0) {
+      value = motionValue(defaultValue ?? ((_a = this.getDefaultValue) == null ? void 0 : _a.call(this, name)), {
+        owner: this
+      });
+      this.addValue(name, value);
+    }
+    return value;
+  }
+  /**
+   * The current value of a key, read from the subject if the node has
+   * never been given one.
+   */
+  readValue(name, target) {
+    var _a;
+    return this.latestValues[name] ?? (this.current && ((_a = this.read) == null ? void 0 : _a.call(this, this.current, name, target)));
+  }
+  queue(render) {
+    const { pending, numPending } = this;
+    for (let i = 0; i < numPending; i++) {
+      if (pending[i] === render)
+        return;
+    }
+    pending[this.numPending++] = render;
+  }
+  /**
+   * Have the node flushed in its step. `immediate`, so a flush asked
+   * for by something else in the same step runs in this frame.
+   */
+  requestFlush() {
+    if (this.isScheduled)
+      return;
+    this.isScheduled = true;
+    const { batch } = this;
+    batch.nodes.length || this.step(batch.flush, false, true);
+    batch.nodes.push(this);
+  }
+  schedule(render) {
+    this.requestFlush();
+    this.queue(render);
+  }
+  /**
+   * Run the pending writes. Resetting the count first means a write
+   * scheduled while flushing lands in the next frame, as with the
+   * frameloop itself.
+   */
+  flush() {
+    this.isScheduled = false;
+    if (this.isAllPending) {
+      this.isAllPending = false;
+      this.queueAll();
+    }
+    const { pending, numPending } = this;
+    this.numPending = 0;
+    for (let i = 0; i < numPending; i++)
+      pending[i]();
+  }
+  /**
+   * Queue every key that has a value, or with `test`, those it passes.
+   * One that hasn't been read from the subject yet has nothing to
+   * write, and writing first could change what is read.
+   */
+  queueAll(test2) {
+    var _a;
+    const { bindings, latestValues } = this;
+    for (const name in bindings) {
+      const render = (_a = bindings[name]) == null ? void 0 : _a.render;
+      render && latestValues[name] !== void 0 && (!test2 || test2(name)) && this.queue(render);
+    }
+  }
+  /**
+   * Write every key now, e.g. so the subject can be measured.
+   */
+  render() {
+    if (!this.current)
+      return;
+    this.isAllPending = true;
+    this.flush();
+  }
+  measureViewportBox() {
+    return createBox();
+  }
+  getProps() {
+    return noProps;
+  }
+}
+const sharedRender = (node, name, create2) => {
+  const shared = node.shared || (node.shared = {});
+  return shared[name] || (shared[name] = Object.assign(create2(), { shared: true }));
+};
+const svgLength = /^(c[xy]|r[xy]?)$/;
+const styleValue = (node, key) => getValueAsType(node.latestValues[key], numberValueTypes[key] || (svgLength.test(key) ? px : void 0));
+const noTemplateTransforms = {};
+const getTransformRender = (element, node, key) => {
+  const render = sharedRender(node, "transform", () => {
+    const keys2 = [];
+    const isAnimating = (key2) => {
+      var _a, _b;
+      return (_b = (_a = node.values) == null ? void 0 : _a.get(key2)) == null ? void 0 : _b.isAnimating();
+    };
+    const order2 = node.scheduleRender ? void 0 : keys2;
+    const { style: style2 } = element;
+    const isSVG = element.ownerSVGElement !== void 0 && element.tagName !== "svg";
+    const render2 = () => {
+      var _a, _b, _c;
+      (_a = transformGroups.get(element)) == null ? void 0 : _a.check();
+      const { latestValues } = node;
+      if (latestValues.transform)
+        return;
+      const { transformTemplate } = node.getProps();
+      const transform = buildTransform(latestValues, transformTemplate ? {} : noTemplateTransforms, transformTemplate, order2);
+      const isHeld2 = transform === "none" && style2.transform && style2.transform !== "none" && keys2.some(isAnimating);
+      style2.transform = isHeld2 ? "translateX(0px)" : transform;
+      isHeld2 && ((_b = node.schedule) == null ? void 0 : _b.call(node, render2));
+      if (isSVG) {
+        style2.transformOrigin || (style2.transformOrigin = "50% 50%");
+        style2.transformBox || (style2.transformBox = latestValues.transformBox || ((_c = node.getProps().style) == null ? void 0 : _c.transformBox) || "fill-box");
+      }
+    };
+    return Object.assign(render2, { keys: keys2 });
+  });
+  const { keys } = render;
+  const order = key ? transformPropOrder.indexOf(key) : -1;
+  if (order >= 0 && !keys.includes(key)) {
+    let i = keys.length;
+    while (i && transformPropOrder.indexOf(keys[i - 1]) > order)
+      i--;
+    keys.splice(i, 0, key);
+  }
+  return render;
+};
+const getStyleRender = (element, node, key) => transformProps.has(key) ? getTransformRender(element, node, key) : key.startsWith("origin") ? sharedRender(node, "origin", () => () => {
+  element.style.transformOrigin = `${styleValue(node, "originX") ?? "50%"} ${styleValue(node, "originY") ?? "50%"} ${styleValue(node, "originZ") ?? 0}`;
+}) : getValueRender(element, node, key);
+const getValueRender = (element, node, key) => {
+  const isComposited = acceleratedValues.has(key);
+  return () => {
+    var _a, _b;
+    if (!isComposited) {
+      const value = (_a = node.values) == null ? void 0 : _a.get(key);
+      (value == null ? void 0 : value.isAnimating()) && ((_b = repaintHook.mark) == null ? void 0 : _b.call(repaintHook, element, value));
+    }
+    setStyle(element, key, styleValue(node, key));
+  };
+};
+const addStyleValue = (element, node, key, value) => node.set(key, value, getStyleRender(element, node, key));
+const readStyleValue = (element, key) => {
+  if (transformProps.has(key)) {
+    return readTransformValue(element, key);
+  }
+  const computedStyle = getComputedStyle(element);
+  const value = isCSSVar(key) ? computedStyle.getPropertyValue(key) : computedStyle[key];
+  return typeof value === "string" && value.trim() || 0;
+};
+function camelToDash(str) {
+  return str.replace(/([A-Z])/g, (match) => `-${match.toLowerCase()}`);
+}
+const cssStyleProperties = [
+  "transform",
+  "opacity",
+  "clipPath",
+  "filter",
+  "offsetDistance",
+  "offsetPath",
+  "offsetRotate",
+  "offsetAnchor"
+];
+function canSetAsProperty(element, name) {
+  if (!(name in element))
+    return false;
+  const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), name) || Object.getOwnPropertyDescriptor(element, name);
+  return descriptor && typeof descriptor.set === "function";
+}
+const getAttrRender = (element, { latestValues }, key, name = key) => {
+  const isProp = canSetAsProperty(element, name);
+  if (!isProp && (name.startsWith("data") || name.startsWith("aria"))) {
+    name = camelToDash(name);
+  }
+  const type = numberValueTypes[key] || numberValueTypes[name];
+  return isProp ? () => {
+    element[name] = getValueAsType(latestValues[key], numberValueTypes[key]);
+  } : () => {
+    const v = getValueAsType(latestValues[key], type);
+    if (v === null || v === void 0) {
+      element.removeAttribute(name);
+    } else {
+      element.setAttribute(name, String(v));
+    }
+  };
+};
+const isSVGStyle = (key) => transformProps.has(key) || key.startsWith("origin") || isCSSVar(key);
+const getSVGValueRender = (element, node, key) => {
+  const { latestValues } = node;
+  if (key.startsWith("path") && !transformProps.has(key)) {
+    return key === "pathOffset" ? () => {
+      element.setAttribute("pathLength", "1");
+      element.setAttribute("stroke-dashoffset", `${-latestValues.pathOffset}`);
+    } : sharedRender(node, "dash", () => () => {
+      const { pathLength = 1, pathSpacing } = latestValues;
+      element.setAttribute("pathLength", "1");
+      element.setAttribute("stroke-dasharray", `${pathLength} ${pathSpacing ?? 1 - Number(pathLength)}`);
+    });
+  }
+  if (key.startsWith("attr")) {
+    return getAttrRender(element, node, key, convertAttrKey(key));
+  }
+  if (key === "d") {
+    return () => {
+      var _a;
+      const d = (_a = latestValues.d) == null ? void 0 : _a.replace(/path\(|["')]/g, "");
+      d === void 0 ? element.removeAttribute(key) : element.setAttribute(key, d);
+    };
+  }
+  return (isSVGStyle(key) || key in element.style && !(key === "offset" && element.tagName === "stop") ? getStyleRender : getAttrRender)(element, node, key);
+};
+const addSVGValue = (element, node, key, value) => node.set(key, value, getSVGValueRender(element, node, key));
+const readSVGValue = (element, key) => {
+  var _a;
+  if (transformProps.has(key)) {
+    return ((_a = numberValueTypes[key]) == null ? void 0 : _a.default) || 0;
+  }
+  if (isCSSVar(key) || cssStyleProperties.includes(key)) {
+    return readStyleValue(element, key) || element.getAttribute(camelToDash(key)) || 0;
+  }
+  key = convertAttrKey(key);
+  return element.getAttribute(camelToDash(key)) ?? element.getAttribute(key) ?? void 0;
+};
+function convertAttrKey(key) {
+  return key.replace(/^attr([A-Z])/, (_, firstChar) => firstChar.toLowerCase());
+}
+function convertBoundingBoxToBox({ top, left, right, bottom }) {
+  return {
+    x: { min: left, max: right },
+    y: { min: top, max: bottom }
+  };
+}
+function convertBoxToBoundingBox({ x, y }) {
+  return { top: y.min, right: x.max, bottom: y.max, left: x.min };
+}
+function transformBoxPoints(point, transformPoint) {
+  if (!transformPoint)
+    return point;
+  const topLeft = transformPoint({ x: point.left, y: point.top });
+  const bottomRight = transformPoint({ x: point.right, y: point.bottom });
+  return {
+    top: topLeft.y,
+    left: topLeft.x,
+    bottom: bottomRight.y,
+    right: bottomRight.x
+  };
+}
+function measureViewportBox(instance, transformPoint) {
+  return convertBoundingBoxToBox(transformBoxPoints(instance.getBoundingClientRect(), transformPoint));
+}
+const microtaskBatcher = /* @__PURE__ */ createRenderBatcher(queueMicrotask, false);
+const microtask = /* @__PURE__ */ (() => microtaskBatcher.schedule)();
+const scaleCorrectors = {};
+function resolveMotionValue(value) {
+  return isMotionValue(value) ? value.get() : value;
+}
+function addDomEvent(target, eventName, handler, options = { passive: true }) {
+  target.addEventListener(eventName, handler, options);
+  return () => target.removeEventListener(eventName, handler, options);
+}
+const rootProjectionNode = {
+  current: void 0
+};
+const prefersReducedMotion = { current: null };
+const hasReducedMotionListener = { current: false };
+const isBrowser = typeof window !== "undefined";
+function initPrefersReducedMotion() {
+  hasReducedMotionListener.current = true;
+  if (!isBrowser)
+    return;
+  if (window.matchMedia) {
+    const motionMediaQuery = window.matchMedia("(prefers-reduced-motion)");
+    const setReducedMotionPreferences = () => prefersReducedMotion.current = motionMediaQuery.matches;
+    motionMediaQuery.addEventListener("change", setReducedMotionPreferences);
+    setReducedMotionPreferences();
+  } else {
+    prefersReducedMotion.current = false;
+  }
+}
+const isPrimaryPointer = (event) => {
+  if (event.pointerType === "mouse") {
+    return typeof event.button !== "number" || event.button <= 0;
+  } else {
+    return event.isPrimary !== false;
+  }
+};
+function extractEventInfo(event) {
+  return {
+    point: {
+      x: event.pageX,
+      y: event.pageY
+    }
+  };
+}
+const addPointerInfo = (handler) => (event) => isPrimaryPointer(event) && handler(event, extractEventInfo(event));
+const isDragging = {
+  x: false,
+  y: false
+};
+function isDragActive() {
+  return isDragging.x || isDragging.y;
+}
+function setupGesture(elementOrSelector, options) {
+  const elements = resolveElements(elementOrSelector);
+  const gestureAbortController = new AbortController();
+  const eventOptions = {
+    passive: true,
+    ...options,
+    signal: gestureAbortController.signal
+  };
+  const cancel = addToScope(() => gestureAbortController.abort());
+  return [elements, eventOptions, cancel];
+}
+function isValidHover(event) {
+  return !(event.pointerType === "touch" || isDragActive());
+}
+function hover(elementOrSelector, onHoverStart, options = {}) {
+  onHoverStart = bindToScope(onHoverStart);
+  const [elements, eventOptions, cancel] = setupGesture(elementOrSelector, options);
+  elements.forEach((element) => {
+    let isPressed = false;
+    let deferredHoverEnd = false;
+    let hoverEndCallback;
+    const removePointerLeave = () => {
+      element.removeEventListener("pointerleave", onPointerLeave);
+    };
+    const endHover = (event) => {
+      if (hoverEndCallback) {
+        hoverEndCallback(event);
+        hoverEndCallback = void 0;
+      }
+      removePointerLeave();
+    };
+    const onPointerUp = (event) => {
+      isPressed = false;
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      if (deferredHoverEnd) {
+        deferredHoverEnd = false;
+        endHover(event);
+      }
+    };
+    const onPointerDown = () => {
+      isPressed = true;
+      window.addEventListener("pointerup", onPointerUp, eventOptions);
+      window.addEventListener("pointercancel", onPointerUp, eventOptions);
+    };
+    const onPointerLeave = (leaveEvent) => {
+      if (leaveEvent.pointerType === "touch")
+        return;
+      if (isPressed) {
+        deferredHoverEnd = true;
+        return;
+      }
+      endHover(leaveEvent);
+    };
+    const onPointerEnter = (enterEvent) => {
+      if (!isValidHover(enterEvent))
+        return;
+      deferredHoverEnd = false;
+      const onHoverEnd = onHoverStart(element, enterEvent);
+      if (typeof onHoverEnd !== "function")
+        return;
+      hoverEndCallback = onHoverEnd;
+      element.addEventListener("pointerleave", onPointerLeave, eventOptions);
+    };
+    element.addEventListener("pointerenter", onPointerEnter, eventOptions);
+    element.addEventListener("pointerdown", onPointerDown, eventOptions);
+  });
+  return cancel;
+}
+const isNodeOrChild = (parent, child) => {
+  if (!child) {
+    return false;
+  } else if (parent === child) {
+    return true;
+  } else {
+    return isNodeOrChild(parent, child.parentElement);
+  }
+};
+const keyboardAccessibleElements = /* @__PURE__ */ new Set([
+  "BUTTON",
+  "INPUT",
+  "SELECT",
+  "TEXTAREA",
+  "A"
+]);
+function isElementKeyboardAccessible(element) {
+  return keyboardAccessibleElements.has(element.tagName) || element.isContentEditable === true;
+}
+const isPressing = /* @__PURE__ */ new WeakSet();
+function filterEvents(callback) {
+  return (event) => {
+    if (event.key !== "Enter")
+      return;
+    callback(event);
+  };
+}
+function firePointerEvent(target, type) {
+  target.dispatchEvent(new PointerEvent("pointer" + type, { isPrimary: true, bubbles: true }));
+}
+const enableKeyboardPress = (element, eventOptions) => {
+  let isKeyPressing = false;
+  const handleKeydown = filterEvents(() => {
+    if (isKeyPressing || isPressing.has(element))
+      return;
+    isKeyPressing = true;
+    firePointerEvent(element, "down");
+  });
+  const handleKeyup = filterEvents(() => {
+    if (!isKeyPressing)
+      return;
+    isKeyPressing = false;
+    firePointerEvent(element, "up");
+  });
+  element.addEventListener("keydown", handleKeydown, eventOptions);
+  element.addEventListener("keyup", handleKeyup, eventOptions);
+  element.addEventListener("blur", () => {
+    element.removeEventListener("keydown", handleKeydown);
+    element.removeEventListener("keyup", handleKeyup);
+    if (isKeyPressing)
+      firePointerEvent(element, "cancel");
+  }, { ...eventOptions, once: true });
+};
+function isValidPressEvent(event) {
+  return isPrimaryPointer(event) && !isDragActive();
+}
+const claimedPointerDownEvents = /* @__PURE__ */ new WeakSet();
+const sequenceSlop = 100;
+const holdSlop = 8;
+const exceeds = (a, b, max) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > max;
+const preventDefault = (event) => event.preventDefault();
+function press$1(targetOrSelector, onPressStart, options = {}) {
+  onPressStart = bindToScope(onPressStart);
+  const [targets, eventOptions, cancelEvents] = setupGesture(targetOrSelector, options);
+  const sequences = /* @__PURE__ */ new WeakMap();
+  const startPress = (startEvent) => {
+    var _a;
+    const target = startEvent.currentTarget;
+    if (!isValidPressEvent(startEvent))
+      return;
+    if (claimedPointerDownEvents.has(startEvent))
+      return;
+    if (options.stopPropagation) {
+      claimedPointerDownEvents.add(startEvent);
+    }
+    const { count: presses = 1, countTimeout = 0.3, hold: hold2 = 0, repeat } = options;
+    const downTime = time.now();
+    const holdTime = /* @__PURE__ */ secondsToMilliseconds(hold2);
+    const timeout = /* @__PURE__ */ secondsToMilliseconds(countTimeout);
+    let previous = sequences.get(target);
+    if (previous == null ? void 0 : previous.expire(exceeds(previous.event, startEvent, sequenceSlop))) {
+      previous = void 0;
+    } else if (previous) {
+      cancelFrame(previous.expire);
+      sequences.delete(target);
+    }
+    const count = previous ? previous.count + 1 : 1;
+    const isFinal = count >= presses;
+    const isHeld2 = isFinal && (hold2 || repeat);
+    let isActive = !hold2;
+    let repeats = 0;
+    let handlers;
+    isPressing.add(target);
+    if (previous) {
+      handlers = previous.handlers;
+    } else {
+      const result = onPressStart(target, startEvent);
+      handlers = typeof result === "function" ? { onComplete: result } : result || {};
+    }
+    isFinal && isActive && ((_a = handlers.onActive) == null ? void 0 : _a.call(handlers));
+    const repeatTime = /* @__PURE__ */ secondsToMilliseconds(repeat);
+    let length = holdTime || repeatTime;
+    let cycleEnd = downTime + length;
+    let isCycleStart = true;
+    const tick = () => {
+      var _a2, _b, _c;
+      if (eventOptions.signal.aborted)
+        return cancelFrame(tick);
+      let progress2 = Math.min(1 - (cycleEnd - time.now()) / length, 1);
+      if (isCycleStart && progress2 < 1)
+        progress2 = 0;
+      isCycleStart = false;
+      (_a2 = handlers.onHold) == null ? void 0 : _a2.call(handlers, progress2);
+      if (progress2 < 1)
+        return;
+      if (isActive) {
+        (_b = handlers.onRepeat) == null ? void 0 : _b.call(handlers, ++repeats);
+      } else {
+        isActive = true;
+        (_c = handlers.onActive) == null ? void 0 : _c.call(handlers);
+      }
+      if (repeat) {
+        isCycleStart = true;
+        cycleEnd += length = repeatTime;
+      } else {
+        cancelFrame(tick);
+      }
+    };
+    const endEventOptions = { ...eventOptions, capture: true };
+    const onPointerEnd = (endEvent, success) => {
+      var _a2;
+      if (!isPrimaryPointer(endEvent))
+        return;
+      window.removeEventListener("pointerup", onPointerUp, endEventOptions);
+      window.removeEventListener("pointercancel", onPointerCancel, endEventOptions);
+      window.removeEventListener("pointermove", onPointerMove, endEventOptions);
+      target.removeEventListener("contextmenu", preventDefault);
+      cancelFrame(tick);
+      isPressing.delete(target);
+      if (isDragActive())
+        success = false;
+      if (success && !isFinal) {
+        const end = time.now();
+        const expire = (force) => {
+          var _a3;
+          const isAborted = eventOptions.signal.aborted;
+          if (isAborted || force === true || time.now() - end > timeout) {
+            cancelFrame(expire);
+            sequences.delete(target);
+            isAborted || ((_a3 = handlers.onComplete) == null ? void 0 : _a3.call(handlers, endEvent, { success: false }));
+            return true;
+          }
+        };
+        sequences.set(target, {
+          count,
+          event: startEvent,
+          handlers,
+          expire
+        });
+        frame.update(expire, true);
+      } else {
+        (_a2 = handlers.onComplete) == null ? void 0 : _a2.call(handlers, endEvent, {
+          success: success && isActive
+        });
+      }
+    };
+    const onPointerUp = (upEvent) => {
+      onPointerEnd(upEvent, target === window || target === document || options.useGlobalTarget || isNodeOrChild(target, upEvent.target));
+    };
+    const onPointerCancel = (cancelEvent) => {
+      onPointerEnd(cancelEvent, false);
+    };
+    const onPointerMove = (moveEvent) => {
+      if (isPrimaryPointer(moveEvent) && ((repeat || !isActive) && exceeds(startEvent, moveEvent, holdSlop) || presses > 1 && isDragActive())) {
+        onPointerCancel(moveEvent);
+      }
+    };
+    window.addEventListener("pointerup", onPointerUp, endEventOptions);
+    window.addEventListener("pointercancel", onPointerCancel, endEventOptions);
+    if (isHeld2 || presses > 1) {
+      window.addEventListener("pointermove", onPointerMove, endEventOptions);
+    }
+    if (isHeld2) {
+      frame.update(tick, true);
+      target.addEventListener("contextmenu", preventDefault, {
+        ...eventOptions,
+        passive: false
+      });
+    }
+  };
+  targets.forEach((target) => {
+    const pointerDownTarget = options.useGlobalTarget ? window : target;
+    pointerDownTarget.addEventListener("pointerdown", startPress, eventOptions);
+    if (isHTMLElement(target)) {
+      target.addEventListener("focus", () => enableKeyboardPress(target, eventOptions), eventOptions);
+      if (!isElementKeyboardAccessible(target) && !target.hasAttribute("tabindex")) {
+        target.tabIndex = 0;
+      }
+    }
+  });
+  return cancelEvents;
+}
+let featureDefinitions = {};
+function setFeatureDefinitions(definitions) {
+  featureDefinitions = definitions;
+}
+function getFeatureDefinitions() {
+  return featureDefinitions;
+}
+function isAnimationControls(v) {
+  return v !== null && typeof v === "object" && typeof v.start === "function";
+}
+function isVariantLabel(v) {
+  return typeof v === "string" || Array.isArray(v);
+}
+const variantPriorityOrder = [
+  "animate",
+  "whileInView",
+  "whileFocus",
+  "whileHover",
+  "whileTap",
+  "whileDrag",
+  "whilePinch",
+  "exit"
+];
+const variantProps = /* @__PURE__ */ ["initial"].concat(variantPriorityOrder);
+function isControllingVariants(props) {
+  if (isAnimationControls(props.animate))
+    return true;
+  for (let i = 0; i < variantProps.length; i++) {
+    if (isVariantLabel(props[variantProps[i]])) {
+      return true;
+    }
+  }
+  return false;
+}
+function isVariantNode(props) {
+  return Boolean(isControllingVariants(props) || props.variants);
+}
+function updateMotionValuesFromProps(element, next, prev) {
+  for (const key in next) {
+    const nextValue = next[key];
+    const prevValue = prev[key];
+    if (isMotionValue(nextValue)) {
+      element.addValue(key, nextValue);
+    } else if (isMotionValue(prevValue)) {
+      element.addValue(key, motionValue(nextValue, { owner: element }));
+    } else if (prevValue !== nextValue) {
+      if (element.hasValue(key)) {
+        const existingValue = element.getValue(key);
+        if (existingValue.liveStyle === true) {
+          existingValue.jump(nextValue);
+        } else if (!existingValue.hasAnimated) {
+          existingValue.set(nextValue);
+        }
+      } else {
+        const latestValue = element.getStaticValue(key);
+        element.addValue(key, motionValue(latestValue !== void 0 ? latestValue : nextValue, { owner: element }));
+      }
+    }
+  }
+  for (const key in prev) {
+    if (next[key] === void 0)
+      element.removeValue(key);
+  }
+  return next;
+}
+const propEventHandlers = [
+  "AnimationStart",
+  "AnimationComplete",
+  "Update",
+  "BeforeLayoutMeasure",
+  "LayoutMeasure",
+  "LayoutAnimationStart",
+  "LayoutAnimationComplete"
+];
+class VisualElement extends MotionNode {
+  /**
+   * This method takes React props and returns found MotionValues. For example, HTML
+   * MotionValues will be found within the style prop, whereas for Three.js within attribute arrays.
+   *
+   * This isn't an abstract method as it needs calling in the constructor, but it is
+   * intended to be one.
+   */
+  scrapeMotionValuesFromProps(_props, _prevProps, _visualElement) {
+    return {};
+  }
+  constructor({ parent, props, presenceContext, reducedMotionConfig, skipAnimations, blockInitialAnimation, visualState }, options = {}) {
+    super();
+    this.children = /* @__PURE__ */ new Set();
+    this.shouldReduceMotion = null;
+    this.shouldSkipAnimations = false;
+    this.features = {};
+    this.prevMotionValues = {};
+    this.events = {};
+    this.propEventSubscriptions = {};
+    this.scheduleRender = () => {
+      if (!this.current)
+        return;
+      this.requestFlush();
+      this.isAllPending = true;
+    };
+    this.notifyUpdate = () => this.notify("Update", this.latestValues);
+    this.renderNow = () => this.render();
+    const { latestValues, motionValues } = visualState;
+    this.latestValues = latestValues;
+    this.baseTarget = { ...latestValues };
+    this.initialValues = props.initial ? { ...latestValues } : {};
+    this.parent = parent;
+    this.props = props;
+    this.presenceContext = presenceContext;
+    this.depth = parent ? parent.depth + 1 : 0;
+    this.reducedMotionConfig = reducedMotionConfig;
+    this.skipAnimationsConfig = skipAnimations;
+    this.options = options;
+    this.blockInitialAnimation = Boolean(blockInitialAnimation);
+    this.isControllingVariants = isControllingVariants(props);
+    this.isVariantNode = isVariantNode(props);
+    if (this.isVariantNode) {
+      this.variantChildren = /* @__PURE__ */ new Set();
+    }
+    this.manuallyAnimateOnMount = Boolean(parent && parent.current);
+    const initialMotionValues = this.scrapeMotionValuesFromProps(props, {}, this);
+    for (const key in initialMotionValues) {
+      const value = initialMotionValues[key];
+      if (key !== "willChange" && latestValues[key] !== void 0 && isMotionValue(value)) {
+        motionValues && value.get() !== motionValues[key] ? latestValues[key] = value.get() : value.set(latestValues[key]);
+      }
+    }
+  }
+  mount(instance) {
+    var _a, _b, _c, _d;
+    const presence = this.presenceContext;
+    if (this.hasBeenMounted && (presence == null ? void 0 : presence.isPresent) !== false && !(presence == null ? void 0 : presence.keepValuesOnRemount)) {
+      for (const key in this.initialValues) {
+        (_a = this.values.get(key)) == null ? void 0 : _a.jump(this.initialValues[key]);
+        this.latestValues[key] = this.initialValues[key];
+      }
+    }
+    this.current = instance;
+    nodeStore.set(instance, this);
+    ((_b = this.projection) == null ? void 0 : _b.instance) || ((_c = this.projection) == null ? void 0 : _c.mount(instance));
+    if (this.isVariantNode && !this.isControllingVariants) {
+      let node = this;
+      do
+        node = node.props.inherit !== false && node.parent;
+      while (node && !node.isVariantNode);
+      if (node) {
+        const { variantChildren } = node;
+        variantChildren.add(this);
+        this.removeFromVariantTree = () => variantChildren.delete(this);
+      }
+    }
+    this.values.forEach((value, key) => this.bindValue(key, value));
+    this.hasBeenMounted && this.scheduleRender();
+    const { reducedMotionConfig } = this;
+    this.shouldReduceMotion = reducedMotionConfig !== "never" && (reducedMotionConfig === "always" || (hasReducedMotionListener.current || initPrefersReducedMotion(), prefersReducedMotion.current));
+    this.shouldSkipAnimations = this.skipAnimationsConfig ?? false;
+    (_d = this.parent) == null ? void 0 : _d.addChild(this);
+    this.update(this.props, this.presenceContext);
+    this.hasBeenMounted = true;
+  }
+  unmount() {
+    var _a, _b, _c;
+    (_a = this.projection) == null ? void 0 : _a.unmount();
+    cancelFrame(this.notifyUpdate);
+    for (const key in this.bindings) {
+      const binding = this.bindings[key];
+      binding && this.stop(binding);
+    }
+    this.bindings = {};
+    this.shared = void 0;
+    this.numPending = 0;
+    this.isAllPending = false;
+    (_b = this.removeFromVariantTree) == null ? void 0 : _b.call(this);
+    (_c = this.parent) == null ? void 0 : _c.removeChild(this);
+    for (const key in this.events) {
+      this.events[key].clear();
+    }
+    for (const key in this.features) {
+      const feature = this.features[key];
+      if (feature) {
+        feature.unmount();
+        feature.isMounted = false;
+      }
+    }
+    this.current = null;
+  }
+  addChild(child) {
+    this.children.add(child);
+    (this.enteringChildren || (this.enteringChildren = /* @__PURE__ */ new Set())).add(child);
+  }
+  removeChild(child) {
+    var _a;
+    this.children.delete(child);
+    (_a = this.enteringChildren) == null ? void 0 : _a.delete(child);
+  }
+  bindValue(key, value) {
+    const accelerate = value == null ? void 0 : value.accelerate;
+    if ((accelerate == null ? void 0 : accelerate.bind) && acceleratedValues.has(key) && this.current instanceof HTMLElement) {
+      this.unbind(key);
+      this.values.set(key, value);
+      const latest = value.get();
+      if (latest !== void 0)
+        this.latestValues[key] = latest;
+      this.bindings[key] = {
+        stop: accelerate.bind(this.current, key, accelerate)
+      };
+      return;
+    }
+    this.isSilent = true;
+    super.bindValue(key, value);
+    this.isSilent = false;
+    if (value && typeof window !== "undefined" && window.MotionCheckAppearSync) {
+      const binding = this.bindings[key];
+      if (binding) {
+        const { stop } = binding;
+        const removeSyncCheck = window.MotionCheckAppearSync(this, key, value);
+        binding.stop = () => {
+          stop == null ? void 0 : stop();
+          removeSyncCheck == null ? void 0 : removeSyncCheck();
+        };
+      }
+    }
+  }
+  hasValue(key) {
+    return this.values.has(key);
+  }
+  getStaticValue(key) {
+    return this.latestValues[key];
+  }
+  /**
+   * Set the latest value of a key without a motion value. It's written
+   * by the next render.
+   */
+  setStaticValue(key, value) {
+    this.latestValues[key] = value;
+  }
+  /**
+   * Keys that have a latest value but no motion value are bound when
+   * they're first rendered.
+   */
+  queueAll(test2) {
+    if (!test2) {
+      for (const key in this.latestValues) {
+        this.bindings[key] || this.bindValue(key);
+      }
+    }
+    super.queueAll(test2);
+  }
+  onChange(key) {
+    this.props.onUpdate && frame.preRender(this.notifyUpdate);
+    if (this.projection && transformProps.has(key)) {
+      this.projection.isTransformDirty = true;
+    }
+  }
+  sortNodePosition(other) {
+    if (!this.current || !other.current || !this.sortInstanceNodePosition || this.type !== other.type) {
+      return 0;
+    }
+    return this.sortInstanceNodePosition(this.current, other.current);
+  }
+  updateFeatures() {
+    let key = "animation";
+    for (key in featureDefinitions) {
+      const featureDefinition = featureDefinitions[key];
+      if (!featureDefinition)
+        continue;
+      const { isEnabled, Feature: FeatureConstructor } = featureDefinition;
+      if (!this.features[key] && FeatureConstructor && isEnabled(this.props)) {
+        this.features[key] = new FeatureConstructor(this);
+      }
+      if (this.features[key]) {
+        const feature = this.features[key];
+        if (feature.isMounted) {
+          feature.update();
+        } else {
+          feature.mount();
+          feature.isMounted = true;
+        }
+      }
+    }
+  }
+  /**
+   * Measure the current viewport box with or without transforms.
+   * Only measures axis-aligned boxes, rotate and skew must be manually
+   * removed with a re-render to work.
+   */
+  measureViewportBox() {
+    return this.current ? this.measureInstanceViewportBox(this.current, this.props) : createBox();
+  }
+  /**
+   * Update the provided props. Ensure any newly-added motion values are
+   * added to our map, old ones removed, and listeners updated.
+   */
+  update(props, presenceContext) {
+    var _a, _b, _c, _d;
+    const { transformTemplate, onUpdate } = this.props;
+    if ((props.transformTemplate || transformTemplate) && this.current) {
+      this.requestFlush();
+      this.queueAll();
+    }
+    if (props.transformTemplate && !transformTemplate || props.onUpdate && !onUpdate) {
+      (_a = transformGroups.get(this.current)) == null ? void 0 : _a.demote();
+    }
+    this.prevProps = this.props;
+    this.props = props;
+    this.prevPresenceContext = this.presenceContext;
+    this.presenceContext = presenceContext;
+    for (let i = 0; i < propEventHandlers.length; i++) {
+      const key = propEventHandlers[i];
+      const listener = props["on" + key];
+      (_c = (_b = this.propEventSubscriptions)[key]) == null ? void 0 : _c.call(_b);
+      this.propEventSubscriptions[key] = listener ? this.on(key, listener) : void 0;
+    }
+    this.prevMotionValues = updateMotionValuesFromProps(this, this.scrapeMotionValuesFromProps(props, this.prevProps || {}, this), this.prevMotionValues);
+    (_d = this.handleChildMotionValue) == null ? void 0 : _d.call(this);
+  }
+  getProps() {
+    return this.props;
+  }
+  /**
+   * Returns the variant definition with a given name.
+   */
+  getVariant(name) {
+    var _a;
+    return (_a = this.props.variants) == null ? void 0 : _a[name];
+  }
+  /**
+   * Returns the defined default transition on this component.
+   */
+  getDefaultTransition() {
+    return this.props.transition;
+  }
+  getTransformPagePoint() {
+    return this.props.transformPagePoint;
+  }
+  getValue(key, defaultValue) {
+    var _a;
+    return ((_a = this.props.values) == null ? void 0 : _a[key]) || super.getValue(key, defaultValue);
+  }
+  /**
+   * If we're trying to animate to a previously unencountered value,
+   * we need to check for it in our state and as a last resort read it
+   * directly from the instance (which might have performance implications).
+   */
+  readValue(key, target) {
+    let value = this.latestValues[key] !== void 0 || !this.current ? this.latestValues[key] : this.getBaseTargetFromProps(this.props, key) ?? this.readValueFromInstance(this.current, key, this.options);
+    if (value !== void 0 && value !== null) {
+      if (typeof value === "string" && (isNumericalString(value) || isZeroValueString(value))) {
+        value = parseFloat(value);
+      } else if (
+        /**
+         * If the value as read isn't animatable (e.g. "none") but
+         * the target is, derive an animatable none from the target.
+         * A value is animatable if it's a number or contains a
+         * number or color, which is cheaper to check than trying
+         * every value type in turn.
+         */
+        typeof value !== "number" && !complex.test(value) && complex.test(target)
+      ) {
+        value = getAnimatableNone(key, target);
+      }
+      this.setBaseTarget(key, isMotionValue(value) ? value.get() : value);
+    }
+    return isMotionValue(value) ? value.get() : value;
+  }
+  /**
+   * Set the base target to later animate back to. This is currently
+   * only hydrated on creation and when we first read a value.
+   */
+  setBaseTarget(key, value) {
+    this.baseTarget[key] = value;
+  }
+  on(eventName, callback) {
+    return (this.events[eventName] || (this.events[eventName] = new SubscriptionManager())).add(callback);
+  }
+  notify(eventName, ...args) {
+    var _a;
+    (_a = this.events[eventName]) == null ? void 0 : _a.notify(...args);
+  }
+  scheduleRenderMicrotask() {
+    microtask.render(this.renderNow);
+  }
+}
+class DOMVisualElement extends VisualElement {
+  /**
+   * Declared rather than implicit, as the implicit constructor compiles
+   * to super(...arguments), which is slow to run per element.
+   */
+  constructor(options, renderOptions) {
+    super(options, renderOptions);
+    this.KeyframeResolver = DOMKeyframesResolver;
+  }
+  sortInstanceNodePosition(a, b) {
+    return a.compareDocumentPosition(b) & 2 ? 1 : -1;
+  }
+  getBaseTargetFromProps(props, key) {
+    const style2 = props.style;
+    return style2 ? style2[key] : void 0;
+  }
+  /**
+   * A transformTemplate is called even when no transform is set.
+   */
+  queueAll(test2) {
+    super.queueAll(test2);
+    this.props.transformTemplate && this.queue(getTransformRender(this.current, this));
+  }
+  /**
+   * Projection styles are written over the values, after any of them
+   * is written.
+   */
+  flush() {
+    var _a, _b;
+    (_a = this.projection) == null ? void 0 : _a.prepareFlush(this);
+    super.flush();
+    this.current && ((_b = this.projection) == null ? void 0 : _b.applyProjectionStyles(this.current.style, this.props.style));
+  }
+  handleChildMotionValue() {
+    if (this.childSubscription) {
+      this.childSubscription();
+      delete this.childSubscription;
+    }
+    const { children } = this.props;
+    if (isMotionValue(children)) {
+      this.childSubscription = children.on("change", (latest) => {
+        if (this.current) {
+          this.current.textContent = `${latest}`;
+        }
+      });
+    }
+  }
+}
+class Feature {
+  constructor(node) {
+    this.isMounted = false;
+    this.node = node;
+  }
+  update() {
+  }
+}
+function isForcedMotionValue(key, { layout, layoutId }) {
+  return transformProps.has(key) || key.startsWith("origin") || (layout || layoutId !== void 0) && (!!scaleCorrectors[key] || key === "opacity");
+}
+function scrapeMotionValuesFromProps$1(props, prevProps, visualElement) {
+  var _a;
+  const style2 = props.style;
+  const prevStyle = prevProps == null ? void 0 : prevProps.style;
+  const newValues = {};
+  if (!style2)
+    return newValues;
+  for (const key in style2) {
+    if (isMotionValue(style2[key]) || prevStyle && isMotionValue(prevStyle[key]) || isForcedMotionValue(key, props) || ((_a = visualElement == null ? void 0 : visualElement.getValue(key)) == null ? void 0 : _a.liveStyle) !== void 0) {
+      newValues[key] = style2[key];
+    }
+  }
+  return newValues;
+}
+function getComputedStyle$1(element) {
+  return window.getComputedStyle(element);
+}
+class HTMLVisualElement extends DOMVisualElement {
+  /**
+   * Declared rather than implicit, as the implicit constructor compiles
+   * to super(...arguments), which is slow to run per element.
+   */
+  constructor(options, renderOptions) {
+    super(options, renderOptions);
+    this.type = "html";
+    this.bind = addStyleValue;
+  }
+  mount(instance) {
+    super.mount(instance);
+  }
+  readValueFromInstance(instance, key) {
+    var _a;
+    if (transformProps.has(key)) {
+      return ((_a = this.projection) == null ? void 0 : _a.isProjecting) ? defaultTransformValue(key) : readTransformValue(instance, key);
+    } else {
+      const computedStyle = getComputedStyle$1(instance);
+      const value = (isCSSVariableName(key) ? computedStyle.getPropertyValue(key) : computedStyle[key]) || 0;
+      return typeof value === "string" ? value.trim() : value;
+    }
+  }
+  measureInstanceViewportBox(instance, { transformPagePoint }) {
+    return measureViewportBox(instance, transformPagePoint);
+  }
+  scrapeMotionValuesFromProps(props, prevProps, visualElement) {
+    return scrapeMotionValuesFromProps$1(props, prevProps, visualElement);
+  }
+}
+function scrapeMotionValuesFromProps(props, prevProps, visualElement) {
+  const newValues = scrapeMotionValuesFromProps$1(props, prevProps, visualElement);
+  for (const key in props) {
+    if (key !== "children" && (isMotionValue(props[key]) || isMotionValue(prevProps[key]))) {
+      const targetKey = transformPropOrder.indexOf(key) !== -1 ? "attr" + key.charAt(0).toUpperCase() + key.substring(1) : key;
+      newValues[targetKey] = props[key];
+    }
+  }
+  return newValues;
+}
+class SVGVisualElement extends DOMVisualElement {
+  /**
+   * Declared rather than implicit, as the implicit constructor compiles
+   * to super(...arguments), which is slow to run per element.
+   */
+  constructor(options, renderOptions) {
+    super(options, renderOptions);
+    this.type = "svg";
+    this.measureInstanceViewportBox = createBox;
+    this.bind = addSVGValue;
+  }
+  getBaseTargetFromProps(props, key) {
+    return transformProps.has(key) ? super.getBaseTargetFromProps(props, key) ?? defaultTransformValue(key) : props[key];
+  }
+  /**
+   * An independent transform's origin is never read from the DOM, so it
+   * starts from its latest or default value and renders on mount.
+   */
+  getDefaultValue(key) {
+    return transformProps.has(key) ? this.latestValues[key] ?? defaultTransformValue(key) : void 0;
+  }
+  readValueFromInstance(instance, key) {
+    return readSVGValue(instance, key);
+  }
+  scrapeMotionValuesFromProps(props, prevProps, visualElement) {
+    return scrapeMotionValuesFromProps(props, prevProps, visualElement);
+  }
+}
+function shallowCompare(next, prev) {
+  if (!Array.isArray(prev))
+    return false;
+  const prevLength = prev.length;
+  if (prevLength !== next.length)
+    return false;
+  for (let i = 0; i < prevLength; i++) {
+    if (prev[i] !== next[i])
+      return false;
+  }
+  return true;
+}
+const reversePriorityOrder = /* @__PURE__ */ (() => [...variantPriorityOrder].reverse())();
+const empty = {};
+const getOutTransition = (transition) => (transition == null ? void 0 : transition.out) === true ? transition : transition == null ? void 0 : transition.out;
+function createAnimationState(visualElement) {
+  let animate = (animations) => Promise.all(animations.map(({ animation, options }) => animateVisualElement(visualElement, animation, options)));
+  let state = createState();
+  let isInitialRender = true;
+  let wasReset = false;
+  function animateChanges(changedActiveType) {
+    var _a;
+    const { props, parent, manuallyAnimateOnMount } = visualElement;
+    const { initial: initial2 } = props;
+    const isMounting = isInitialRender || wasReset;
+    const animations = [];
+    const resolveInitial = (definition = initial2) => {
+      var _a2;
+      return typeof definition !== "boolean" && resolveVariant(visualElement, Array.isArray(definition) ? definition[0] : definition, (_a2 = visualElement.presenceContext) == null ? void 0 : _a2.custom) || void 0;
+    };
+    let removedKeys;
+    let encounteredKeys = {};
+    let removedVariantIndex = Infinity;
+    let source = visualElement;
+    do
+      source = source.props.inherit !== false && source.parent;
+    while (source && !source.isControllingVariants);
+    const initialOut = isMounting && getOutTransition((_a = resolveInitial(initial2 ?? (source && source.props.initial))) == null ? void 0 : _a.transition);
+    reversePriorityOrder.forEach((type, i) => {
+      var _a2, _b;
+      const typeState = state[type];
+      const ownProp = props[type];
+      const inheritedProp = source && source.props[type];
+      const prop = ownProp !== void 0 ? ownProp : isVariantLabel(inheritedProp) || inheritedProp === false ? inheritedProp : void 0;
+      const propIsVariant = isVariantLabel(prop);
+      const activeDelta = type === changedActiveType ? typeState.isActive : null;
+      const isInherited = propIsVariant && ownProp === void 0 && !(isMounting && manuallyAnimateOnMount);
+      typeState.protectedKeys = encounteredKeys;
+      if (!typeState.isActive && activeDelta === null || !prop && !typeState.prevProp || isAnimationControls(prop) || typeof prop === "boolean") {
+        return;
+      }
+      if (activeDelta === false)
+        removedVariantIndex = i;
+      if (type === "exit" && typeState.isActive && activeDelta !== true) {
+        encounteredKeys = {
+          ...encounteredKeys,
+          ...typeState.prevResolvedValues
+        };
+        return;
+      }
+      const variantDidChange = checkVariantsDidChange(typeState.prevProp, prop);
+      let shouldAnimateType = variantDidChange || propIsVariant && (activeDelta && !isInherited || i > removedVariantIndex);
+      let handledRemovedValues = false;
+      const definitionList = Array.isArray(prop) ? prop : [prop];
+      const resolvedValues = {};
+      let out;
+      if (activeDelta !== false) {
+        for (const definition of definitionList) {
+          const { transition, transitionEnd, ...target } = resolveVariant(visualElement, definition, getTypeCustom(visualElement, type)) || {};
+          Object.assign(resolvedValues, target, transitionEnd);
+          out = getOutTransition(transition) || out;
+        }
+      }
+      const { prevResolvedValues } = typeState;
+      typeState.protectedKeys = { ...encounteredKeys };
+      for (const key in { ...prevResolvedValues, ...resolvedValues }) {
+        if (key in encounteredKeys)
+          continue;
+        const next = resolvedValues[key];
+        const prev = prevResolvedValues[key];
+        const valueHasChanged = Array.isArray(next) && Array.isArray(prev) ? !shallowCompare(next, prev) || variantDidChange : next !== prev;
+        let outTransition;
+        if (valueHasChanged && (next === void 0 || next === null)) {
+          removedKeys || (removedKeys = /* @__PURE__ */ new Map());
+          removedKeys.has(key) || removedKeys.set(key, typeState.prevOut);
+        } else if (valueHasChanged || next !== void 0 && (removedKeys == null ? void 0 : removedKeys.has(key))) {
+          shouldAnimateType = true;
+          outTransition = (removedKeys == null ? void 0 : removedKeys.get(key)) || initialOut;
+          if (removedKeys == null ? void 0 : removedKeys.delete(key))
+            handledRemovedValues = true;
+          typeState.needsAnimating[key] = true;
+          const motionValue2 = visualElement.getValue(key);
+          if (motionValue2)
+            motionValue2.liveStyle = false;
+        } else {
+          typeState.protectedKeys[key] = true;
+        }
+        typeState.out[key] = outTransition;
+      }
+      typeState.prevProp = prop;
+      typeState.prevResolvedValues = resolvedValues;
+      typeState.prevOut = out;
+      if (typeState.isActive) {
+        encounteredKeys = { ...encounteredKeys, ...resolvedValues };
+      }
+      if (shouldAnimateType && (!(isInherited && variantDidChange) || handledRemovedValues)) {
+        for (const animation of definitionList) {
+          const options = { type };
+          if (typeof animation === "string" && isMounting && manuallyAnimateOnMount && (parent == null ? void 0 : parent.enteringChildren)) {
+            const delayChildren = (_b = (_a2 = resolveVariant(parent, animation)) == null ? void 0 : _a2.transition) == null ? void 0 : _b.delayChildren;
+            options.delay = calcChildStagger(parent.enteringChildren, visualElement, delayChildren);
+          }
+          animations.push({ animation, options });
+        }
+      }
+    });
+    if (removedKeys == null ? void 0 : removedKeys.size) {
+      const fallbackAnimation = {};
+      const resolvedInitial = resolveInitial();
+      let fallbackTransition = resolvedInitial == null ? void 0 : resolvedInitial.transition;
+      removedKeys.forEach((outTransition, key) => {
+        if (outTransition) {
+          fallbackTransition = {
+            ...fallbackTransition || visualElement.getDefaultTransition(),
+            [key]: outTransition
+          };
+        }
+        const motionValue2 = visualElement.getValue(key);
+        if (motionValue2)
+          motionValue2.liveStyle = true;
+        const fromInitial = resolvedInitial && !Array.isArray(initial2) ? resolvedInitial[key] : void 0;
+        const fromProps = visualElement.getBaseTargetFromProps(props, key);
+        fallbackAnimation[key] = (fromInitial !== void 0 ? fromInitial : fromProps !== void 0 && !isMotionValue(fromProps) ? fromProps : visualElement.initialValues[key] === void 0 ? visualElement.baseTarget[key] : void 0) ?? null;
+      });
+      if (fallbackTransition) {
+        fallbackAnimation.transition = fallbackTransition;
+      }
+      animations.push({ animation: fallbackAnimation });
+    }
+    const blockAnimation = isMounting && visualElement.blockInitialAnimation || isInitialRender && !manuallyAnimateOnMount && (props.initial === false || props.initial === props.animate);
+    isInitialRender = wasReset = false;
+    return !blockAnimation && animations.length ? animate(animations) : Promise.resolve();
+  }
+  function setActive(type, isActive) {
+    var _a;
+    if (state[type].isActive === isActive)
+      return Promise.resolve();
+    (_a = visualElement.variantChildren) == null ? void 0 : _a.forEach((child) => {
+      var _a2;
+      return (_a2 = child.animationState) == null ? void 0 : _a2.setActive(type, isActive);
+    });
+    state[type].isActive = isActive;
+    const animations = animateChanges(type);
+    for (const key in state) {
+      state[key].protectedKeys = empty;
+    }
+    return animations;
+  }
+  return {
+    animateVisualElement,
+    setTarget,
+    animateChanges,
+    setActive,
+    /**
+     * Allows tests to inject a mocked animate function.
+     * @internal
+     */
+    setAnimateFunction: (makeAnimator) => {
+      animate = makeAnimator(visualElement);
+    },
+    getState: () => state,
+    reset: () => {
+      state = createState();
+      wasReset = true;
+    }
+  };
+}
+function checkVariantsDidChange(prev, next) {
+  if (typeof next === "string") {
+    return next !== prev;
+  } else if (Array.isArray(next)) {
+    return !shallowCompare(next, prev);
+  }
+  return false;
+}
+function createState() {
+  const state = {};
+  for (const type of variantPriorityOrder) {
+    state[type] = {
+      isActive: type === "animate",
+      protectedKeys: empty,
+      needsAnimating: {},
+      prevResolvedValues: empty,
+      out: {}
+    };
+  }
+  return state;
+}
+const styleTarget = {
+  setProperty(name, value) {
+    this[name] = value;
+  }
+};
+function buildVisualProps(getRender, latestValues, props, tagName) {
+  const attrs = {};
+  const element = {
+    style: Object.create(styleTarget),
+    attrs,
+    tagName,
+    ownerSVGElement: tagName && null,
+    /**
+     * A framework takes the dash attributes by their camel case
+     * names.
+     */
+    setAttribute: (name, value) => attrs[name.replace(/^stroke-d/, "strokeD")] = value,
+    removeAttribute: (name) => delete attrs[name]
+  };
+  const node = { latestValues, getProps: () => props };
+  for (const key in latestValues) {
+    const render = getRender(element, node, key);
+    render.shared || render();
+  }
+  props.transformTemplate && getTransformRender(element, node);
+  for (const name in node.shared)
+    node.shared[name]();
+  return element;
+}
+const getSVGRender = (element, node, key) => (element.tagName === "svg" ? key !== "viewBox" : cssStyleProperties.includes(key)) ? getStyleRender(element, node, key) : getSVGValueRender(element, node, key);
+let isInitialized = false;
+function isSet(name) {
+  return !!this[name];
+}
+function getInitializedFeatureDefinitions() {
+  if (isInitialized)
+    return getFeatureDefinitions();
+  const featureProps = {
+    animation: ["variants", ...variantPriorityOrder],
+    exit: ["exit"],
+    drag: ["drag", "dragControls"],
+    focus: ["whileFocus"],
+    hover: ["whileHover", "onHoverStart", "onHoverEnd"],
+    tap: ["whileTap", "onTap", "onTapStart", "onTapCancel"],
+    pan: ["onPan", "onPanStart", "onPanSessionStart", "onPanEnd"],
+    inView: ["whileInView", "onViewportEnter", "onViewportLeave"],
+    layout: ["layout", "layoutId"]
+  };
+  const initialFeatureDefinitions = {};
+  for (const key in featureProps) {
+    const propsList = featureProps[key];
+    initialFeatureDefinitions[key] = {
+      isEnabled: (props) => propsList.some(isSet, props)
+    };
+  }
+  setFeatureDefinitions(initialFeatureDefinitions);
+  isInitialized = true;
+  return initialFeatureDefinitions;
+}
+function loadFeatures(features) {
+  const featureDefinitions2 = getInitializedFeatureDefinitions();
+  for (const key in features) {
+    featureDefinitions2[key] = {
+      ...featureDefinitions2[key],
+      ...features[key]
+    };
+  }
+}
+let id = 0;
+class ExitAnimationFeature extends Feature {
+  constructor() {
+    super(...arguments);
+    this.id = id++;
+  }
+  update() {
+    var _a, _b;
+    const { presenceContext, animationState } = this.node;
+    if (!presenceContext || !animationState)
+      return;
+    this.stop || (this.stop = (_a = presenceContext.register) == null ? void 0 : _a.call(presenceContext, this.id, this.node));
+    const { isPresent, onExitComplete } = presenceContext;
+    if (isPresent === !this.exit)
+      return;
+    if (isPresent) {
+      if (this.exit === true) {
+        const { initial: initial2 } = this.node.getProps();
+        if (initial2 && !Array.isArray(initial2)) {
+          const { transition, transitionEnd, ...target } = resolveVariant(this.node, initial2) || {};
+          for (const key in target) {
+            (_b = this.node.getValue(key)) == null ? void 0 : _b.jump(target[key]);
+          }
+        }
+        this.node.blockInitialAnimation = false;
+        animationState.reset();
+        animationState.animateChanges();
+      } else {
+        animationState.setActive("exit", false);
+      }
+      this.exit = void 0;
+      return;
+    }
+    const exit = this.exit = animationState.setActive("exit", true);
+    if (onExitComplete) {
+      exit.then(() => {
+        if (this.exit !== exit)
+          return;
+        this.exit = true;
+        onExitComplete(this.id);
+      });
+    }
+  }
+  mount() {
+    this.update();
+  }
+  unmount() {
+    var _a;
+    (_a = this.stop) == null ? void 0 : _a.call(this);
+    this.stop = void 0;
+  }
+}
+let isLoaded = false;
+const loadExitFeature = () => {
+  if (isLoaded)
+    return;
+  isLoaded = true;
+  loadFeatures({ exit: { Feature: ExitAnimationFeature } });
+};
+const MotionConfigContext = /* @__PURE__ */ reactExports.createContext({
+  transformPagePoint: (p) => p,
+  isStatic: false,
+  reducedMotion: "never"
+});
+function setRef(ref, value) {
+  if (typeof ref === "function") {
+    return ref(value);
+  } else if (ref !== null && ref !== void 0) {
+    ref.current = value;
+  }
+}
+function composeRefs(...refs) {
+  return (node) => {
+    let hasCleanup = false;
+    const cleanups = refs.map((ref) => {
+      const cleanup = setRef(ref, node);
+      if (!hasCleanup && typeof cleanup === "function") {
+        hasCleanup = true;
+      }
+      return cleanup;
+    });
+    if (hasCleanup) {
+      return () => {
+        for (let i = 0; i < cleanups.length; i++) {
+          const cleanup = cleanups[i];
+          if (typeof cleanup === "function") {
+            cleanup();
+          } else {
+            setRef(refs[i], null);
+          }
+        }
+      };
+    }
+  };
+}
+function useComposedRefs(...refs) {
+  return reactExports.useCallback(composeRefs(...refs), refs);
+}
+const measureScale = (element) => {
+  const { width, height } = (element == null ? void 0 : element.getBoundingClientRect()) || {};
+  return [
+    width / (element == null ? void 0 : element.offsetWidth) || 1,
+    height / (element == null ? void 0 : element.offsetHeight) || 1
+  ];
+};
+const measurePoint = (element) => {
+  var _a;
+  let { left, top } = element.getBoundingClientRect();
+  let node = element;
+  while (node = node.parentElement || ((_a = node.parentNode) == null ? void 0 : _a.host)) {
+    const { scrollLeft, scrollTop } = node;
+    if (scrollLeft || scrollTop) {
+      const [x2, y2] = measureScale(node);
+      left += scrollLeft * x2;
+      top += scrollTop * y2;
+    }
+    if (getComputedStyle(node).position === "fixed")
+      break;
+  }
+  const [x, y] = measureScale(element.offsetParent);
+  return [left / x, top / y];
+};
+class PopChildMeasure extends reactExports.Component {
+  getSnapshotBeforeUpdate(prevProps) {
+    const element = this.props.getElement();
+    if (isHTMLElement(element) && prevProps.isPresent && !this.props.isPresent && this.props.pop !== false) {
+      const parent = element.offsetParent;
+      const parentWidth = isHTMLElement(parent) ? parent.offsetWidth || 0 : 0;
+      const parentHeight = isHTMLElement(parent) ? parent.offsetHeight || 0 : 0;
+      const computedStyle = getComputedStyle(element);
+      const size = this.props.sizeRef.current;
+      size.height = parseFloat(computedStyle.height);
+      size.width = parseFloat(computedStyle.width);
+      size.top = element.offsetTop;
+      size.left = element.offsetLeft;
+      size.right = parentWidth - size.width - size.left;
+      size.bottom = parentHeight - size.height - size.top;
+      size.direction = computedStyle.direction;
+      size.point = measurePoint(element);
+    }
+    return null;
+  }
+  /**
+   * Required with getSnapshotBeforeUpdate to stop React complaining.
+   */
+  componentDidUpdate() {
+  }
+  render() {
+    return this.props.children;
+  }
+}
+function PopChild({ children, isPresent, anchorX, anchorY, root: root2, pop: pop2, popNode }) {
+  var _a;
+  const id2 = reactExports.useId();
+  const ref = reactExports.useRef(null);
+  const size = reactExports.useRef({
+    width: 0,
+    height: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    direction: "ltr"
+  });
+  const { nonce } = reactExports.useContext(MotionConfigContext);
+  const childRef = pop2 !== false ? ((_a = children.props) == null ? void 0 : _a.ref) ?? (children == null ? void 0 : children.ref) : void 0;
+  const composedRef = useComposedRefs(ref, childRef);
+  const getElement = () => {
+    var _a2;
+    return ref.current || ((_a2 = popNode == null ? void 0 : popNode.current) == null ? void 0 : _a2.current);
+  };
+  const insertPopRule = (sheet) => {
+    const { width, height, top, left, right, bottom, direction } = size.current;
+    const isRTL = direction === "rtl";
+    const x = anchorX === "left" ? isRTL ? `right:${right}` : `left:${left}` : isRTL ? `left:${left}` : `right:${right}`;
+    const y = anchorY === "bottom" ? `bottom:${bottom}` : `top:${top}`;
+    sheet == null ? void 0 : sheet.insertRule(`[data-motion-pop-id="${id2}"]{position:absolute!important;width:${width}px!important;height:${height}px!important;${x}px!important;${y}px!important}`);
+  };
+  reactExports.useInsertionEffect(() => {
+    const { width, height } = size.current;
+    const element = getElement();
+    if (isPresent || !element)
+      return;
+    const wasInert = element.hasAttribute("inert");
+    const restoreInert = () => {
+      wasInert || element.removeAttribute("inert");
+    };
+    element.setAttribute("inert", "");
+    if (pop2 === false || !width || !height)
+      return restoreInert;
+    element.dataset.motionPopId = id2;
+    const doc = element.ownerDocument;
+    const style2 = doc.createElement("style");
+    if (nonce)
+      style2.nonce = nonce;
+    const parent = root2 ?? doc.head;
+    parent.appendChild(style2);
+    insertPopRule(style2.sheet);
+    let dx = 0;
+    let dy = 0;
+    microtask.setup(() => {
+      const [x, y] = measurePoint(element);
+      dx = size.current.point[0] - x;
+      dy = size.current.point[1] - y;
+    });
+    microtask.read(() => {
+      const { sheet } = style2;
+      if (!sheet || !dx && !dy)
+        return;
+      const s = size.current;
+      s.left += dx;
+      s.right -= dx;
+      s.top += dy;
+      s.bottom -= dy;
+      sheet.deleteRule(0);
+      insertPopRule(sheet);
+    });
+    return () => {
+      restoreInert();
+      element.removeAttribute("data-motion-pop-id");
+      if (parent.contains(style2)) {
+        parent.removeChild(style2);
+      }
+    };
+  }, [isPresent]);
+  return jsxRuntimeExports.jsx(PopChildMeasure, { isPresent, getElement, sizeRef: size, pop: pop2, children: pop2 === false ? children : reactExports.cloneElement(children, { ref: composedRef }) });
+}
+const PresenceChild = ({ children, initial: initial2, isPresent, onExitComplete, custom, presenceAffectsLayout, mode, anchorX, anchorY, root: root2 }) => {
+  loadExitFeature();
+  const presenceChildren = useConstant(newChildrenMap);
+  const id2 = reactExports.useId();
+  const popNode = reactExports.useRef();
+  const isPresentRef = reactExports.useRef(isPresent);
+  const onExitCompleteRef = reactExports.useRef(onExitComplete);
+  useIsomorphicLayoutEffect(() => {
+    isPresentRef.current = isPresent;
+    onExitCompleteRef.current = onExitComplete;
+  });
+  let isReusedContext = true;
+  let context = reactExports.useMemo(() => {
+    isReusedContext = false;
+    return {
+      id: id2,
+      initial: initial2,
+      isPresent,
+      custom,
+      onExitComplete: (childId) => {
+        presenceChildren.set(childId, true);
+        for (const isComplete of presenceChildren.values()) {
+          if (!isComplete)
+            return;
+        }
+        onExitComplete && onExitComplete();
+      },
+      register: (childId, node) => {
+        var _a, _b;
+        presenceChildren.set(childId, false);
+        if (node && ((_b = (_a = node.parent) == null ? void 0 : _a.presenceContext) == null ? void 0 : _b.id) !== id2) {
+          popNode.current = node;
+        }
+        return () => {
+          var _a2;
+          presenceChildren.delete(childId);
+          !isPresentRef.current && !presenceChildren.size && ((_a2 = onExitCompleteRef.current) == null ? void 0 : _a2.call(onExitCompleteRef));
+        };
+      }
+    };
+  }, [isPresent, presenceChildren, onExitComplete]);
+  if (presenceAffectsLayout && isReusedContext) {
+    context = { ...context };
+  }
+  reactExports.useMemo(() => {
+    presenceChildren.forEach((_, key) => presenceChildren.set(key, false));
+  }, [isPresent]);
+  reactExports.useEffect(() => {
+    !isPresent && !presenceChildren.size && onExitComplete && onExitComplete();
+  }, [isPresent]);
+  children = jsxRuntimeExports.jsx(PopChild, { pop: mode === "popLayout", isPresent, anchorX, anchorY, root: root2, popNode, children });
+  return jsxRuntimeExports.jsx(PresenceContext.Provider, { value: context, children });
+};
+function newChildrenMap() {
+  return /* @__PURE__ */ new Map();
+}
+function usePresence(subscribe = true) {
+  const context = reactExports.useContext(PresenceContext);
+  if (context === null)
+    return [true, null];
+  const { isPresent, onExitComplete, register } = context;
+  const id2 = reactExports.useId();
+  reactExports.useEffect(() => {
+    if (subscribe) {
+      return register(id2);
+    }
+  }, [subscribe]);
+  const safeToRemove = reactExports.useCallback(() => subscribe && onExitComplete && onExitComplete(id2), [id2, onExitComplete, subscribe]);
+  return !isPresent && onExitComplete ? [false, safeToRemove] : [true];
+}
+const getChildKey = (child) => child.key || "";
+function onlyElements(children) {
+  const filtered = [];
+  reactExports.Children.forEach(children, (child) => {
+    if (reactExports.isValidElement(child))
+      filtered.push(child);
+  });
+  return filtered;
+}
+const AnimatePresence = ({ children, custom, initial: initial2 = true, onExitComplete, presenceAffectsLayout = true, mode = "sync", propagate = false, anchorX = "left", anchorY = "top", root: root2 }) => {
+  const [isParentPresent, safeToRemove] = usePresence(propagate);
+  const presentChildren = reactExports.useMemo(() => onlyElements(children), [children]);
+  const presentKeys = propagate && !isParentPresent ? [] : presentChildren.map(getChildKey);
+  const isInitialRender = reactExports.useRef(true);
+  const exitComplete = useConstant(() => /* @__PURE__ */ new Map());
+  const exitingComponents = reactExports.useRef(/* @__PURE__ */ new Set());
+  const [diffedChildren, setDiffedChildren] = reactExports.useState(presentChildren);
+  const [renderedChildren, setRenderedChildren] = reactExports.useState(presentChildren);
+  useIsomorphicLayoutEffect(() => {
+    if (propagate && !isParentPresent && !renderedChildren.length) {
+      safeToRemove == null ? void 0 : safeToRemove();
+    }
+  }, [isParentPresent, propagate, renderedChildren.length, safeToRemove]);
+  const pendingExitComplete = reactExports.useRef();
+  reactExports.useEffect(() => () => {
+    const callback = pendingExitComplete.current;
+    pendingExitComplete.current = void 0;
+    callback == null ? void 0 : callback();
+  }, [renderedChildren]);
+  useIsomorphicLayoutEffect(() => {
+    isInitialRender.current = false;
+    for (let i = 0; i < renderedChildren.length; i++) {
+      const key = getChildKey(renderedChildren[i]);
+      if (!presentKeys.includes(key)) {
+        if (exitComplete.get(key) !== true) {
+          exitComplete.set(key, false);
+        }
+      } else {
+        exitComplete.delete(key);
+        exitingComponents.current.delete(key);
+      }
+    }
+  }, [renderedChildren, presentKeys.length, presentKeys.join("-")]);
+  const exitingChildren = [];
+  if (presentChildren !== diffedChildren) {
+    let nextChildren = [...presentChildren];
+    let insertionIndex = 0;
+    for (const child of renderedChildren) {
+      const presentIndex = presentKeys.indexOf(getChildKey(child));
+      if (presentIndex === -1) {
+        nextChildren.splice(insertionIndex++, 0, child);
+        exitingChildren.push(child);
+      } else {
+        insertionIndex = presentIndex + exitingChildren.length + 1;
+      }
+    }
+    if (exitingChildren.every((child) => exitComplete.get(getChildKey(child)))) {
+      nextChildren = presentChildren;
+    } else if (mode === "wait") {
+      nextChildren = exitingChildren;
+    }
+    setRenderedChildren(onlyElements(nextChildren));
+    setDiffedChildren(presentChildren);
+    return null;
+  }
+  const { forceRender } = reactExports.useContext(LayoutGroupContext);
+  return jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: renderedChildren.map((child) => {
+    const key = getChildKey(child);
+    const isPresent = propagate && !isParentPresent ? false : presentChildren === renderedChildren || presentKeys.includes(key);
+    const onExit = () => {
+      if (exitingComponents.current.has(key)) {
+        return;
+      }
+      if (exitComplete.has(key)) {
+        exitingComponents.current.add(key);
+        exitComplete.set(key, true);
+      } else {
+        return;
+      }
+      let isEveryExitComplete = true;
+      exitComplete.forEach((isExitComplete) => {
+        if (!isExitComplete)
+          isEveryExitComplete = false;
+      });
+      if (isEveryExitComplete) {
+        forceRender == null ? void 0 : forceRender();
+        setDiffedChildren([]);
+        propagate && (safeToRemove == null ? void 0 : safeToRemove());
+        pendingExitComplete.current = onExitComplete;
+      }
+    };
+    return jsxRuntimeExports.jsx(PresenceChild, { isPresent, initial: !isInitialRender.current || initial2 ? void 0 : false, custom, presenceAffectsLayout, mode, root: root2, onExitComplete: isPresent ? void 0 : onExit, anchorX, anchorY, children: child }, key);
+  }) });
+};
+const LazyContext = /* @__PURE__ */ reactExports.createContext({
+  strict: false
+});
+function MotionConfig({ children, ...config }) {
+  const parentConfig = reactExports.useContext(MotionConfigContext);
+  config = { ...parentConfig, ...config };
+  config.transition = resolveTransition(config.transition, parentConfig.transition);
+  config.isStatic = useConstant(() => config.isStatic);
+  const context = reactExports.useMemo(() => config, [
+    JSON.stringify(config.transition),
+    config.transformPagePoint,
+    config.reducedMotion,
+    config.skipAnimations,
+    config.isValidProp
+  ]);
+  return jsxRuntimeExports.jsx(MotionConfigContext.Provider, { value: context, children });
+}
+const MotionContext = /* @__PURE__ */ reactExports.createContext({});
+function getCurrentTreeVariants(props, context) {
+  if (isControllingVariants(props)) {
+    const { initial: initial2, animate } = props;
+    return {
+      initial: initial2 === false || isVariantLabel(initial2) ? initial2 : void 0,
+      animate: isVariantLabel(animate) ? animate : void 0
+    };
+  }
+  return props.inherit !== false ? context : {};
+}
+function useCreateMotionContext(props) {
+  const { initial: initial2, animate } = getCurrentTreeVariants(props, reactExports.useContext(MotionContext));
+  return reactExports.useMemo(() => ({ initial: initial2, animate }), [variantLabelsAsDependency(initial2), variantLabelsAsDependency(animate)]);
+}
+function variantLabelsAsDependency(prop) {
+  return Array.isArray(prop) ? prop.join(" ") : prop;
+}
+function copyRawValuesOnly(target, source, props) {
+  for (const key in source) {
+    if (!isMotionValue(source[key]) && !isForcedMotionValue(key, props)) {
+      target[key] = source[key];
+    }
+  }
+}
+function useInitialMotionValues(props, visualState) {
+  return reactExports.useMemo(() => ({ ...buildVisualProps(getStyleRender, visualState, props).style }), [visualState]);
+}
+function useStyle(props, visualState) {
+  const styleProp = props.style || {};
+  const style2 = {};
+  copyRawValuesOnly(style2, styleProp, props);
+  Object.assign(style2, useInitialMotionValues(props, visualState));
+  return style2;
+}
+function useHTMLProps(props, visualState) {
+  const htmlProps = {};
+  const style2 = useStyle(props, visualState);
+  if (props.drag && props.dragListener !== false) {
+    htmlProps.draggable = false;
+    style2.userSelect = style2.WebkitUserSelect = style2.WebkitTouchCallout = "none";
+    style2.touchAction = props.drag === true ? "none" : `pan-${props.drag === "x" ? "y" : "x"}`;
+  }
+  if (props.tabIndex === void 0 && (props.onTap || props.onTapStart || props.whileTap)) {
+    htmlProps.tabIndex = 0;
+  }
+  htmlProps.style = style2;
+  return htmlProps;
+}
+function useSVGProps(props, visualState, _isStatic, Component2) {
+  const visualProps = reactExports.useMemo(() => {
+    const { attrs, style: style2 } = buildVisualProps(getSVGRender, visualState, props, Component2);
+    return { ...attrs, style: { ...style2 } };
+  }, [visualState]);
+  if (props.style) {
+    const style2 = {};
+    copyRawValuesOnly(style2, props.style, props);
+    return { ...visualProps, style: { ...style2, ...visualProps.style } };
+  }
+  return visualProps;
+}
+const validMotionProps = /* @__PURE__ */ new Set([
+  "animate",
+  "exit",
+  "variants",
+  "initial",
+  "style",
+  "values",
+  "transition",
+  "transformTemplate",
+  "custom",
+  "inherit",
+  "onBeforeLayoutMeasure",
+  "onAnimationStart",
+  "onAnimationComplete",
+  "onUpdate",
+  "onDragStart",
+  "onDrag",
+  "onDragEnd",
+  "onMeasureDragConstraints",
+  "onDirectionLock",
+  "onDragTransitionEnd",
+  "_dragX",
+  "_dragY",
+  "onHoverStart",
+  "onHoverEnd",
+  "onViewportEnter",
+  "onViewportLeave",
+  "globalTapTarget",
+  "tap",
+  "propagate",
+  "ignoreStrict",
+  "viewport",
+  "pinch"
+]);
+function isValidMotionProp(key) {
+  return key.startsWith("while") || key.startsWith("drag") && key !== "draggable" || key.startsWith("layout") || key.startsWith("onTap") || key.startsWith("onPan") || key.startsWith("onLayout") || validMotionProps.has(key);
+}
+function shouldForward(key, isValidProp) {
+  return key.startsWith("on") ? !isValidMotionProp(key) : (isValidProp == null ? void 0 : isValidProp(key)) ?? !isValidMotionProp(key);
+}
+function filterProps(props, isDom, forwardMotionProps, isValidProp) {
+  const filteredProps = {};
+  for (const key in props) {
+    if (key === "values" && typeof props.values === "object")
+      continue;
+    if (isMotionValue(props[key]))
+      continue;
+    if (key === "fx") {
+      if (props.fx)
+        filteredProps.fx = "";
+      continue;
+    }
+    if (shouldForward(key, isValidProp) || forwardMotionProps === true && isValidMotionProp(key) || !isDom && !isValidMotionProp(key) || // If trying to use native HTML drag events, forward drag listeners
+    props["draggable"] && key.startsWith("onDrag")) {
+      filteredProps[key] = props[key];
+    }
+  }
+  return filteredProps;
+}
+const lowercaseSVGElements = [
+  "animate",
+  "circle",
+  "defs",
+  "desc",
+  "ellipse",
+  "g",
+  "image",
+  "line",
+  "filter",
+  "marker",
+  "mask",
+  "metadata",
+  "path",
+  "pattern",
+  "polygon",
+  "polyline",
+  "rect",
+  "stop",
+  "switch",
+  "symbol",
+  "svg",
+  "text",
+  "tspan",
+  "use",
+  "view"
+];
+function isSVGComponent(Component2) {
+  if (
+    /**
+     * If it's not a string, it's a custom React component. Currently we only support
+     * HTML custom React components.
+     */
+    typeof Component2 !== "string" || /**
+     * If it contains a dash, the element is a custom HTML webcomponent.
+     */
+    Component2.includes("-")
+  ) {
+    return false;
+  } else if (
+    /**
+     * If it's in our list of lowercase SVG tags, it's an SVG component
+     */
+    lowercaseSVGElements.indexOf(Component2) > -1 || /**
+     * If it contains a capital letter, it's an SVG component
+     */
+    /[A-Z]/u.test(Component2)
+  ) {
+    return true;
+  }
+  return false;
+}
+function useRender(Component2, props, ref, { latestValues }, isStatic, forwardMotionProps = false, isSVG, isValidProp) {
+  const useVisualProps = isSVG ?? isSVGComponent(Component2) ? useSVGProps : useHTMLProps;
+  const visualProps = useVisualProps(props, latestValues, isStatic, Component2);
+  const filteredProps = filterProps(props, typeof Component2 === "string", forwardMotionProps, isValidProp);
+  const { children } = props;
+  const renderedChildren = reactExports.useMemo(() => isMotionValue(children) ? children.get() : children, [children]);
+  return reactExports.createElement(Component2, Component2 !== reactExports.Fragment ? {
+    ...filteredProps,
+    ...visualProps,
+    ref,
+    children: renderedChildren
+  } : { children: renderedChildren });
+}
+function makeState({ scrapeMotionValuesFromProps: scrapeMotionValuesFromProps2 }, props, context, presenceContext) {
+  const motionValues = {};
+  const state = {
+    latestValues: makeLatestValues(props, context, presenceContext, scrapeMotionValuesFromProps2, motionValues),
+    motionValues
+  };
+  return state;
+}
+function makeLatestValues(props, context, presenceContext, scrapeMotionValues, rendered) {
+  const values = {};
+  const motionValues = scrapeMotionValues(props, {});
+  for (const key in motionValues) {
+    values[key] = rendered[key] = resolveMotionValue(motionValues[key]);
+  }
+  let { initial: initial2, animate } = props;
+  const isControllingVariants$1 = isControllingVariants(props);
+  const isVariantNode$1 = isVariantNode(props);
+  if (context && isVariantNode$1 && !isControllingVariants$1 && props.inherit !== false) {
+    if (initial2 === void 0)
+      initial2 = context.initial;
+    if (animate === void 0)
+      animate = context.animate;
+  }
+  let isInitialAnimationBlocked = presenceContext ? presenceContext.initial === false : false;
+  isInitialAnimationBlocked = isInitialAnimationBlocked || initial2 === false;
+  const variantToSet = isInitialAnimationBlocked ? animate : initial2;
+  if (variantToSet && typeof variantToSet !== "boolean" && !isAnimationControls(variantToSet)) {
+    const list = Array.isArray(variantToSet) ? variantToSet : [variantToSet];
+    for (let i = 0; i < list.length; i++) {
+      const resolved = resolveVariantFromProps(props, list[i]);
+      if (resolved) {
+        const { transitionEnd, transition, ...target } = resolved;
+        for (const key in target) {
+          let valueTarget = target[key];
+          if (Array.isArray(valueTarget)) {
+            const index2 = isInitialAnimationBlocked ? valueTarget.length - 1 : 0;
+            valueTarget = valueTarget[index2];
+          }
+          if (valueTarget !== null) {
+            values[key] = key === "opacity" && valueTarget === 0 && !isInitialAnimationBlocked && !motionValues.opacity ? 1e-3 : valueTarget;
+          }
+        }
+        for (const key in transitionEnd) {
+          values[key] = transitionEnd[key];
+        }
+      }
+    }
+  }
+  return values;
+}
+const makeUseVisualState = (config) => (props, isStatic) => {
+  const context = reactExports.useContext(MotionContext);
+  const presenceContext = reactExports.useContext(PresenceContext);
+  const make = () => makeState(config, props, context, presenceContext);
+  return isStatic ? make() : useConstant(make);
+};
+const useHTMLVisualState = /* @__PURE__ */ makeUseVisualState({
+  scrapeMotionValuesFromProps: scrapeMotionValuesFromProps$1
+});
+const useSVGVisualState = /* @__PURE__ */ makeUseVisualState({
+  scrapeMotionValuesFromProps
+});
+function isShallowEqual(a, b, isEqual = (x, y) => x === y) {
+  if (a === b)
+    return true;
+  const type = a == null ? void 0 : a.constructor;
+  if (!b || type !== b.constructor || type !== Object && type !== Array) {
+    return false;
+  }
+  let numKeys = 0;
+  for (const key in b) {
+    numKeys++;
+    if (!isEqual(a[key], b[key]))
+      return false;
+  }
+  for (const _ in a)
+    numKeys--;
+  return !numKeys;
+}
+const motionComponentSymbol = /* @__PURE__ */ Symbol.for("motionComponentSymbol");
+function useMotionRef(visualState, visualElement, externalRef) {
+  const externalRefContainer = reactExports.useRef(externalRef);
+  reactExports.useInsertionEffect(() => {
+    externalRefContainer.current = externalRef;
+  });
+  const refCleanup = reactExports.useRef(null);
+  return reactExports.useCallback((instance) => {
+    var _a;
+    if (instance) {
+      (_a = visualState.onMount) == null ? void 0 : _a.call(visualState, instance);
+    }
+    if (visualElement) {
+      instance ? visualElement.mount(instance) : visualElement.unmount();
+    }
+    const ref = externalRefContainer.current;
+    if (typeof ref === "function") {
+      if (instance) {
+        const cleanup = ref(instance);
+        if (typeof cleanup === "function") {
+          refCleanup.current = cleanup;
+        }
+      } else if (refCleanup.current) {
+        refCleanup.current();
+        refCleanup.current = null;
+      } else {
+        ref(instance);
+      }
+    } else if (ref) {
+      ref.current = instance;
+    }
+  }, [visualElement]);
+}
+const SwitchLayoutGroupContext = /* @__PURE__ */ reactExports.createContext({});
+function useVisualElement(Component2, visualState, props, createVisualElement, ProjectionNodeConstructor, isSVG) {
+  var _a, _b;
+  const { visualElement: parent, project: project2 } = reactExports.useContext(MotionContext);
+  const lazyContext = reactExports.useContext(LazyContext);
+  const presenceContext = reactExports.useContext(PresenceContext);
+  const motionConfig = reactExports.useContext(MotionConfigContext);
+  const reducedMotionConfig = motionConfig.reducedMotion;
+  const skipAnimations = motionConfig.skipAnimations;
+  const visualElementRef = reactExports.useRef(null);
+  const hasMountedOnce = reactExports.useRef(false);
+  createVisualElement = createVisualElement || lazyContext.renderer;
+  if (!visualElementRef.current && createVisualElement) {
+    visualElementRef.current = createVisualElement(Component2, {
+      visualState,
+      parent,
+      props,
+      presenceContext,
+      blockInitialAnimation: presenceContext ? presenceContext.initial === false : false,
+      reducedMotionConfig,
+      skipAnimations,
+      isSVG
+    });
+    if (hasMountedOnce.current && visualElementRef.current) {
+      visualElementRef.current.manuallyAnimateOnMount = true;
+    }
+  }
+  const visualElement = visualElementRef.current;
+  const initialLayoutGroupConfig = reactExports.useContext(SwitchLayoutGroupContext);
+  if (visualElement && ProjectionNodeConstructor && (visualElement.type === "html" || visualElement.type === "svg")) {
+    project2 == null ? void 0 : project2();
+    ProjectionNodeConstructor.create(visualElement, props, initialLayoutGroupConfig);
+  }
+  reactExports.useInsertionEffect(() => {
+    if (visualElement && visualElement.props !== props) {
+      visualElement.update(props, presenceContext);
+    }
+  });
+  const optimisedAppearId = props[optimizedAppearDataAttribute];
+  const wantsHandoff = reactExports.useRef(Boolean(optimisedAppearId) && typeof window !== "undefined" && !((_a = window.MotionHandoffIsComplete) == null ? void 0 : _a.call(window, optimisedAppearId)) && ((_b = window.MotionHasOptimisedAnimation) == null ? void 0 : _b.call(window, optimisedAppearId)));
+  useIsomorphicLayoutEffect(() => {
+    var _a2;
+    if (!hasMountedOnce.current || !visualElement)
+      return;
+    (_a2 = visualElement.animationState) == null ? void 0 : _a2.animateChanges();
+    visualElement.enteringChildren = void 0;
+  }, []);
+  useIsomorphicLayoutEffect(() => {
+    var _a2;
+    hasMountedOnce.current = true;
+    if (!visualElement)
+      return;
+    window.MotionIsMounted = true;
+    visualElement.updateFeatures();
+    visualElement.scheduleRenderMicrotask();
+    wantsHandoff.current && ((_a2 = visualElement.animationState) == null ? void 0 : _a2.animateChanges());
+  });
+  reactExports.useEffect(() => {
+    var _a2;
+    if (!visualElement)
+      return;
+    wantsHandoff.current || ((_a2 = visualElement.animationState) == null ? void 0 : _a2.animateChanges());
+    if (wantsHandoff.current) {
+      queueMicrotask(() => {
+        var _a3;
+        (_a3 = window.MotionHandoffMarkAsComplete) == null ? void 0 : _a3.call(window, optimisedAppearId);
+      });
+      wantsHandoff.current = false;
+    }
+    visualElement.enteringChildren = void 0;
+  });
+  return visualElement;
+}
+function createMotionComponent(Component2, { forwardMotionProps = false, type } = {}, preloadedFeatures, createVisualElement, useFeatures) {
+  preloadedFeatures && loadFeatures(preloadedFeatures);
+  const isSVG = type ? type === "svg" : isSVGComponent(Component2);
+  const useVisualState = isSVG ? useSVGVisualState : useHTMLVisualState;
+  function MotionDOMComponent(props, externalRef) {
+    var _a, _b;
+    let MeasureLayout2;
+    const layoutId = useLayoutId(props);
+    if (useConstant(() => {
+      var _a2, _b2;
+      return !!((_b2 = (_a2 = rootProjectionNode.current) == null ? void 0 : _a2.sharedNodes.get(layoutId)) == null ? void 0 : _b2.lead) && props.initial;
+    })) {
+      props = { ...props, initial: false };
+    }
+    const configAndProps = {
+      ...reactExports.useContext(MotionConfigContext),
+      ...props,
+      layoutId
+    };
+    const { isStatic, isValidProp } = configAndProps;
+    const context = useCreateMotionContext(props);
+    const visualState = useVisualState(props, isStatic);
+    isStatic && useRenderOnChange(props);
+    if (!isStatic && typeof window !== "undefined") {
+      const FetchedMeasureLayout = useFeatures == null ? void 0 : useFeatures(configAndProps, context);
+      const measure = reactExports.useRef(void 0);
+      const layoutProjection = getProjectionFunctionality(configAndProps);
+      context.visualElement = useVisualElement(Component2, visualState, configAndProps, createVisualElement, layoutProjection.ProjectionNode, isSVG);
+      if (layoutProjection.isEnabled || ((_b = (_a = context.visualElement) == null ? void 0 : _a.projection) == null ? void 0 : _b.options.layoutId))
+        MeasureLayout2 = measure.current || (measure.current = FetchedMeasureLayout || layoutProjection.MeasureLayout);
+    }
+    return jsxRuntimeExports.jsxs(MotionContext.Provider, { value: context, children: [MeasureLayout2 && context.visualElement ? jsxRuntimeExports.jsx(MeasureLayout2, { visualElement: context.visualElement, ...configAndProps }) : null, useRender(Component2, props, useMotionRef(visualState, context.visualElement, externalRef), visualState, isStatic, forwardMotionProps, isSVG, isValidProp)] });
+  }
+  MotionDOMComponent.displayName = `motion.${typeof Component2 === "string" ? Component2 : `create(${Component2.displayName ?? Component2.name ?? ""})`}`;
+  const ForwardRefMotionComponent = reactExports.forwardRef(MotionDOMComponent);
+  const MemoMotionComponent = typeof Component2 === "string" ? reactExports.memo(ForwardRefMotionComponent, arePropsEqual) : ForwardRefMotionComponent;
+  MemoMotionComponent[motionComponentSymbol] = Component2;
+  return MemoMotionComponent;
+}
+function useRenderOnChange(props) {
+  const [, render] = reactExports.useReducer((n) => n + 1, 0);
+  reactExports.useEffect(() => {
+    const stops = [];
+    const onChange = () => queueMicrotask(render);
+    const subscribe = (values = {}) => {
+      for (const key in values) {
+        const value = values[key];
+        isMotionValue(value) && stops.push(value.on("change", onChange));
+      }
+    };
+    subscribe(props);
+    subscribe(props.style);
+    return () => stops.forEach((stop) => stop());
+  });
+}
+const arePropsEqual = (prev, next) => !next.layout && next.layoutId === void 0 && !next.drag && isShallowEqual(prev, next, isShallowEqual);
+function useLayoutId({ layoutId }) {
+  const layoutGroupId = reactExports.useContext(LayoutGroupContext).id;
+  return layoutGroupId && layoutId !== void 0 ? layoutGroupId + "-" + layoutId : layoutId;
+}
+function getProjectionFunctionality(props) {
+  const { drag, layout } = getInitializedFeatureDefinitions();
+  return {
+    ...drag,
+    ...layout,
+    isEnabled: (drag == null ? void 0 : drag.isEnabled(props)) || (layout == null ? void 0 : layout.isEnabled(props))
+  };
+}
+function createMotionProxy(preloadedFeatures, createVisualElement, useFeatures) {
+  if (typeof Proxy === "undefined") {
+    return createMotionComponent;
+  }
+  const componentCache = /* @__PURE__ */ new Map();
+  const factory = (Component2, options) => {
+    return createMotionComponent(Component2, options, preloadedFeatures, createVisualElement, useFeatures);
+  };
+  const deprecatedFactoryFunction = factory;
+  return new Proxy(deprecatedFactoryFunction, {
+    /**
+     * Called when `motion` is referenced with a prop: `motion.div`, `motion.input` etc.
+     * The prop name is passed through as `key` and we can use that to generate a `motion`
+     * DOM component with that name.
+     */
+    get: (_target, key) => {
+      if (key === "create")
+        return factory;
+      if (!componentCache.has(key)) {
+        componentCache.set(key, factory(key));
+      }
+      return componentCache.get(key);
+    }
+  });
+}
+const createDomVisualElement = (Component2, options) => {
+  const isSVG = options.isSVG ?? isSVGComponent(Component2);
+  return isSVG ? new SVGVisualElement(options) : new HTMLVisualElement(options, {
+    allowProjection: Component2 !== reactExports.Fragment
+  });
+};
+class AnimationFeature extends Feature {
+  /**
+   * We dynamically generate the AnimationState manager as it contains a reference
+   * to the underlying animation library. We only want to load that if we load this,
+   * so people can optionally code split it out using the `m` component.
+   */
+  constructor(node) {
+    super(node);
+    node.animationState || (node.animationState = createAnimationState(node));
+  }
+  updateAnimationControlsSubscription() {
+    const { animate } = this.node.getProps();
+    if (isAnimationControls(animate)) {
+      this.unmountControls = animate.subscribe(this.node);
+    }
+  }
+  /**
+   * Subscribe any provided AnimationControls to the component's VisualElement
+   */
+  mount() {
+    this.updateAnimationControlsSubscription();
+  }
+  update() {
+    var _a;
+    if (this.node.getProps().animate !== ((_a = this.node.prevProps) == null ? void 0 : _a.animate)) {
+      this.updateAnimationControlsSubscription();
+    }
+  }
+  unmount() {
+    var _a;
+    this.node.animationState.reset();
+    (_a = this.unmountControls) == null ? void 0 : _a.call(this);
+  }
+}
+let earlyPress;
+const press = (event) => {
+  earlyPress = isPrimaryPointer(event) ? event : void 0;
+};
+const release = () => {
+  earlyPress = void 0;
+};
+const events = {
+  pointerdown: press,
+  pointerup: release,
+  pointercancel: release
+};
+const listen = (method) => {
+  for (const name in events) {
+    window[method](name, events[name], true);
+  }
+};
+function watchEarlyPresses() {
+  if (typeof window === "undefined")
+    return release;
+  listen("addEventListener");
+  return () => {
+    listen("removeEventListener");
+    release();
+  };
+}
+function handleGestureEvent(node, event, gesture, lifecycle, isRepeat) {
+  const { props } = node;
+  const whileKey = "while" + gesture;
+  if (!isRepeat && node.animationState && props[whileKey]) {
+    node.animationState.setActive(whileKey, lifecycle === "Start");
+  }
+  const callback = props["on" + gesture + lifecycle];
+  if (callback) {
+    frame.postRender(() => callback(event, extractEventInfo(event)));
+  }
+}
+class HoverGesture extends Feature {
+  mount() {
+    const { current } = this.node;
+    if (!current)
+      return;
+    this.unmount = hover(current, (_element, startEvent) => {
+      handleGestureEvent(this.node, startEvent, "Hover", "Start");
+      return (endEvent) => handleGestureEvent(this.node, endEvent, "Hover", "End");
+    });
+  }
+  unmount() {
+  }
+}
+class FocusGesture extends Feature {
+  onFocus() {
+    let isFocusVisible = false;
+    try {
+      isFocusVisible = this.node.current.matches(":focus-visible");
+    } catch (e) {
+      isFocusVisible = true;
+    }
+    if (!isFocusVisible || !this.node.animationState)
+      return;
+    this.node.animationState.setActive("whileFocus", true);
+    this.isActive = true;
+  }
+  onBlur() {
+    if (!this.isActive || !this.node.animationState)
+      return;
+    this.node.animationState.setActive("whileFocus", false);
+    this.isActive = false;
+  }
+  mount() {
+    this.unmount = pipe(addDomEvent(this.node.current, "focus", () => this.onFocus()), addDomEvent(this.node.current, "blur", () => this.onBlur()));
+  }
+  unmount() {
+  }
+}
+function handlePressEvent(node, event, lifecycle, isRepeat) {
+  if (node.current instanceof HTMLButtonElement && node.current.disabled) {
+    return;
+  }
+  handleGestureEvent(node, event, "Tap", lifecycle, isRepeat);
+}
+class PressGesture extends Feature {
+  constructor() {
+    super(...arguments);
+    this.options = {};
+  }
+  mount() {
+    const { current } = this.node;
+    if (!current)
+      return;
+    this.update();
+    this.unmount = press$1(current, (_element, startEvent) => {
+      handlePressEvent(this.node, startEvent, "Start");
+      return {
+        onComplete: (endEvent, { success }) => handlePressEvent(this.node, endEvent, success ? "" : "Cancel"),
+        onRepeat: () => handlePressEvent(this.node, startEvent, "", true)
+      };
+    }, this.options);
+  }
+  update() {
+    const { options, node } = this;
+    const { globalTapTarget, propagate, tap } = node.props;
+    for (const key in options)
+      delete options[key];
+    Object.assign(options, tap, {
+      useGlobalTarget: globalTapTarget,
+      stopPropagation: (propagate == null ? void 0 : propagate.tap) === false
+    });
+  }
+  unmount() {
+  }
+}
+const observers = /* @__PURE__ */ new WeakMap();
+function getObserver({ root: root2, ...options }) {
+  const lookupRoot = root2 || document;
+  let rootObservers = observers.get(lookupRoot);
+  if (!rootObservers)
+    observers.set(lookupRoot, rootObservers = {});
+  const key = JSON.stringify(options);
+  if (!rootObservers[key]) {
+    const handlers = /* @__PURE__ */ new WeakMap();
+    rootObservers[key] = {
+      handlers,
+      observer: new IntersectionObserver((entries2) => {
+        for (let i = 0; i < entries2.length; i++) {
+          const entry = entries2[i];
+          const handler = handlers.get(entry.target);
+          typeof handler === "function" ? handler(entry) : handler == null ? void 0 : handler.forEach((h) => h(entry));
+        }
+      }, { root: root2, ...options })
+    };
+  }
+  return rootObservers[key];
+}
+function observe({ observer, handlers }, element, handler) {
+  const current = handlers.get(element);
+  if (current) {
+    observer.unobserve(element);
+    typeof current === "function" ? handlers.set(element, /* @__PURE__ */ new Set([current, handler])) : current.add(handler);
+  } else {
+    handlers.set(element, handler);
+  }
+  observer.observe(element);
+}
+function unobserve({ observer, handlers }, element, handler) {
+  const current = handlers.get(element);
+  if (!current)
+    return;
+  if (typeof current === "function") {
+    if (current !== handler)
+      return;
+  } else if (!current.delete(handler) || current.size) {
+    return;
+  }
+  handlers.delete(element);
+  observer.unobserve(element);
+}
+function observeIntersection(element, options, handler) {
+  const shared = getObserver(options);
+  observe(shared, element, handler);
+  return () => unobserve(shared, element, handler);
+}
+const thresholdNames = {
+  some: 0,
+  all: 1
+};
+class InViewFeature extends Feature {
+  startObserver() {
+    var _a;
+    (_a = this.stopObserver) == null ? void 0 : _a.call(this);
+    const { viewport = {} } = this.node.getProps();
+    const { root: root2, margin: rootMargin, amount = "some", once } = viewport;
+    if (once && this.hasEnteredView)
+      return;
+    const options = {
+      root: root2 ? root2.current : void 0,
+      rootMargin,
+      threshold: typeof amount === "number" ? amount : thresholdNames[amount]
+    };
+    const onIntersectionUpdate = (entry) => {
+      var _a2, _b;
+      const { isIntersecting } = entry;
+      if (!this.isInView === !isIntersecting)
+        return;
+      this.isInView = isIntersecting;
+      if (once && !isIntersecting && this.hasEnteredView) {
+        return;
+      } else if (isIntersecting) {
+        this.hasEnteredView = true;
+        once && ((_a2 = this.stopObserver) == null ? void 0 : _a2.call(this));
+      }
+      (_b = this.node.animationState) == null ? void 0 : _b.setActive("whileInView", isIntersecting);
+      const { onViewportEnter, onViewportLeave } = this.node.getProps();
+      const callback = isIntersecting ? onViewportEnter : onViewportLeave;
+      callback == null ? void 0 : callback(entry);
+    };
+    this.stopObserver = observeIntersection(this.node.current, options, onIntersectionUpdate);
+  }
+  mount() {
+    this.startObserver();
+  }
+  update() {
+    if (typeof IntersectionObserver === "undefined")
+      return;
+    const { props, prevProps } = this.node;
+    const hasOptionsChanged = ["amount", "margin", "root"].some(hasViewportOptionChanged(props, prevProps));
+    if (hasOptionsChanged) {
+      this.startObserver();
+    }
+  }
+  unmount() {
+    var _a;
+    (_a = this.stopObserver) == null ? void 0 : _a.call(this);
+    this.hasEnteredView = false;
+    this.isInView = false;
+  }
+}
+function hasViewportOptionChanged({ viewport = {} }, { viewport: prevViewport = {} } = {}) {
+  return (name) => viewport[name] !== prevViewport[name];
+}
+const gestureAnimations = {
+  inView: {
+    Feature: InViewFeature
+  },
+  tap: {
+    Feature: PressGesture
+  },
+  focus: {
+    Feature: FocusGesture
+  },
+  hover: {
+    Feature: HoverGesture
+  }
+};
+const measurers = /* @__PURE__ */ new WeakMap();
+const getLifecycle = () => {
+  var _a, _b;
+  return (_b = (_a = getFeatureDefinitions().layout) == null ? void 0 : _a.Lifecycle) == null ? void 0 : _b.prototype;
+};
+class MeasureLayoutShell extends reactExports.Component {
+  componentDidMount() {
+    measurers.set(this.props.visualElement, this);
+    this.attach();
+    this.release();
+  }
+  attach() {
+    var _a;
+    (_a = getLifecycle()) == null ? void 0 : _a.attach.call(this);
+  }
+  getSnapshotBeforeUpdate(prevProps) {
+    var _a;
+    return ((_a = getLifecycle()) == null ? void 0 : _a.getSnapshotBeforeUpdate.call(this, prevProps)) || null;
+  }
+  componentDidUpdate() {
+    var _a;
+    (_a = getLifecycle()) == null ? void 0 : _a.componentDidUpdate.call(this);
+    this.release();
+  }
+  /**
+   * Without a node there's no layout animation to hold an exit for. That's
+   * so before the feature arrives, and for a component with only `drag`.
+   * AnimatePresence notes which children are exiting after this commit,
+   * so tell it once the commit is over.
+   */
+  release() {
+    this.node || this.props.isPresent || queueMicrotask(() => this.safeToRemove());
+  }
+  /**
+   * Forgotten, so a node made later isn't set up from the props of a
+   * component that no longer has a layout to measure.
+   */
+  componentWillUnmount() {
+    var _a;
+    measurers.delete(this.props.visualElement);
+    (_a = getLifecycle()) == null ? void 0 : _a.componentWillUnmount.call(this);
+  }
+  safeToRemove() {
+    var _a, _b;
+    (_b = (_a = this.props).safeToRemove) == null ? void 0 : _b.call(_a);
+  }
+  render() {
+    return null;
+  }
+}
+function MeasureLayout(props) {
+  const [isPresent, safeToRemove] = usePresence();
+  const layoutGroup = reactExports.useContext(LayoutGroupContext);
+  return jsxRuntimeExports.jsx(MeasureLayoutShell, { ...props, layoutGroup, switchLayoutGroup: reactExports.useContext(SwitchLayoutGroupContext), isPresent, safeToRemove });
+}
+const entries = /* @__PURE__ */ new WeakMap();
+const mounted = /* @__PURE__ */ new Set();
+function ensureNode(visualElement, ProjectionNode, made) {
+  var _a;
+  const { projection } = visualElement || {};
+  if (!visualElement || projection && !projection.isMeasureOnly)
+    return;
+  ensureNode(visualElement.parent, ProjectionNode, made);
+  const { current } = visualElement;
+  visualElement.current = made ? null : current;
+  ProjectionNode.create(visualElement, visualElement.props, (_a = entries.get(visualElement)) == null ? void 0 : _a.promotion);
+  visualElement.current = current;
+  if (visualElement.projection !== projection) {
+    made ? made.push(visualElement) : attachNode(visualElement);
+  }
+}
+const attachNode = (visualElement) => {
+  var _a;
+  visualElement.current && visualElement.projection.mount(visualElement.current);
+  (_a = measurers.get(visualElement)) == null ? void 0 : _a.attach();
+};
+const project = (entry, made) => {
+  const { visualElement } = entry.context;
+  const { layout, drag } = getInitializedFeatureDefinitions();
+  const ProjectionNode = (layout == null ? void 0 : layout.ProjectionNode) || (drag == null ? void 0 : drag.ProjectionNode);
+  visualElement && entries.set(visualElement, entry);
+  ProjectionNode && ensureNode(visualElement, ProjectionNode, made);
+};
+const notify = (keys) => {
+  const definitions = getInitializedFeatureDefinitions();
+  const made = [];
+  for (const entry of mounted)
+    project(entry, made);
+  made.forEach(attachNode);
+  for (const { context } of mounted) {
+    const visualElement = context.visualElement;
+    visualElement.current && keys.some((key) => {
+      var _a;
+      return (_a = definitions[key]) == null ? void 0 : _a.isEnabled(visualElement.props);
+    }) && visualElement.updateFeatures();
+  }
+};
+const createEntry = () => {
+  const entry = {
+    mount: () => {
+      mounted.add(entry);
+      project(entry);
+      return () => mounted.delete(entry);
+    }
+  };
+  return entry;
+};
+const retryDelay = 5e3;
+const fetchFeature = (loaders, name) => {
+  var _a;
+  const loader = loaders[name];
+  if (loader.promise)
+    return loader.promise;
+  const stopLoading = (_a = loader.whileLoading) == null ? void 0 : _a.call(loader);
+  loader.promise = loader.load().then((features) => {
+    loadFeatures(features);
+    loader.isLoaded = true;
+  }, (error) => {
+    loader.promise = void 0;
+    loader.failedAt = Date.now();
+    warnOnce(false, `${name} failed to load. A page reload may be needed: ${error}`);
+    throw error;
+  });
+  loader.promise.then(() => notify(loader.keys), noop).finally(stopLoading);
+  return loader.promise;
+};
+function useAsyncFeatures(props, context, loaders) {
+  var _a, _b, _c;
+  const entry = useConstant(createEntry);
+  const parent = reactExports.useContext(MotionContext);
+  entry.promotion = reactExports.useContext(SwitchLayoutGroupContext);
+  context.visualElement || (context.visualElement = (_a = entry.context) == null ? void 0 : _a.visualElement);
+  entry.context = context;
+  context.project || (context.project = () => project(entry));
+  useIsomorphicLayoutEffect(entry.mount, []);
+  const definitions = getInitializedFeatureDefinitions();
+  for (const name in loaders) {
+    const loader = loaders[name];
+    const definition = definitions[loader.keys[0]];
+    if (definition.Feature || definition.ProjectionNode) {
+      if (!loader.isLoaded) {
+        loader.isLoaded = true;
+        queueMicrotask(() => notify(loader.keys));
+      }
+      continue;
+    }
+    if (loader.promise || loader.failedAt > Date.now() - retryDelay || !loader.keys.some((key) => {
+      var _a2;
+      return (_a2 = definitions[key]) == null ? void 0 : _a2.isEnabled(props);
+    })) {
+      continue;
+    }
+    fetchFeature(loaders, name).catch(noop);
+  }
+  const ProjectionNode = ((_b = definitions.layout) == null ? void 0 : _b.ProjectionNode) || ((_c = definitions.drag) == null ? void 0 : _c.ProjectionNode);
+  parent.project ? parent.project() : ProjectionNode && ensureNode(parent.visualElement, ProjectionNode);
+  project(entry);
+  return MeasureLayout;
+}
+const scriptRel = "modulepreload";
+const assetsURL = function(dep) {
+  return "/ui/static/" + dep;
+};
+const seen = {};
+const __vitePreload = function preload2(baseModule, deps, importerUrl) {
+  let promise = Promise.resolve();
+  if (deps && deps.length > 0) {
+    document.getElementsByTagName("link");
+    const cspNonceMeta = document.querySelector(
+      "meta[property=csp-nonce]"
+    );
+    const cspNonce = (cspNonceMeta == null ? void 0 : cspNonceMeta.nonce) || (cspNonceMeta == null ? void 0 : cspNonceMeta.getAttribute("nonce"));
+    promise = Promise.allSettled(
+      deps.map((dep) => {
+        dep = assetsURL(dep);
+        if (dep in seen) return;
+        seen[dep] = true;
+        const isCss = dep.endsWith(".css");
+        const cssSelector = isCss ? '[rel="stylesheet"]' : "";
+        if (document.querySelector(`link[href="${dep}"]${cssSelector}`)) {
+          return;
+        }
+        const link = document.createElement("link");
+        link.rel = isCss ? "stylesheet" : scriptRel;
+        if (!isCss) {
+          link.as = "script";
+        }
+        link.crossOrigin = "";
+        link.href = dep;
+        if (cspNonce) {
+          link.setAttribute("nonce", cspNonce);
+        }
+        document.head.appendChild(link);
+        if (isCss) {
+          return new Promise((res, rej) => {
+            link.addEventListener("load", res);
+            link.addEventListener(
+              "error",
+              () => rej(new Error(`Unable to preload CSS for ${dep}`))
+            );
+          });
+        }
+      })
+    );
+  }
+  function handlePreloadError(err) {
+    const e = new Event("vite:preloadError", {
+      cancelable: true
+    });
+    e.payload = err;
+    window.dispatchEvent(e);
+    if (!e.defaultPrevented) {
+      throw err;
+    }
+  }
+  return promise.then((res) => {
+    for (const item of res || []) {
+      if (item.status !== "rejected") continue;
+      handlePreloadError(item.reason);
+    }
+    return baseModule().catch(handlePreloadError);
+  });
+};
+const featureLoaders = {
+  layout: {
+    keys: ["layout"],
+    load: () => __vitePreload(() => import("./layout-fetched-umplKeWF.js"), true ? __vite__mapDeps([0,1]) : void 0).then((m) => m.layout)
+  },
+  drag: {
+    keys: ["drag", "pan"],
+    /**
+     * A press made before the code arrives starts a drag once it does.
+     */
+    whileLoading: watchEarlyPresses,
+    load: () => __vitePreload(() => import("./drag-measure-CrDooLyQ.js"), true ? __vite__mapDeps([2,1]) : void 0).then((m) => m.dragMeasure)
+  }
+};
+const motion = /* @__PURE__ */ createMotionProxy(
+  /* @__PURE__ */ Object.assign({ animation: { Feature: AnimationFeature }, layout: { MeasureLayout } }, gestureAnimations),
+  createDomVisualElement,
+  (props, context) => useAsyncFeatures(props, context, featureLoaders)
+);
 function FlowTwinSparkIcon({
   size = 18,
   strokeWidth = 1.75,
@@ -21315,6 +28576,12 @@ function MoreFoldIcon({
   size = 18,
   className
 }) {
+  const dotTransition = (delay) => ({
+    type: "spring",
+    stiffness: 520,
+    damping: 28,
+    delay: open ? delay : 0.04 - delay
+  });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "svg",
     {
@@ -21325,20 +28592,56 @@ function MoreFoldIcon({
       className,
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "8", cy: "6.2", r: "1.45", fill: "currentColor" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "8", cy: "12", r: "1.45", fill: "currentColor" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "8", cy: "17.8", r: "1.45", fill: "currentColor" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "path",
+          motion.circle,
           {
-            d: open ? "M14 5.2 L17.6 11.4 Q18.1 12 17.6 12.6 L14 18.8" : "M14.5 5.2 L14.5 12 L14.5 18.8",
+            cx: 8,
+            cy: 6.2,
+            r: 1.45,
+            fill: "currentColor",
+            animate: { cx: open ? 7.1 : 8, opacity: open ? 0.92 : 0.88 },
+            transition: dotTransition(0)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          motion.circle,
+          {
+            cx: 8,
+            cy: 12,
+            r: 1.45,
+            fill: "currentColor",
+            animate: { cx: open ? 6.5 : 8, r: open ? 1.6 : 1.45, opacity: 1 },
+            transition: dotTransition(0.02)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          motion.circle,
+          {
+            cx: 8,
+            cy: 17.8,
+            r: 1.45,
+            fill: "currentColor",
+            animate: { cx: open ? 7.1 : 8, opacity: open ? 0.92 : 0.88 },
+            transition: dotTransition(0.04)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          motion.path,
+          {
+            initial: false,
+            animate: {
+              d: open ? "M13.8 5.2 L17.6 11.4 Q18.2 12 17.6 12.6 L13.8 18.8" : "M14.5 5.2 L14.5 12 Q14.5 12 14.5 12 L14.5 18.8"
+            },
+            transition: {
+              type: "spring",
+              stiffness: 460,
+              damping: 26,
+              mass: 0.72
+            },
             stroke: "currentColor",
             strokeWidth: 1.75,
             strokeLinecap: "round",
-            strokeLinejoin: "round",
-            style: {
-              transition: "d 240ms cubic-bezier(0.34, 1.56, 0.64, 1)"
-            }
+            strokeLinejoin: "round"
           }
         )
       ]
@@ -21496,10 +28799,10 @@ function VerticalMorphingToggle() {
   const thumbColor = `rgb(${r}, ${g}, ${b})`;
   const trackGlow = `rgba(${r}, ${g}, ${b}, 0.18)`;
   const trackBorder = `rgba(${r}, ${g}, ${b}, 0.28)`;
-  const isDragging = dragProgress !== null;
+  const isDragging2 = dragProgress !== null;
   const dragTop = PAD + Math.max(-2, Math.min(MAX_OFFSET + 2, (dragProgress ?? 0) * MAX_OFFSET));
   const dragBottom = TRACK_H - dragTop - THUMB_BASE_H;
-  const thumbStyle = isDragging ? {
+  const thumbStyle = isDragging2 ? {
     top: `${dragTop}px`,
     bottom: `${dragBottom}px`,
     backgroundColor: thumbColor,
@@ -21622,8 +28925,20 @@ function VerticalMorphingToggle() {
     )
   ] });
 }
-function NavItemGlyph({ id, size = 17 }) {
-  switch (id) {
+const POPOVER_ROW_SPRING = {
+  type: "spring",
+  stiffness: 500,
+  damping: 34,
+  mass: 0.65
+};
+const POPOVER_OPEN_SPRING = {
+  type: "spring",
+  stiffness: 460,
+  damping: 32,
+  mass: 0.72
+};
+function NavItemGlyph({ id: id2, size = 17 }) {
+  switch (id2) {
     case "search":
       return /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size, strokeWidth: 1.75 });
     case "chat":
@@ -21657,7 +28972,9 @@ function MoreNavPopover({
   const setShowNotifications = useShellStore((s) => s.setShowNotifications);
   const resetNavDefaults = useShellStore((s) => s.resetNavDefaults);
   const panelRef = reactExports.useRef(null);
+  const [hoveredRowId, setHoveredRowId] = reactExports.useState(null);
   const [hoveredPinId, setHoveredPinId] = reactExports.useState(null);
+  const [resetSpinCount, setResetSpinCount] = reactExports.useState(0);
   const [dragState, setDragState] = reactExports.useState(null);
   const dragSessionRef = reactExports.useRef(null);
   const suppressClickRef = reactExports.useRef(false);
@@ -21742,18 +29059,37 @@ function MoreNavPopover({
       window.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
-  if (!open) return null;
-  const clampedTop = typeof window !== "undefined" ? Math.max(16, Math.min(anchorTop - 110, window.innerHeight - 430)) : 120;
-  function renderRow(id, section, index2) {
-    const meta = NAV_ITEM_REGISTRY[id];
+  const clampedTop = typeof window !== "undefined" ? Math.max(16, Math.min(anchorTop - 110, window.innerHeight - 484)) : 120;
+  const originY = Math.max(24, Math.min(420, anchorTop - clampedTop + 18));
+  function renderRow(id2, section, index2) {
+    const meta = NAV_ITEM_REGISTRY[id2];
     const isPinned = section === "pinned";
+    const isHovered = hoveredRowId === id2 && !dragState;
     const isDragTarget = (dragState == null ? void 0 : dragState.section) === section && dragState.overIndex === index2 && dragState.fromIndex !== index2;
     const isDraggingSelf = (dragState == null ? void 0 : dragState.section) === section && dragState.fromIndex === index2;
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
+      motion.div,
       {
+        layout: "position",
+        initial: { opacity: 0, x: -6 },
+        animate: {
+          opacity: isDraggingSelf ? 0.52 : 1,
+          x: 0,
+          scale: isDraggingSelf ? 0.985 : 1,
+          y: isDragTarget ? 2 : 0
+        },
+        exit: { opacity: 0, scale: 0.94 },
+        transition: {
+          layout: POPOVER_ROW_SPRING,
+          opacity: { duration: 0.14 },
+          x: { type: "spring", stiffness: 480, damping: 32, delay: Math.min(index2 * 0.018, 0.1) },
+          scale: POPOVER_ROW_SPRING,
+          y: POPOVER_ROW_SPRING
+        },
         "data-nav-row-section": section,
         "data-nav-row-index": index2,
+        onMouseEnter: () => setHoveredRowId(id2),
+        onMouseLeave: () => setHoveredRowId((prev) => prev === id2 ? null : prev),
         onPointerDown: (e) => {
           if (e.button !== 0) return;
           const target = e.target;
@@ -21767,115 +29103,188 @@ function MoreNavPopover({
             active: false
           };
         },
-        className: `group relative flex items-center gap-2 px-2 py-1.5 rounded-[8px] transition-all select-none touch-none ${isDraggingSelf ? "opacity-45 scale-[0.98] bg-white/[0.04]" : "hover:bg-white/[0.06]"} ${isDragTarget ? "ring-1 ring-[#DCE4F2]/40 bg-[#DCE4F2]/[0.07] translate-y-0.5" : ""}`,
+        className: `group relative flex items-center gap-2 px-2 py-1.5 rounded-[8px] select-none touch-none ${isDraggingSelf ? "bg-white/[0.05] shadow-md" : ""} ${isDragTarget ? "ring-1 ring-[#DCE4F2]/40 bg-[#DCE4F2]/[0.08]" : ""}`,
         children: [
+          isHovered && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            motion.span,
+            {
+              layoutId: "more-popover-hover-row",
+              transition: POPOVER_ROW_SPRING,
+              "aria-hidden": "true",
+              className: "pointer-events-none absolute inset-0 rounded-[8px] bg-white/[0.065] border border-white/[0.05]"
+            }
+          ),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "span",
             {
-              className: "text-zinc-400 group-hover:text-zinc-200 cursor-grab active:cursor-grabbing shrink-0 -ml-0.5",
+              className: "relative z-10 text-zinc-500 group-hover:text-zinc-200 transition-colors cursor-grab active:cursor-grabbing shrink-0 -ml-0.5",
               title: "按住拖拽排序",
               children: /* @__PURE__ */ jsxRuntimeExports.jsx(GripVertical, { size: 12 })
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
+            motion.button,
             {
+              whileTap: { scale: 0.97 },
+              transition: POPOVER_ROW_SPRING,
               type: "button",
               onClick: () => {
                 if (suppressClickRef.current) return;
-                onSelectNavItem(id);
+                onSelectNavItem(id2);
                 onClose();
               },
-              className: "flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer",
+              className: "relative z-10 flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer",
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: isPinned ? "text-[#DCE4F2] shrink-0" : "text-zinc-400 group-hover:text-zinc-200 shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavItemGlyph, { id, size: 15 }) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-200 truncate", children: meta.label })
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "span",
+                  {
+                    className: `transition-transform duration-150 group-hover:scale-105 shrink-0 ${isPinned ? "text-[#DCE4F2]" : "text-zinc-400 group-hover:text-zinc-200"}`,
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavItemGlyph, { id: id2, size: 15 })
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-200 group-hover:text-white transition-colors truncate", children: meta.label })
               ]
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-10 shrink-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
+              motion.button,
               {
+                whileHover: { scale: 1.1 },
+                whileTap: { scale: 0.85, rotate: isPinned ? -15 : 15 },
+                transition: POPOVER_ROW_SPRING,
                 type: "button",
                 "data-pin-toggle": "true",
                 "aria-label": isPinned ? `取消钉住${meta.label}` : `钉到左栏：${meta.label}`,
-                onMouseEnter: () => setHoveredPinId(id),
-                onMouseLeave: () => setHoveredPinId((prev) => prev === id ? null : prev),
+                onMouseEnter: () => setHoveredPinId(id2),
+                onMouseLeave: () => setHoveredPinId((prev) => prev === id2 ? null : prev),
                 onClick: (e) => {
                   e.stopPropagation();
                   setHoveredPinId(null);
-                  if (isPinned) unpinNavItem(id);
-                  else pinNavItem(id);
+                  if (isPinned) unpinNavItem(id2);
+                  else pinNavItem(id2);
                 },
-                className: `w-6 h-6 rounded-md flex items-center justify-center transition-all cursor-pointer ${isPinned ? "text-[#DCE4F2] hover:bg-white/[0.1] opacity-100" : "text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 focus:opacity-100"}`,
+                className: `w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${isPinned ? "text-[#DCE4F2] hover:bg-white/[0.1] opacity-100" : "text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 focus:opacity-100"}`,
                 children: isPinned ? /* @__PURE__ */ jsxRuntimeExports.jsx(Pin, { size: 12.5, fill: "currentColor", strokeWidth: 1.75 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(PinOff, { size: 12.5, strokeWidth: 1.75, className: "rotate-45" })
               }
             ),
-            hoveredPinId === id && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute right-0 top-full mt-1 z-50 pointer-events-none", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block px-2 py-0.5 rounded-md bg-[#121418] border border-white/[0.12] text-[10.5px] text-[#DCE4F2] whitespace-nowrap shadow-xl", children: isPinned ? "取消钉住" : "钉到左栏" }) })
+            /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: hoveredPinId === id2 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              motion.div,
+              {
+                initial: { opacity: 0, y: -3, scale: 0.92 },
+                animate: { opacity: 1, y: 0, scale: 1 },
+                exit: { opacity: 0, y: -2, scale: 0.94 },
+                transition: { duration: 0.13, ease: [0.22, 1, 0.36, 1] },
+                className: "absolute right-0 top-full mt-1 z-50 pointer-events-none",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block px-2 py-0.5 rounded-md bg-[#121418] border border-white/[0.12] text-[10.5px] text-[#DCE4F2] whitespace-nowrap shadow-xl", children: isPinned ? "取消钉住" : "钉到左栏" })
+              }
+            ) })
           ] })
         ]
       },
-      id
+      id2
     );
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "div",
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: open && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    motion.div,
     {
       ref: panelRef,
       "data-more-nav-popover": "true",
-      style: { left: 64, top: clampedTop, width: 230 },
-      className: "fixed z-[90] rounded-[12px] bg-[#222630] border border-white/[0.09] shadow-[0_18px_44px_rgba(0,0,0,0.68)] py-2 px-2 text-zinc-100 animate-more-unfold",
+      initial: { opacity: 0, scale: 0.91, x: -10 },
+      animate: { opacity: 1, scale: 1, x: 0 },
+      exit: {
+        opacity: 0,
+        scale: 0.92,
+        x: -8,
+        transition: { duration: 0.14, ease: [0.4, 0, 1, 1] }
+      },
+      transition: POPOVER_OPEN_SPRING,
+      onMouseLeave: () => setHoveredRowId(null),
+      style: {
+        left: 64,
+        top: clampedTop,
+        width: 230,
+        maxHeight: "calc(100vh - 32px)",
+        transformOrigin: `left ${originY}px`,
+        boxShadow: "0 20px 48px rgba(0,0,0,0.72), inset 0 1px 0 rgba(255,255,255,0.08)"
+      },
+      className: "fixed z-[90] rounded-[12px] bg-[#222630]/95 backdrop-blur-xl border border-white/[0.1] py-2 px-2 text-zinc-100 overflow-y-auto skybot-thin-scroll",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2 pb-1 text-[10.5px] font-medium text-zinc-400 flex items-center justify-between", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "已钉住" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tabular-nums text-[10px] text-zinc-400", children: "拖拽排序" })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-0.5", children: pinnedNavIds.map((id, idx) => renderRow(id, "pinned", idx)) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-0.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { initial: false, children: pinnedNavIds.map((id2, idx) => renderRow(id2, "pinned", idx)) }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "my-2 border-t border-white/[0.08]" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 pb-1 text-[10.5px] font-medium text-zinc-400", children: "更多功能" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-0.5", children: unpinnedNavIds.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2 py-2 text-[11px] text-zinc-400 text-center", children: "全部功能已钉到左栏" }) : unpinnedNavIds.map((id, idx) => renderRow(id, "unpinned", idx)) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-0.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { initial: false, children: unpinnedNavIds.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+          motion.div,
+          {
+            initial: { opacity: 0 },
+            animate: { opacity: 1 },
+            exit: { opacity: 0 },
+            className: "px-2 py-2 text-[11px] text-zinc-400 text-center",
+            children: "全部功能已钉到左栏"
+          },
+          "all-pinned-empty"
+        ) : unpinnedNavIds.map((id2, idx) => renderRow(id2, "unpinned", idx)) }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "my-2 border-t border-white/[0.08]" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between px-2 py-1.5 rounded-[8px] hover:bg-white/[0.05]", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between px-2 py-1.5 rounded-[8px] hover:bg-white/[0.05] transition-colors", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-[12px] text-zinc-300", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(Bell, { size: 13.5, className: "text-zinc-400" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "显示提醒" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
+              motion.button,
               {
+                whileTap: { scale: 0.94 },
                 type: "button",
                 role: "switch",
                 "aria-checked": showNotifications,
                 "aria-label": "显示提醒",
                 onClick: () => setShowNotifications(!showNotifications),
-                className: `relative w-8 h-[18px] rounded-full transition-colors cursor-pointer ${showNotifications ? "bg-[#DCE4F2]/80" : "bg-white/[0.14]"}`,
+                className: `relative w-8 h-[18px] rounded-full transition-colors duration-200 cursor-pointer ${showNotifications ? "bg-[#DCE4F2]/85" : "bg-white/[0.14]"}`,
                 children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "span",
+                  motion.span,
                   {
-                    className: `absolute left-0 top-[2px] w-[14px] h-[14px] rounded-full transition-transform ${showNotifications ? "translate-x-[16px] bg-[#121418]" : "translate-x-[2px] bg-zinc-300"}`
+                    layout: true,
+                    transition: { type: "spring", stiffness: 560, damping: 32 },
+                    className: `absolute top-[2px] w-[14px] h-[14px] rounded-full shadow-sm ${showNotifications ? "left-[16px] bg-[#121418]" : "left-[2px] bg-zinc-300"}`
                   }
                 )
               }
             )
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
+            motion.button,
             {
+              whileTap: { scale: 0.97 },
               type: "button",
-              onClick: () => resetNavDefaults(),
+              onClick: () => {
+                setResetSpinCount((c) => c + 1);
+                resetNavDefaults();
+              },
               className: "w-full flex items-center gap-2 px-2 py-1.5 rounded-[8px] text-[12px] text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.06] transition-colors cursor-pointer text-left",
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { size: 13 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  motion.span,
+                  {
+                    className: "inline-flex items-center justify-center",
+                    animate: { rotate: -resetSpinCount * 360 },
+                    transition: { type: "spring", stiffness: 320, damping: 24 },
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { size: 13 })
+                  }
+                ),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "恢复默认" })
               ]
             }
           )
         ] })
       ]
-    }
-  );
+    },
+    "more-nav-popover"
+  ) });
 }
 const P1_SETTINGS_ENDPOINT = "/api/p1/settings";
 const P1_PROVIDERS_ENDPOINT = "/api/p1/settings/providers";
@@ -22051,8 +29460,8 @@ function buildP1PreferencesPatch(patch, fullState) {
     agentsPatch.strict_selected_model = Boolean(patch.strictSelectedModel);
   }
   if (patch.agentOverrides !== void 0) {
-    agentsPatch.items = Object.entries(fullState.agentOverrides).filter(([id]) => id.trim().length > 0).map(([id, item], idx) => ({
-      id: id.trim(),
+    agentsPatch.items = Object.entries(fullState.agentOverrides).filter(([id2]) => id2.trim().length > 0).map(([id2, item], idx) => ({
+      id: id2.trim(),
       enabled: Boolean(item.menuVisible),
       thinking: Boolean(item.thinkingEnabled),
       weight: idx
@@ -22252,27 +29661,27 @@ const useSettingsStore = create((set, get) => ({
     };
     get().updateSettings({ agentOverrides: nextOverrides });
   },
-  toggleBuiltinPlugin: (id) => {
-    const cur = get().builtinPluginEnabled[id] ?? false;
+  toggleBuiltinPlugin: (id2) => {
+    const cur = get().builtinPluginEnabled[id2] ?? false;
     get().updateSettings({
       builtinPluginEnabled: {
         ...get().builtinPluginEnabled,
-        [id]: !cur
+        [id2]: !cur
       }
     });
   },
-  togglePopularPlugin: (id) => {
-    const cur = get().connectedPopularPlugins[id] ?? false;
+  togglePopularPlugin: (id2) => {
+    const cur = get().connectedPopularPlugins[id2] ?? false;
     get().updateSettings({
       connectedPopularPlugins: {
         ...get().connectedPopularPlugins,
-        [id]: !cur
+        [id2]: !cur
       }
     });
   },
-  toggleLinkedAccount: (id) => {
+  toggleLinkedAccount: (id2) => {
     const next = get().linkedAccounts.map(
-      (acc) => acc.id === id ? { ...acc, connected: !acc.connected, handle: !acc.connected ? `@${get().profileName.toLowerCase()}` : void 0 } : acc
+      (acc) => acc.id === id2 ? { ...acc, connected: !acc.connected, handle: !acc.connected ? `@${get().profileName.toLowerCase()}` : void 0 } : acc
     );
     get().updateSettings({ linkedAccounts: next });
   },
@@ -22749,8 +30158,48 @@ function ShortcutsQuickModal() {
     }
   );
 }
-const RAIL_BTN_BASE = "relative w-9 h-9 rounded-[10px] flex items-center justify-center text-[#8B93A7] hover:text-[#E8ECF4] hover:bg-white/[0.06] transition-all duration-150 shrink-0 cursor-pointer";
-const RAIL_BTN_ACTIVE = "relative w-9 h-9 rounded-[10px] flex items-center justify-center bg-[#DCE4F2]/[0.12] text-[#DCE4F2] border border-[#DCE4F2]/25 shadow-[0_0_12px_rgba(220,228,242,0.12)] shrink-0 cursor-pointer";
+const RAIL_SPRING = {
+  type: "spring",
+  stiffness: 480,
+  damping: 33,
+  mass: 0.72
+};
+const HOVER_PILL_SPRING = {
+  type: "spring",
+  stiffness: 520,
+  damping: 36,
+  mass: 0.6
+};
+const GLYPH_SPRING = {
+  type: "spring",
+  stiffness: 460,
+  damping: 22,
+  mass: 0.65
+};
+function getGlyphMotion(id2, hovered, active) {
+  if (!hovered && !active) {
+    return { scale: 1, rotate: 0, y: 0 };
+  }
+  switch (id2) {
+    case "search":
+      return hovered ? { scale: 1.09, rotate: -10, y: -0.5 } : { scale: 1.05, rotate: -6, y: 0 };
+    case "chat":
+      return hovered ? { scale: 1.08, rotate: 0, y: -1 } : { scale: 1.04, rotate: 0, y: -0.5 };
+    case "tasks":
+      return hovered ? { scale: 1.08, rotate: -4, y: -0.5 } : { scale: 1.04, rotate: 0, y: 0 };
+    case "library":
+      return hovered ? { scale: 1.08, rotate: -5, y: -0.5 } : { scale: 1.04, rotate: -2, y: 0 };
+    case "directory":
+      return hovered ? { scale: 1.08, rotate: 0, y: -1 } : { scale: 1.04, rotate: 0, y: 0 };
+    case "skills":
+      return hovered ? { scale: 1.09, rotate: 8, y: -0.5 } : { scale: 1.04, rotate: 0, y: 0 };
+    case "automations":
+      return hovered ? { scale: 1.08, rotate: 6, y: -0.5 } : { scale: 1.04, rotate: 0, y: 0 };
+    case "archive":
+      return hovered ? { scale: 1.07, rotate: 0, y: -1 } : { scale: 1.03, rotate: 0, y: 0 };
+  }
+}
+const RAIL_BTN_COMMON = "relative w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#DCE4F2]/50 transition-colors duration-150";
 function PlacesRail({
   sidebarCollapsed = false,
   onExpandSidebar
@@ -22777,6 +30226,7 @@ function PlacesRail({
   const hydrateShellState = useShellStore((s) => s.hydrateShellState);
   const inboxCounts = useInboxStore((s) => s.counts);
   const [tooltip, setTooltip] = reactExports.useState(null);
+  const [hoveredRailKey, setHoveredRailKey] = reactExports.useState(null);
   const [moreOpen, setMoreOpen] = reactExports.useState(false);
   const [moreAnchorTop, setMoreAnchorTop] = reactExports.useState(260);
   const [ipTilt, setIpTilt] = reactExports.useState({ rx: 0, ry: 0, gx: 32, gy: 24, hovered: false });
@@ -22793,21 +30243,21 @@ function PlacesRail({
       if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current);
     };
   }, [hydrateShellState]);
-  function showTooltip(e, label) {
+  function showTooltip(e, id2, label, shortcut) {
     const rect = e.currentTarget.getBoundingClientRect();
-    setTooltip({ label, y: rect.top + rect.height / 2 });
+    setTooltip({ id: id2, label, shortcut, y: rect.top + rect.height / 2 });
   }
   function hideTooltip() {
     setTooltip(null);
   }
-  function handleNavAction(id) {
+  function handleNavAction(id2) {
     setMoreOpen(false);
     hideTooltip();
-    if (id === "search") {
+    if (id2 === "search") {
       setCommandPaletteOpen(true);
       return;
     }
-    const def = NAV_ITEM_REGISTRY[id];
+    const def = NAV_ITEM_REGISTRY[id2];
     if (!(def == null ? void 0 : def.view)) return;
     if (def.view === "chat" && activeView === "chat" && sidebarCollapsed) {
       onExpandSidebar == null ? void 0 : onExpandSidebar();
@@ -22815,13 +30265,13 @@ function PlacesRail({
     }
     setActiveView(def.view);
   }
-  function isNavItemActive(id) {
-    if (commandPaletteOpen) return id === "search";
+  function isNavItemActive(id2) {
+    if (commandPaletteOpen) return id2 === "search";
     if (moreOpen || settingsModalOpen) return false;
-    if (id === "search") return false;
-    if (id === "tasks") return activeView === "tasks" || activeView === "inbox";
-    if (id === "library") return activeView === "library" || activeView === "book" || activeView === "files";
-    const def = NAV_ITEM_REGISTRY[id];
+    if (id2 === "search") return false;
+    if (id2 === "tasks") return activeView === "tasks" || activeView === "inbox";
+    if (id2 === "library") return activeView === "library" || activeView === "book" || activeView === "files";
+    const def = NAV_ITEM_REGISTRY[id2];
     return Boolean((def == null ? void 0 : def.view) && activeView === def.view);
   }
   function handleAccountMouseEnter() {
@@ -22855,13 +30305,19 @@ function PlacesRail({
       setAccountPinned(true);
     }
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+  const moreActive = moreOpen && !commandPaletteOpen && !settingsModalOpen;
+  const settingsActive = settingsModalOpen && !commandPaletteOpen;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(MotionConfig, { reducedMotion: "user", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "aside",
       {
         "data-nav-rail": "true",
         className: "w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center py-3 select-none shrink-0 overflow-x-hidden z-40",
         "aria-label": "全局导航轨",
+        onMouseLeave: () => {
+          setHoveredRailKey(null);
+          hideTooltip();
+        },
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center shrink-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -22872,7 +30328,8 @@ function PlacesRail({
                 "aria-label": "Skybot 首页",
                 onClick: () => setActiveView("chat"),
                 onMouseEnter: (e) => {
-                  showTooltip(e, "Skybot");
+                  setHoveredRailKey(null);
+                  showTooltip(e, "brand", "Skybot");
                   setIpTilt((prev) => ({ ...prev, hovered: true }));
                 },
                 onMouseMove: (e) => {
@@ -22958,47 +30415,116 @@ function PlacesRail({
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-[0.6] min-h-4 shrink", "aria-hidden": "true" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "flex flex-col items-center gap-1.5 shrink-0", "aria-label": "核心功能", children: [
-            pinnedNavIds.map((id) => {
-              const def = NAV_ITEM_REGISTRY[id];
-              const active = isNavItemActive(id);
-              const showTasksCount = showNotifications && id === "tasks" && inboxCounts.needs_you > 0;
-              const showTasksDot = showNotifications && id === "tasks" && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0;
+            /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { initial: false, mode: "popLayout", children: pinnedNavIds.map((id2) => {
+              const def = NAV_ITEM_REGISTRY[id2];
+              const active = isNavItemActive(id2);
+              const hovered = hoveredRailKey === id2;
+              const showTasksCount = showNotifications && id2 === "tasks" && inboxCounts.needs_you > 0;
+              const showTasksDot = showNotifications && id2 === "tasks" && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0;
               return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
+                motion.button,
                 {
+                  layout: "position",
+                  initial: { opacity: 0, scale: 0.72 },
+                  animate: { opacity: 1, scale: 1 },
+                  exit: { opacity: 0, scale: 0.72 },
+                  transition: RAIL_SPRING,
+                  whileTap: { scale: 0.88 },
                   type: "button",
-                  "data-rail-item": id,
+                  "data-rail-item": id2,
                   "aria-label": def.label,
-                  onClick: () => handleNavAction(id),
-                  onMouseEnter: (e) => showTooltip(e, def.shortcut ? `${def.label} (${def.shortcut})` : def.label),
-                  onMouseLeave: hideTooltip,
-                  className: active ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
+                  onClick: () => handleNavAction(id2),
+                  onMouseEnter: (e) => {
+                    setHoveredRailKey(id2);
+                    showTooltip(e, id2, def.label, def.shortcut);
+                  },
+                  onMouseLeave: () => {
+                    setHoveredRailKey((prev) => prev === id2 ? null : prev);
+                    hideTooltip();
+                  },
+                  className: `${RAIL_BTN_COMMON} ${active ? "text-[#DCE4F2]" : hovered ? "text-[#E8ECF4]" : "text-[#8B93A7]"}`,
                   children: [
-                    active && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r bg-[#DCE4F2]" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(NavItemGlyph, { id, size: 17 }),
-                    showTasksCount && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "span",
+                    hovered && !active && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      motion.span,
                       {
-                        "data-rail-inbox-badge": "needs_you",
-                        className: "absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F4A261] text-[#121418] text-[9.5px] font-bold leading-none flex items-center justify-center ring-2 ring-[#121418]",
-                        children: inboxCounts.needs_you > 99 ? "99+" : inboxCounts.needs_you
+                        layoutId: "nav-rail-hover-pill",
+                        transition: HOVER_PILL_SPRING,
+                        "aria-hidden": "true",
+                        className: "pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.065] border border-white/[0.06]"
                       }
                     ),
-                    showTasksDot && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "span",
+                    active && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      motion.span,
                       {
-                        "data-rail-inbox-badge": "in_progress",
-                        className: "absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#8CE0C3] ring-2 ring-[#121418]"
+                        layoutId: "nav-rail-active-pill",
+                        transition: RAIL_SPRING,
+                        "aria-hidden": "true",
+                        style: {
+                          boxShadow: `0 0 14px rgba(220,228,242,0.12), 0 0 10px rgba(${ipAccent},0.08), inset 0 1px 0 rgba(255,255,255,0.16)`
+                        },
+                        className: "pointer-events-none absolute inset-0 rounded-[10px] bg-[#DCE4F2]/[0.12] border border-[#DCE4F2]/25 overflow-hidden",
+                        children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skybot-nav-sheen pointer-events-none absolute inset-0" })
                       }
-                    )
+                    ),
+                    active && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      motion.span,
+                      {
+                        layoutId: "nav-rail-active-bar",
+                        transition: RAIL_SPRING,
+                        "aria-hidden": "true",
+                        style: {
+                          boxShadow: `0 0 8px rgba(220,228,242,0.55), 0 0 12px rgba(${ipAccent},0.28)`
+                        },
+                        className: "pointer-events-none absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-[#DCE4F2]"
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      motion.span,
+                      {
+                        className: "relative z-10 flex items-center justify-center",
+                        animate: getGlyphMotion(id2, hovered, active),
+                        transition: GLYPH_SPRING,
+                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(NavItemGlyph, { id: id2, size: 17 })
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs(AnimatePresence, { children: [
+                      showTasksCount && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        motion.span,
+                        {
+                          initial: { scale: 0.5, opacity: 0 },
+                          animate: { scale: 1, opacity: 1 },
+                          exit: { scale: 0.5, opacity: 0 },
+                          transition: GLYPH_SPRING,
+                          "data-rail-inbox-badge": "needs_you",
+                          className: "absolute -top-1 -right-1 z-20 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F4A261] text-[#121418] text-[9.5px] font-bold leading-none flex items-center justify-center ring-2 ring-[#121418]",
+                          children: inboxCounts.needs_you > 99 ? "99+" : inboxCounts.needs_you
+                        },
+                        "tasks-count"
+                      ),
+                      showTasksDot && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        motion.span,
+                        {
+                          initial: { scale: 0.5, opacity: 0 },
+                          animate: { scale: 1, opacity: 1 },
+                          exit: { scale: 0.5, opacity: 0 },
+                          transition: GLYPH_SPRING,
+                          "data-rail-inbox-badge": "in_progress",
+                          className: "absolute top-1 right-1 z-20 w-1.5 h-1.5 rounded-full bg-[#8CE0C3] ring-2 ring-[#121418] animate-breath-dot"
+                        },
+                        "tasks-dot"
+                      )
+                    ] })
                   ]
                 },
-                id
+                id2
               );
-            }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
+            }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              motion.button,
               {
+                layout: "position",
+                transition: RAIL_SPRING,
+                whileTap: { scale: 0.88 },
                 type: "button",
                 "data-more-nav-trigger": "true",
                 "aria-label": "更多功能",
@@ -23010,42 +30536,154 @@ function PlacesRail({
                   hideTooltip();
                 },
                 onMouseEnter: (e) => {
-                  if (!moreOpen) showTooltip(e, "更多与钉选管理");
+                  setHoveredRailKey("more");
+                  if (!moreOpen) showTooltip(e, "more", "更多与钉选管理");
                 },
-                onMouseLeave: hideTooltip,
-                className: moreOpen && !commandPaletteOpen && !settingsModalOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(MoreFoldIcon, { open: moreOpen, size: 18 })
+                onMouseLeave: () => {
+                  setHoveredRailKey((prev) => prev === "more" ? null : prev);
+                  hideTooltip();
+                },
+                className: `${RAIL_BTN_COMMON} ${moreActive ? "text-[#DCE4F2]" : hoveredRailKey === "more" ? "text-[#E8ECF4]" : "text-[#8B93A7]"}`,
+                children: [
+                  hoveredRailKey === "more" && !moreActive && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      layoutId: "nav-rail-hover-pill",
+                      transition: HOVER_PILL_SPRING,
+                      "aria-hidden": "true",
+                      className: "pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.065] border border-white/[0.06]"
+                    }
+                  ),
+                  moreActive && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      layoutId: "nav-rail-active-pill",
+                      transition: RAIL_SPRING,
+                      "aria-hidden": "true",
+                      style: {
+                        boxShadow: `0 0 14px rgba(220,228,242,0.12), 0 0 10px rgba(${ipAccent},0.08), inset 0 1px 0 rgba(255,255,255,0.16)`
+                      },
+                      className: "pointer-events-none absolute inset-0 rounded-[10px] bg-[#DCE4F2]/[0.12] border border-[#DCE4F2]/25 overflow-hidden",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skybot-nav-sheen pointer-events-none absolute inset-0" })
+                    }
+                  ),
+                  moreActive && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      layoutId: "nav-rail-active-bar",
+                      transition: RAIL_SPRING,
+                      "aria-hidden": "true",
+                      style: {
+                        boxShadow: `0 0 8px rgba(220,228,242,0.55), 0 0 12px rgba(${ipAccent},0.28)`
+                      },
+                      className: "pointer-events-none absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-[#DCE4F2]"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      className: "relative z-10 flex items-center justify-center",
+                      animate: {
+                        scale: hoveredRailKey === "more" || moreActive ? 1.07 : 1,
+                        x: moreOpen ? 0.5 : 0
+                      },
+                      transition: GLYPH_SPRING,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(MoreFoldIcon, { open: moreOpen, size: 18 })
+                    }
+                  )
+                ]
               }
             )
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-4 shrink", "aria-hidden": "true" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center gap-2 shrink-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              motion.button,
               {
+                whileTap: { scale: 0.88 },
                 type: "button",
                 "aria-label": "设置",
                 onClick: () => {
                   setMoreOpen(false);
                   openSettings();
                 },
-                onMouseEnter: (e) => showTooltip(e, "设置 (Ctrl+,)"),
-                onMouseLeave: hideTooltip,
-                className: settingsModalOpen && !commandPaletteOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 17, strokeWidth: 1.75 })
+                onMouseEnter: (e) => {
+                  setHoveredRailKey("settings");
+                  showTooltip(e, "settings", "设置", "Ctrl+,");
+                },
+                onMouseLeave: () => {
+                  setHoveredRailKey((prev) => prev === "settings" ? null : prev);
+                  hideTooltip();
+                },
+                className: `${RAIL_BTN_COMMON} ${settingsActive ? "text-[#DCE4F2]" : hoveredRailKey === "settings" ? "text-[#E8ECF4]" : "text-[#8B93A7]"}`,
+                children: [
+                  hoveredRailKey === "settings" && !settingsActive && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      layoutId: "nav-rail-hover-pill",
+                      transition: HOVER_PILL_SPRING,
+                      "aria-hidden": "true",
+                      className: "pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.065] border border-white/[0.06]"
+                    }
+                  ),
+                  settingsActive && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      layoutId: "nav-rail-active-pill",
+                      transition: RAIL_SPRING,
+                      "aria-hidden": "true",
+                      style: {
+                        boxShadow: `0 0 14px rgba(220,228,242,0.12), 0 0 10px rgba(${ipAccent},0.08), inset 0 1px 0 rgba(255,255,255,0.16)`
+                      },
+                      className: "pointer-events-none absolute inset-0 rounded-[10px] bg-[#DCE4F2]/[0.12] border border-[#DCE4F2]/25 overflow-hidden",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "skybot-nav-sheen pointer-events-none absolute inset-0" })
+                    }
+                  ),
+                  settingsActive && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      layoutId: "nav-rail-active-bar",
+                      transition: RAIL_SPRING,
+                      "aria-hidden": "true",
+                      style: {
+                        boxShadow: `0 0 8px rgba(220,228,242,0.55), 0 0 12px rgba(${ipAccent},0.28)`
+                      },
+                      className: "pointer-events-none absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-[#DCE4F2]"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      className: "relative z-10 flex items-center justify-center",
+                      animate: {
+                        rotate: settingsActive ? 90 : hoveredRailKey === "settings" ? 45 : 0,
+                        scale: hoveredRailKey === "settings" || settingsActive ? 1.07 : 1
+                      },
+                      transition: GLYPH_SPRING,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 17, strokeWidth: 1.75 })
+                    }
+                  )
+                ]
               }
             ),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
+              motion.button,
               {
+                whileHover: { scale: 1.06 },
+                whileTap: { scale: 0.92 },
+                transition: GLYPH_SPRING,
                 type: "button",
                 "data-account-avatar-trigger": "true",
                 "aria-label": "个人状态与算力速览",
                 "aria-expanded": accountOpen,
                 onClick: handleAccountClick,
-                onMouseEnter: handleAccountMouseEnter,
+                onMouseEnter: () => {
+                  setHoveredRailKey(null);
+                  hideTooltip();
+                  handleAccountMouseEnter();
+                },
                 onMouseLeave: handleAccountMouseLeave,
-                className: `w-8 h-8 rounded-full bg-[#1A1D24] bg-cover bg-center border-2 cursor-pointer transition-all duration-150 shrink-0 ${accountOpen ? "border-[#DCE4F2] shadow-[0_0_12px_rgba(220,228,242,0.3)]" : "border-white/[0.15] hover:border-[#DCE4F2]/70"}`,
+                className: `w-8 h-8 rounded-full bg-[#1A1D24] bg-cover bg-center border-2 cursor-pointer transition-colors duration-150 shrink-0 ${accountOpen ? "border-[#DCE4F2] shadow-[0_0_12px_rgba(220,228,242,0.3)]" : "border-white/[0.15] hover:border-[#DCE4F2]/70"}`,
                 style: { backgroundImage: "url('/ui/static/dog-avatar.png')" }
               }
             )
@@ -23053,14 +30691,46 @@ function PlacesRail({
         ]
       }
     ),
-    tooltip && !moreOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "div",
+    /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: tooltip && !moreOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      motion.div,
       {
-        className: "fixed z-[9999] pointer-events-none",
-        style: { left: 64, top: tooltip.y, transform: "translateY(-50%)" },
-        children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "bg-[#222630] border border-white/[0.1] text-[#E8ECF4] text-[11.5px] px-2.5 py-1 rounded-md shadow-xl whitespace-nowrap block", children: tooltip.label })
-      }
-    ),
+        initial: { opacity: 0, x: -6, scale: 0.94, top: tooltip.y },
+        animate: { opacity: 1, x: 0, scale: 1, top: tooltip.y },
+        exit: { opacity: 0, x: -4, scale: 0.95 },
+        transition: {
+          top: { type: "spring", stiffness: 520, damping: 36, mass: 0.65 },
+          opacity: { duration: 0.14, ease: "easeOut" },
+          x: { type: "spring", stiffness: 520, damping: 34 },
+          scale: { type: "spring", stiffness: 520, damping: 34 }
+        },
+        className: "fixed left-[64px] -translate-y-1/2 z-[9999] pointer-events-none",
+        children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex items-center gap-2 bg-[#20242E]/95 backdrop-blur-md border border-white/[0.11] text-[#E8ECF4] text-[11.5px] font-medium px-2.5 py-1.5 rounded-[8px] shadow-[0_10px_28px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] whitespace-nowrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "span",
+            {
+              "aria-hidden": "true",
+              className: "absolute -left-[4px] top-1/2 -translate-y-1/2 w-[7px] h-[7px] rotate-45 bg-[#20242E] border-l border-b border-white/[0.11]"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { mode: "popLayout", initial: false, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            motion.span,
+            {
+              initial: { opacity: 0, y: 3 },
+              animate: { opacity: 1, y: 0 },
+              exit: { opacity: 0, y: -3 },
+              transition: { duration: 0.12, ease: [0.22, 1, 0.36, 1] },
+              className: "inline-flex items-center gap-1.5",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: tooltip.label }),
+                tooltip.shortcut && /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "px-1.5 py-[1px] rounded-[4px] bg-white/[0.07] border border-white/[0.1] text-[10px] font-mono text-[#B8C0D0] leading-tight", children: tooltip.shortcut })
+              ]
+            },
+            tooltip.id
+          ) })
+        ] })
+      },
+      "rail-fluid-tooltip"
+    ) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       MoreNavPopover,
       {
@@ -23099,7 +30769,7 @@ const STATUS_COLOR = {
   idle: "#52525B"
 };
 function OrbAvatar3D({
-  color,
+  color: color2,
   size = 22,
   mood = "ready",
   avatarUrl = null,
@@ -23129,16 +30799,16 @@ function OrbAvatar3D({
     blinkTarget: 1
   });
   reactExports.useEffect(() => {
-    const timers = /* @__PURE__ */ new Set();
+    const timers2 = /* @__PURE__ */ new Set();
     let rafId = 0;
     let disposed = false;
     const scheduleTimer = (fn, ms) => {
-      const id = window.setTimeout(() => {
-        timers.delete(id);
+      const id2 = window.setTimeout(() => {
+        timers2.delete(id2);
         if (!disposed) fn();
       }, ms);
-      timers.add(id);
-      return id;
+      timers2.add(id2);
+      return id2;
     };
     function onPointerMove(e) {
       if (!interactiveRef.current || !rootRef.current) return;
@@ -23241,12 +30911,12 @@ function OrbAvatar3D({
       const focus = curMood === "approve" || curMood === "needs_you" ? 1.12 : 1;
       const leftScaleX = (1 - Math.max(0, -st.gx) * 0.28) * focus;
       const rightScaleX = (1 - Math.max(0, st.gx) * 0.28) * focus;
-      const scaleY = st.blinkScale * focus;
+      const scaleY2 = st.blinkScale * focus;
       if (leftEyeRef.current) {
-        leftEyeRef.current.style.transform = `scale(${leftScaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
+        leftEyeRef.current.style.transform = `scale(${leftScaleX.toFixed(3)}, ${scaleY2.toFixed(3)})`;
       }
       if (rightEyeRef.current) {
-        rightEyeRef.current.style.transform = `scale(${rightScaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
+        rightEyeRef.current.style.transform = `scale(${rightScaleX.toFixed(3)}, ${scaleY2.toFixed(3)})`;
       }
       rafId = window.requestAnimationFrame(tick);
     }
@@ -23255,10 +30925,10 @@ function OrbAvatar3D({
       disposed = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("pointermove", onPointerMove);
-      for (const id of timers) {
-        window.clearTimeout(id);
+      for (const id2 of timers2) {
+        window.clearTimeout(id2);
       }
-      timers.clear();
+      timers2.clear();
     };
   }, [size]);
   const eyeW = Math.max(2.6, Number((size * 0.145).toFixed(2)));
@@ -23289,7 +30959,7 @@ function OrbAvatar3D({
             overflow: "hidden",
             transformStyle: "preserve-3d",
             willChange: "transform",
-            background: avatarUrl ? color : `radial-gradient(circle at 65% 78%, rgba(0,0,0,0.42) 0%, transparent 62%), ${color}`,
+            background: avatarUrl ? color2 : `radial-gradient(circle at 65% 78%, rgba(0,0,0,0.42) 0%, transparent 62%), ${color2}`,
             boxShadow: "inset 0 1.5px 2px rgba(255,255,255,0.55), inset 0 -2px 4px rgba(0,0,0,0.52), 0 2px 6px rgba(0,0,0,0.45)"
           },
           className: "flex items-center justify-center",
@@ -23587,11 +31257,11 @@ function InlineOutpostControls({
     ] })
   ] });
 }
-function DotAvatar({ color, size = 22, dim = false }) {
+function DotAvatar({ color: color2, size = 22, dim = false }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
-      style: { width: size, height: size, backgroundColor: color, borderRadius: "50%", flexShrink: 0, opacity: dim ? 0.45 : 1 },
+      style: { width: size, height: size, backgroundColor: color2, borderRadius: "50%", flexShrink: 0, opacity: dim ? 0.45 : 1 },
       className: "flex items-center justify-center gap-[3px] transition-opacity",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: 3, height: 4, backgroundColor: "#1a1008", borderRadius: 1 } }),
@@ -23635,39 +31305,39 @@ const WORKING_OUTPOST_STATE = {
   glow: "#A855F7",
   sub: "后台推进中"
 };
-function StateIcon$1({ id, glow }) {
-  if (id === "error") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeLinecap: "round", children: [
+function StateIcon$1({ id: id2, glow }) {
+  if (id2 === "error") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeLinecap: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M7 4.5v3m0 1.8v.2" })
   ] });
-  if (id === "ready") return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("circle", { cx: "7", cy: "7", r: "4.5", fill: glow, opacity: "0.9", children: [
+  if (id2 === "ready") return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("circle", { cx: "7", cy: "7", r: "4.5", fill: glow, opacity: "0.9", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "r", values: "4.5;3.2;4.5", dur: "2s", repeatCount: "indefinite" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.9;0.5;0.9", dur: "2s", repeatCount: "indefinite" })
   ] }) });
-  if (id === "coding") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
+  if (id2 === "coding") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: "1.5", y: "2.5", width: "11", height: "9", rx: "1.5", fill: "none", stroke: glow, strokeWidth: "1.1", opacity: "0.9" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("text", { x: "3", y: "9.5", fontSize: "5.5", fill: glow, fontFamily: "monospace", opacity: "0.9", children: ">_" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: "8.5", y: "6.5", width: "1", height: "3", rx: "0.5", fill: glow, opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.9;0;0.9", dur: "1s", repeatCount: "indefinite" }) })
   ] });
-  if (id === "chatting") return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [2, 4, 6, 8, 10].map((x, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("rect", { x, y: "4", width: "1.5", height: "6", rx: "0.75", fill: glow, opacity: "0.9", children: [
+  if (id2 === "chatting") return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [2, 4, 6, 8, 10].map((x, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("rect", { x, y: "4", width: "1.5", height: "6", rx: "0.75", fill: glow, opacity: "0.9", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "height", values: "6;3;6", dur: "0.8s", begin: `${i * 0.15}s`, repeatCount: "indefinite" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "y", values: "4;5.5;4", dur: "0.8s", begin: `${i * 0.15}s`, repeatCount: "indefinite" })
   ] }, x)) });
-  if (id === "thinking") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
+  if (id2 === "thinking") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", fill: "none", stroke: glow, strokeWidth: "0.8", opacity: "0.4" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "12", cy: "7", r: "1.5", fill: glow, opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "0 7 7", to: "360 7 7", dur: "2s", repeatCount: "indefinite" }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "2", cy: "7", r: "1", fill: glow, opacity: "0.6", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "180 7 7", to: "540 7 7", dur: "2s", repeatCount: "indefinite" }) })
   ] });
-  if (id === "searching") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
+  if (id2 === "searching") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5.5", fill: "none", stroke: glow, strokeWidth: "0.8", opacity: "0.35" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "3.5", fill: "none", stroke: glow, strokeWidth: "0.7", opacity: "0.3" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: "7", y1: "1.5", x2: "7", y2: "12.5", stroke: glow, strokeWidth: "0.8", opacity: "0.6", strokeLinecap: "round", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "0 7 7", to: "360 7 7", dur: "2.5s", repeatCount: "indefinite" }) })
   ] });
-  if (id === "handoff") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
+  if (id2 === "handoff") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M2 5 L7 5 M5 3 L7 5 L5 7", stroke: glow, strokeWidth: "1.2", fill: "none", strokeLinecap: "round", strokeLinejoin: "round", opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.9;0.4;0.9", dur: "1.2s", repeatCount: "indefinite" }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M12 9 L7 9 M9 7 L7 9 L9 11", stroke: glow, strokeWidth: "1.2", fill: "none", strokeLinecap: "round", strokeLinejoin: "round", opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.4;0.9;0.4", dur: "1.2s", repeatCount: "indefinite" }) })
   ] });
-  if (id === "needs_you") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeWidth: "1.2", strokeLinecap: "round", strokeLinejoin: "round", children: [
+  if (id2 === "needs_you") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeWidth: "1.2", strokeLinecap: "round", strokeLinejoin: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", opacity: "0.85", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.95;0.45;0.95", dur: "1.4s", repeatCount: "indefinite" }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5.6 5.5a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.8.6-.8 1.2" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "9.9", r: "0.6", fill: glow, stroke: "none" })
@@ -23743,9 +31413,9 @@ function MeteorLayer$1({ dimmed }) {
   const counter = reactExports.useRef(0);
   reactExports.useEffect(() => {
     function spawn() {
-      const id = ++counter.current;
-      setMeteors((m) => [...m.slice(-2), { id, x: 15 + Math.random() * 60, y: 5 + Math.random() * 30, delay: 0 }]);
-      setTimeout(() => setMeteors((m) => m.filter((x) => x.id !== id)), 1800);
+      const id2 = ++counter.current;
+      setMeteors((m) => [...m.slice(-2), { id: id2, x: 15 + Math.random() * 60, y: 5 + Math.random() * 30, delay: 0 }]);
+      setTimeout(() => setMeteors((m) => m.filter((x) => x.id !== id2)), 1800);
     }
     spawn();
     const t = setInterval(spawn, 6e3 + Math.random() * 3e3);
@@ -24830,7 +32500,7 @@ function TopBar({
             onChangeGroupLeader,
             onOpenProjectFiles: () => onOpenRightDrawer("files"),
             onCycleState: cycleDemo,
-            onOpenBot: (id) => onOpenRightDrawer("bot", id),
+            onOpenBot: (id2) => onOpenRightDrawer("bot", id2),
             onAbort,
             workspaceMode,
             islandTheme,
@@ -24949,9 +32619,9 @@ function GroupModal({
     if (initialLeaderId && nextIds.includes(initialLeaderId)) {
       setLeaderId(initialLeaderId);
     } else {
-      const globalLeader = nextIds.find((id) => {
+      const globalLeader = nextIds.find((id2) => {
         var _a;
-        return (_a = bots.find((b) => b.id === id)) == null ? void 0 : _a.is_leader;
+        return (_a = bots.find((b) => b.id === id2)) == null ? void 0 : _a.is_leader;
       });
       setLeaderId(globalLeader ?? nextIds[0] ?? null);
     }
@@ -24965,7 +32635,7 @@ function GroupModal({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
   const selectedBots = reactExports.useMemo(
-    () => selectedIds.map((id) => bots.find((b) => b.id === id)).filter((b) => !!b),
+    () => selectedIds.map((id2) => bots.find((b) => b.id === id2)).filter((b) => !!b),
     [selectedIds, bots]
   );
   const suggestedName = reactExports.useMemo(() => {
@@ -24976,12 +32646,12 @@ function GroupModal({
   }, [selectedBots]);
   function toggleMember(botId) {
     setSelectedIds((prev) => {
-      const next = prev.includes(botId) ? prev.filter((id) => id !== botId) : [...prev, botId];
+      const next = prev.includes(botId) ? prev.filter((id2) => id2 !== botId) : [...prev, botId];
       setLeaderId((cur) => {
         if (cur && next.includes(cur)) return cur;
-        const globalLeader = next.find((id) => {
+        const globalLeader = next.find((id2) => {
           var _a;
-          return (_a = bots.find((b) => b.id === id)) == null ? void 0 : _a.is_leader;
+          return (_a = bots.find((b) => b.id === id2)) == null ? void 0 : _a.is_leader;
         });
         return globalLeader ?? next[0] ?? null;
       });
@@ -25873,7 +33543,7 @@ function useSlidingIndicator(activeKey, containerRef, itemRefs, enabled = true) 
   return { ...rect, animate };
 }
 function BotAvatar$1({
-  color,
+  color: color2,
   size = 34,
   status
 }) {
@@ -25884,7 +33554,7 @@ function BotAvatar$1({
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
-        style: { width: size, height: size, backgroundColor: color, borderRadius: "50%" },
+        style: { width: size, height: size, backgroundColor: color2, borderRadius: "50%" },
         className: `flex items-center justify-center ${gap}`,
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: eyeW, height: eyeH, backgroundColor: "#1a1008", borderRadius: 1 } }),
@@ -25955,7 +33625,7 @@ function SecondarySidebar({ onCollapse }) {
   const deleteSession = useChatStreamStore((s) => s.deleteSession);
   const createProject = useChatStreamStore((s) => s.createProject);
   const deleteProject = useChatStreamStore((s) => s.deleteProject);
-  const createGroup = useChatStreamStore((s) => s.createGroup);
+  const createGroup2 = useChatStreamStore((s) => s.createGroup);
   const updateGroup = useChatStreamStore((s) => s.updateGroup);
   const deleteGroup = useChatStreamStore((s) => s.deleteGroup);
   const loadProjects = useChatStreamStore((s) => s.loadProjects);
@@ -26240,7 +33910,7 @@ function SecondarySidebar({ onCollapse }) {
   }
   const streamEntries = reactExports.useMemo(() => {
     var _a, _b, _c, _d;
-    const entries = [];
+    const entries2 = [];
     const isFlow = workspaceMode === "flow";
     const showBots = isFlow ? flowTab === "all" || flowTab === "dm" : activeTab === "all" || activeTab === "dm";
     const showTasks = isFlow ? flowTab === "all" || flowTab === "tasks" : activeTab === "all" || activeTab === "dm" || activeTab === "projects" && (!!selectedProject || projectSubTab === "chats");
@@ -26259,7 +33929,7 @@ function SecondarySidebar({ onCollapse }) {
         const timeIso = (homeSession == null ? void 0 : homeSession.updated_at) || botRec.updated_at || botRec.created_at;
         const sortTs = Date.parse(timeIso || "") || 0;
         const teamBot = toTeamBot(botRec, liveRunning);
-        entries.push({
+        entries2.push({
           key: `bot:${botRec.id}`,
           kind: "bot",
           botRecord: botRec,
@@ -26292,7 +33962,7 @@ function SecondarySidebar({ onCollapse }) {
         const preview = livePreview || collapseText(s.last_message_preview) || collapseText(linkedInbox == null ? void 0 : linkedInbox.body) || s.title;
         const timeIso = s.updated_at;
         const sortTs = Date.parse(timeIso || "") || 0;
-        entries.push({
+        entries2.push({
           key: `task:${s.session_id}`,
           kind: "task",
           session: s,
@@ -26317,7 +33987,7 @@ function SecondarySidebar({ onCollapse }) {
         const preview = livePreview || collapseText(s.last_message_preview) || (botRec ? `${botRec.name} · 项目专属对话` : "项目专属单聊");
         const timeIso = s.updated_at;
         const sortTs = Date.parse(timeIso || "") || 0;
-        entries.push({
+        entries2.push({
           key: `pchat:${s.session_id}`,
           kind: "project-chat",
           session: s,
@@ -26336,7 +34006,7 @@ function SecondarySidebar({ onCollapse }) {
           const botRec = botMap[selectedBotId];
           const projName = (_c = projectMap[activeProjectId]) == null ? void 0 : _c.name;
           const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          entries.push({
+          entries2.push({
             key: `pchat:${activeSessionId}`,
             kind: "project-chat",
             session: {
@@ -26368,7 +34038,7 @@ function SecondarySidebar({ onCollapse }) {
         const preview = livePreview || collapseText(g.last_message_preview) || `${g.member_ids.length ? `${g.member_ids.length} 位成员` : "全员群聊"} · 随时协作`;
         const timeIso = g.updated_at || g.created_at;
         const sortTs = Date.parse(timeIso || "") || 0;
-        entries.push({
+        entries2.push({
           key: `group:${g.id}`,
           kind: "group",
           group: g,
@@ -26382,7 +34052,7 @@ function SecondarySidebar({ onCollapse }) {
       }
     }
     const q = searchQuery.trim().toLowerCase();
-    const filtered = q ? entries.filter((e) => e.searchText.includes(q)) : entries;
+    const filtered = q ? entries2.filter((e) => e.searchText.includes(q)) : entries2;
     filtered.sort((a, b) => {
       if (b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
       if (a.rank !== b.rank) return a.rank - b.rank;
@@ -27530,20 +35200,20 @@ function SecondarySidebar({ onCollapse }) {
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-200", children: "还没有项目工作区" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-500", children: "点击右上角 + 项目，选择本地目录或从 URL 克隆" })
               ] }) : projectCards.map((card) => {
-                const { project } = card;
-                const isActiveProj = chatMode === "single" && activeProjectId === project.id || chatMode === "group" && groups.some((g) => g.id === activeGroupId && (g.project_id || DEFAULT_PROJECT_ID) === project.id);
+                const { project: project2 } = card;
+                const isActiveProj = chatMode === "single" && activeProjectId === project2.id || chatMode === "group" && groups.some((g) => g.id === activeGroupId && (g.project_id || DEFAULT_PROJECT_ID) === project2.id);
                 return /* @__PURE__ */ jsxRuntimeExports.jsxs(
                   "button",
                   {
                     type: "button",
-                    "data-project-card": project.id,
-                    onClick: () => handleEnterProject(project.id),
+                    "data-project-card": project2.id,
+                    onClick: () => handleEnterProject(project2.id),
                     className: `w-full rounded-xl px-2.5 py-2.5 flex items-center gap-2.5 cursor-pointer transition-colors border text-left ${isActiveProj ? "bg-[#161616] border-[#262626] text-zinc-100" : "border-transparent hover:bg-[#141416] text-zinc-300"}`,
                     children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0", children: project.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 15, className: "text-[#10B981]" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 15, className: "text-zinc-400" }) }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative w-[34px] h-[34px] rounded-xl bg-[#161616] border border-[#262626] flex items-center justify-center shrink-0", children: project2.workspace_path ? /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 15, className: "text-[#10B981]" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Folder, { size: 15, className: "text-zinc-400" }) }),
                       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0", children: [
                         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-100 truncate", children: project.name }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium text-zinc-100 truncate", children: project2.name }),
                           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1 shrink-0 text-[10.5px] text-zinc-500", children: [
                             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
                               card.groupCount,
@@ -27562,7 +35232,7 @@ function SecondarySidebar({ onCollapse }) {
                       ] })
                     ]
                   },
-                  project.id
+                  project2.id
                 );
               }) : streamEntries.length === 0 && !(workspaceMode === "flow" && flowTab === "all" && studioCrossSpaceAlerts.length > 0) ? searchQuery.trim() ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 px-3 py-5 rounded-xl bg-[#141416] border border-[#222226] text-center flex flex-col items-center gap-2", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] text-zinc-400", children: "未找到匹配的对话或助手" }),
@@ -27786,7 +35456,7 @@ function SecondarySidebar({ onCollapse }) {
             onClose: () => setCreateGroupOpen(false),
             onSubmit: async ({ name, memberIds, leaderId }) => {
               const targetProjectId = (selectedProject == null ? void 0 : selectedProject.id) ?? DEFAULT_PROJECT_ID;
-              await createGroup(name, memberIds, targetProjectId, leaderId);
+              await createGroup2(name, memberIds, targetProjectId, leaderId);
               setActiveView("chat");
             }
           }
@@ -27896,7 +35566,7 @@ function BotProposalCard({
   function toggleItem(itemId) {
     if (status !== "pending" || resolving) return;
     setSelectedIds(
-      (prev) => prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]
+      (prev) => prev.includes(itemId) ? prev.filter((id2) => id2 !== itemId) : [...prev, itemId]
     );
   }
   function handleCustomSay() {
@@ -28156,7 +35826,7 @@ function TaskDispatchStrip({
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1.5", children: tasks.map((item) => {
           const ui = resolveTaskStatusUi(item);
-          const color = item.bot_id && botColorMap[item.bot_id] || "#10B981";
+          const color2 = item.bot_id && botColorMap[item.bot_id] || "#10B981";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "div",
             {
@@ -28164,7 +35834,7 @@ function TaskDispatchStrip({
               className: "flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#222226]",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0 flex-1", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color, size: 18 }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(DotAvatar, { color: color2, size: 18 }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-zinc-200 shrink-0", children: item.bot_name || item.bot_id || "助手" }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] text-zinc-400 truncate", title: item.title, children: item.title })
                 ] }),
@@ -29207,7 +36877,7 @@ function MessageStream({
         {
           tasks: stripTasks,
           botColorMap,
-          onOpenInboxItem: (id) => onOpenInboxItem == null ? void 0 : onOpenInboxItem(id),
+          onOpenInboxItem: (id2) => onOpenInboxItem == null ? void 0 : onOpenInboxItem(id2),
           onOpenTaskSession: (it) => onOpenTaskSession == null ? void 0 : onOpenTaskSession(it)
         }
       )
@@ -29464,9 +37134,9 @@ const THINK_LEVELS = [
   { label: "High", value: "high" },
   { label: "Max", value: "max" }
 ];
-function modelSupportsReasoning(channel, agentId, modelId, modelLabel) {
+function modelSupportsReasoning(channel2, agentId, modelId, modelLabel) {
   const hint = `${modelId ?? ""} ${modelLabel}`.toLowerCase();
-  if (channel === "local_cli") {
+  if (channel2 === "local_cli") {
     if (agentId === "opencode") return hint.includes("reasoner");
     return ["agy", "codex", "claude", "gemini"].includes(agentId) || hint.includes("reasoner");
   }
@@ -29489,7 +37159,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
   const limitTokens = Math.max(1, (contextMetrics == null ? void 0 : contextMetrics.limitTokens) ?? 128e3);
   const usedRatio = Math.min(1, Math.max(0, usedTokens / limitTokens));
   const usedPct = usedTokens > 0 && usedRatio * 100 < 1 ? 1 : Math.round(usedRatio * 100);
-  const color = usedPct < 70 ? "#8CC8FF" : usedPct < 90 ? "#F59E0B" : "#EF4444";
+  const color2 = usedPct < 70 ? "#8CC8FF" : usedPct < 90 ? "#F59E0B" : "#EF4444";
   const barWidthPct = usedTokens > 0 ? Math.max(4, Math.min(100, usedRatio * 100)) : 0;
   const fillW = usedTokens > 0 ? Math.max(2, Math.round(usedRatio * 20)) : 0;
   const pulse = usedPct >= 90 && !compacting;
@@ -29618,7 +37288,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
                         height: "9",
                         rx: "1.5",
                         ry: "1.5",
-                        fill: color,
+                        fill: color2,
                         className: `transition-all duration-300 ${pulse ? "animate-pulse" : ""}`
                       }
                     ),
@@ -29637,7 +37307,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
                   ]
                 }
               ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono tabular-nums", style: { color }, children: compacting ? "压缩…" : `${usedPct}%` })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono tabular-nums", style: { color: color2 }, children: compacting ? "压缩…" : `${usedPct}%` })
             ]
           }
         ),
@@ -29650,7 +37320,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[12px] text-zinc-200", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
                   "上下文占用 ",
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color }, className: "font-semibold font-mono", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color: color2 }, className: "font-semibold font-mono", children: [
                     usedPct,
                     "%"
                   ] })
@@ -29665,7 +37335,7 @@ function ContextBattery({ used, contextMetrics, compacting = false, onCompress, 
                 "div",
                 {
                   className: "h-full rounded-full transition-all duration-300",
-                  style: { width: `${barWidthPct}%`, backgroundColor: color }
+                  style: { width: `${barWidthPct}%`, backgroundColor: color2 }
                 }
               ) }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-[#101012] border border-[#262626] px-2.5 py-2 flex flex-col gap-1.5 text-[11px]", children: [
@@ -29794,21 +37464,21 @@ function ModelSelector({
       onSessionOverrideChange({ channel: "api", cliAgent: null, modelId: null });
     }
   }
-  function pickModel(id) {
-    if (isSingleChat && id && id !== activeModelId) {
+  function pickModel(id2) {
+    if (isSingleChat && id2 && id2 !== activeModelId) {
       void postModelFeedback({
         role: "general",
         shown_models: modelsPool.map((m) => m.id),
-        selected_model: id,
+        selected_model: id2,
         selected_channel: effectiveChannel,
         switched_from: activeModelId ?? "auto"
       }).catch(() => {
       });
     }
     if (isSingleChat && (sessionOverride == null ? void 0 : sessionOverride.channel) && onSessionOverrideChange) {
-      onSessionOverrideChange({ modelId: id });
+      onSessionOverrideChange({ modelId: id2 });
     } else {
-      onModelChange(id);
+      onModelChange(id2);
       onSessionOverrideChange == null ? void 0 : onSessionOverrideChange({ modelId: null });
     }
     setOpen(false);
@@ -31191,13 +38861,13 @@ function saveCustomCategoryCards(map) {
   } catch {
   }
 }
-function buildProjectCards(project) {
-  const workspaceHint = project.workspace_path ? `项目目录 ${project.workspace_path}` : `项目「${project.name}」`;
+function buildProjectCards(project2) {
+  const workspaceHint = project2.workspace_path ? `项目目录 ${project2.workspace_path}` : `项目「${project2.name}」`;
   return [
     {
       id: "proj-structure",
       title: "梳理当前项目目录结构",
-      desc: project.workspace_path ? "扫读目录模块划分、技术栈与关键入口文件" : "先确认项目目录范围与职责边界",
+      desc: project2.workspace_path ? "扫读目录模块划分、技术栈与关键入口文件" : "先确认项目目录范围与职责边界",
       prompt: `请先梳理${workspaceHint}的目录结构、核心模块划分与主要入口文件，用简洁中文总结给我。`
     },
     {
@@ -32787,7 +40457,7 @@ const PERMISSION_LABELS = {
   "full-access": "全权放行 full-access"
 };
 function StudioLaunchCard({
-  project,
+  project: project2,
   bot,
   currentModelLabel,
   channelLabel,
@@ -32796,7 +40466,7 @@ function StudioLaunchCard({
   onDirectSend,
   onOpenGroupChat
 }) {
-  const projectBots = useBotStore((s) => s.projectBotsByProject[project.id] ?? []);
+  const projectBots = useBotStore((s) => s.projectBotsByProject[project2.id] ?? []);
   const loadProjectBots = useBotStore((s) => s.loadProjectBots);
   const loadGroups = useChatStreamStore((s) => s.loadGroups);
   const groups = useChatStreamStore((s) => s.groups);
@@ -32812,9 +40482,9 @@ function StudioLaunchCard({
   const [bootstrapErr, setBootstrapErr] = reactExports.useState(null);
   const pmSeededProjectsRef = reactExports.useRef(/* @__PURE__ */ new Set());
   reactExports.useEffect(() => {
-    if (!pmSeededProjectsRef.current.has(project.id)) {
-      pmSeededProjectsRef.current.add(project.id);
-      void bootstrapProjectPmApi(project.id).then(() => loadProjectBots(project.id)).catch(() => {
+    if (!pmSeededProjectsRef.current.has(project2.id)) {
+      pmSeededProjectsRef.current.add(project2.id);
+      void bootstrapProjectPmApi(project2.id).then(() => loadProjectBots(project2.id)).catch(() => {
       });
     }
     let active = true;
@@ -32825,8 +40495,8 @@ function StudioLaunchCard({
     return () => {
       active = false;
     };
-  }, [loadProjectBots, project.id]);
-  const projectGroups = groups.filter((g) => g.project_id === project.id);
+  }, [loadProjectBots, project2.id]);
+  const projectGroups = groups.filter((g) => g.project_id === project2.id);
   const items = (teamRec == null ? void 0 : teamRec.items) ?? [];
   function toggleRole(role) {
     setSelectedRoles((prev) => ({ ...prev, [role]: !prev[role] }));
@@ -32858,12 +40528,12 @@ function StudioLaunchCard({
           soul: it.soul_summary
         };
       });
-      const res = await bootstrapProjectTeamApi(project.id, {
+      const res = await bootstrapProjectTeamApi(project2.id, {
         members,
         create_group: true,
-        group_name: `${project.name} · 研发群聊`
+        group_name: `${project2.name} · 研发群聊`
       });
-      await Promise.all([loadProjectBots(project.id), loadGroups()]);
+      await Promise.all([loadProjectBots(project2.id), loadGroups()]);
       setBootstrapMsg(`已就位 ${res.bots.length} 位项目专属 Bot`);
       if ((_a = res.group) == null ? void 0 : _a.id) {
         onOpenGroupChat(res.group.id);
@@ -32879,7 +40549,7 @@ function StudioLaunchCard({
       id: "arch",
       title: "梳理仓库架构",
       desc: "让 PM 扫描工作区入口、模块划分与运行链路",
-      prompt: `请结合目录围栏 ${project.workspace_path || "."} 梳理当前仓库核心架构、入口文件和主要数据流，列出待关注点。`
+      prompt: `请结合目录围栏 ${project2.workspace_path || "."} 梳理当前仓库核心架构、入口文件和主要数据流，列出待关注点。`
     },
     {
       id: "group",
@@ -32910,7 +40580,7 @@ function StudioLaunchCard({
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-mono text-cyan-300", children: "PM · STUDIO" })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[12px] text-zinc-400 mt-0.5 truncate", children: [
-                  project.name,
+                  project2.name,
                   " · 负责架构统筹、任务拆解与跨角色交接"
                 ] })
               ] })
@@ -32925,7 +40595,7 @@ function StudioLaunchCard({
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 rounded-xl bg-[#0A0B0E] border border-[#22242B] flex items-center gap-2 min-w-0", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(FolderGit2, { size: 13, className: "text-cyan-400 shrink-0" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-zinc-500 shrink-0", children: "目录围栏" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-300 truncate", children: project.workspace_path || "未绑定本地文件夹" })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-zinc-300 truncate", children: project2.workspace_path || "未绑定本地文件夹" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 rounded-xl bg-[#0A0B0E] border border-[#22242B] flex items-center gap-2 min-w-0", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldCheck, { size: 13, className: "text-[#10B981] shrink-0" }),
@@ -33989,7 +41659,7 @@ function ChatWorkspace({ onOpenRightDrawer }) {
                             setActiveView("chat");
                           },
                           dispatchedTasks: dispatchedTasksForSession,
-                          onOpenInboxItem: (id) => openInboxItem(id),
+                          onOpenInboxItem: (id2) => openInboxItem(id2),
                           onOpenTaskSession: (item) => {
                             openSingleChat(item.bot_id ?? selectedBotId, item.session_id ?? void 0, item.project_id ?? null);
                             setActiveView("chat");
@@ -34365,7 +42035,7 @@ function UsageCostPage() {
   const [rangePreset, setRangePreset] = reactExports.useState("7");
   const [customStart, setCustomStart] = reactExports.useState("");
   const [customEnd, setCustomEnd] = reactExports.useState("");
-  const [channel, setChannel] = reactExports.useState("all");
+  const [channel2, setChannel] = reactExports.useState("all");
   const [workspaceModeFilter, setWorkspaceModeFilter] = reactExports.useState("all");
   const [groupBy, setGroupBy] = reactExports.useState("model");
   const [trendMode, setTrendMode] = reactExports.useState("type");
@@ -34383,7 +42053,7 @@ function UsageCostPage() {
     days: rangePreset === "custom" ? void 0 : Number(rangePreset),
     start_date: rangePreset === "custom" && customStart ? customStart : void 0,
     end_date: rangePreset === "custom" && customEnd ? customEnd : void 0,
-    channel,
+    channel: channel2,
     workspace_mode: workspaceModeFilter,
     group_by: groupBy,
     bot_id: ((_a = crossFilters.bot_id) == null ? void 0 : _a.value) ?? null,
@@ -34413,7 +42083,7 @@ function UsageCostPage() {
     rangePreset,
     customStart,
     customEnd,
-    channel,
+    channel2,
     workspaceModeFilter,
     groupBy,
     (_f = crossFilters.bot_id) == null ? void 0 : _f.value,
@@ -34542,7 +42212,7 @@ function UsageCostPage() {
                     setCallsOffset(0);
                     setChannel(opt.id);
                   },
-                  className: `px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer border ${channel === opt.id ? "bg-[#22262C] border-zinc-500 text-zinc-100" : "bg-[#0E1013] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
+                  className: `px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer border ${channel2 === opt.id ? "bg-[#22262C] border-zinc-500 text-zinc-100" : "bg-[#0E1013] border-[#262626] text-zinc-400 hover:text-zinc-200"}`,
                   children: opt.label
                 },
                 opt.id
@@ -35233,16 +42903,16 @@ function AiPage({ onNavigate }) {
       setActionMsg({ type: "err", text: err.message });
     }
   }
-  async function handleSwitchDefaultChannel(channel) {
+  async function handleSwitchDefaultChannel(channel2) {
     if (switchingChannel) return;
     setSwitchingChannel(true);
     setActionMsg(null);
     try {
-      const updated = await updateQuotaDefault({ default_channel: channel });
+      const updated = await updateQuotaDefault({ default_channel: channel2 });
       setSummary(updated);
       setActionMsg({
         type: "ok",
-        text: channel === "local_cli" ? "已将全局默认切换为「本机订阅账号」（遇到异常不会自动改烧 API Key）。" : "已将全局默认切换为「API Key 按量通道」（互不自动回落）。"
+        text: channel2 === "local_cli" ? "已将全局默认切换为「本机订阅账号」（遇到异常不会自动改烧 API Key）。" : "已将全局默认切换为「API Key 按量通道」（互不自动回落）。"
       });
     } catch (err) {
       setActionMsg({ type: "err", text: err.message });
@@ -36200,9 +43870,9 @@ function WipSettingPage({ label }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13px] text-[#3e3e4e]", children: "建设中，敬请期待" })
   ] });
 }
-function PageContent({ id, onNavigate }) {
+function PageContent({ id: id2, onNavigate }) {
   var _a;
-  switch (id) {
+  switch (id2) {
     case "overview":
       return /* @__PURE__ */ jsxRuntimeExports.jsx(OverviewPage, {});
     case "account":
@@ -36222,7 +43892,7 @@ function PageContent({ id, onNavigate }) {
     case "appearance":
       return /* @__PURE__ */ jsxRuntimeExports.jsx(AppearancePage, {});
     default:
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(WipSettingPage, { label: ((_a = NAV_GROUPS.flatMap((g) => g.pages).find((p) => p.id === id)) == null ? void 0 : _a.label) ?? id });
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(WipSettingPage, { label: ((_a = NAV_GROUPS.flatMap((g) => g.pages).find((p) => p.id === id2)) == null ? void 0 : _a.label) ?? id2 });
   }
 }
 function SettingsNav({ activePage, onSelect, query, onQuery }) {
@@ -37759,24 +45429,24 @@ function AutomationsPage() {
             ),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[11px] text-zinc-600 truncate max-w-[280px]", children: item.storage_path_display })
           ] }),
-          runsOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 pt-1 border-t border-[#262626]/60 bg-[#0A0A0A]/50 rounded-b-xl", children: !item.runs || item.runs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-2 text-[12px] text-zinc-500", children: "尚无运行记录，可点击右上角「立即运行」试跑一轮。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1.5 mt-1", children: item.runs.slice(0, 8).map((run) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          runsOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-3 pt-1 border-t border-[#262626]/60 bg-[#0A0A0A]/50 rounded-b-xl", children: !item.runs || item.runs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-2 text-[12px] text-zinc-500", children: "尚无运行记录，可点击右上角「立即运行」试跑一轮。" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-1.5 mt-1", children: item.runs.slice(0, 8).map((run2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "div",
             {
               className: "flex items-start justify-between gap-3 px-2.5 py-1.5 rounded-lg bg-[#161616] border border-[#262626] text-[12px]",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-2 min-w-0", children: [
-                  run.status === "ok" ? /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { size: 13, className: "text-[#10B981] flex-shrink-0 mt-0.5" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(CircleX, { size: 13, className: "text-red-400 flex-shrink-0 mt-0.5" }),
+                  run2.status === "ok" ? /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { size: 13, className: "text-[#10B981] flex-shrink-0 mt-0.5" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(CircleX, { size: 13, className: "text-red-400 flex-shrink-0 mt-0.5" }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 text-[11px] text-zinc-400", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300", children: run.trigger === "manual" ? "手动" : "定时" }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: formatDisplayTime(run.started_at) }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300", children: run2.trigger === "manual" ? "手动" : "定时" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: formatDisplayTime(run2.started_at) }),
                       /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
                         "· ",
-                        run.duration_ms,
+                        run2.duration_ms,
                         "ms"
                       ] })
                     ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `mt-0.5 break-all ${run.status === "error" ? "text-red-300" : "text-zinc-300"}`, children: run.summary || run.error || "已完成" })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `mt-0.5 break-all ${run2.status === "error" ? "text-red-300" : "text-zinc-300"}`, children: run2.summary || run2.error || "已完成" })
                   ] })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -37790,7 +45460,7 @@ function AutomationsPage() {
                 )
               ]
             },
-            run.id
+            run2.id
           )) }) })
         ]
       },
@@ -39329,8 +46999,8 @@ function SubpageMemory({ bot, onUpdate }) {
     onUpdate({ memories: [item, ...bot.memories] });
     setNewText("");
   }
-  function removeMemory(id) {
-    onUpdate({ memories: bot.memories.filter((m) => m.id !== id) });
+  function removeMemory(id2) {
+    onUpdate({ memories: bot.memories.filter((m) => m.id !== id2) });
   }
   const lineCount = bot.memories.length;
   const pct = Math.min(100, lineCount / 200 * 100);
@@ -39917,7 +47587,7 @@ function ConnectorsView({ bot, onUpdateBot, onOpenModal }) {
 }
 function AddConnectorModal({ bot, onAdd, onClose }) {
   const [query, setQuery] = reactExports.useState("");
-  const [filter, setFilter] = reactExports.useState("all");
+  const [filter2, setFilter] = reactExports.useState("all");
   const [customOpen, setCustomOpen] = reactExports.useState(false);
   const [added, setAdded] = reactExports.useState([]);
   const [customName, setCustomName] = reactExports.useState("");
@@ -40008,7 +47678,7 @@ function AddConnectorModal({ bot, onAdd, onClose }) {
             {
               type: "button",
               onClick: () => setFilter(f.id),
-              className: `text-[11px] px-2 py-1 rounded-full border transition-colors duration-150 focus:outline-none focus-visible:outline-none ${filter === f.id ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]" : "border-[#262626] text-zinc-500 hover:text-zinc-300"}`,
+              className: `text-[11px] px-2 py-1 rounded-full border transition-colors duration-150 focus:outline-none focus-visible:outline-none ${filter2 === f.id ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]" : "border-[#262626] text-zinc-500 hover:text-zinc-300"}`,
               children: f.label
             },
             f.id
@@ -40016,7 +47686,7 @@ function AddConnectorModal({ bot, onAdd, onClose }) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 overflow-y-auto overscroll-contain px-3.5 pb-3 grid grid-cols-2 gap-1.5 [&::-webkit-scrollbar]:hidden", children: [
             PRESET_CONNECTORS.filter((p) => {
               var _a;
-              return (_a = byFilter[filter]) == null ? void 0 : _a.includes(p.id);
+              return (_a = byFilter[filter2]) == null ? void 0 : _a.includes(p.id);
             }).filter((p) => !query || p.name.includes(query)).map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5 p-2.5 rounded-lg border border-[#262626] bg-[#161616] hover:border-[#3a3a3a] transition-colors duration-150", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 text-zinc-300", children: [
                 p.icon,
@@ -40033,7 +47703,7 @@ function AddConnectorModal({ bot, onAdd, onClose }) {
                 }
               )
             ] }, p.id)),
-            filter === "custom" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "col-span-2 text-center text-[12px] text-zinc-600 py-6", children: customName ? `${customName} 将出现在自定义列表` : "填写上方表单创建自定义 MCP" })
+            filter2 === "custom" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "col-span-2 text-center text-[12px] text-zinc-600 py-6", children: customName ? `${customName} 将出现在自定义列表` : "填写上方表单创建自定义 MCP" })
           ] })
         ]
       }
@@ -40310,32 +47980,32 @@ function RightDrawer({
     void loadBotDocs(bot.id, false, activeBotProjId);
     void loadModels(bot.id);
   }, [activeBotProjId, open, bot.id, botRecords.length, loadBotDocs, loadModels]);
-  function switchBot(id) {
-    setActiveBotId(id);
+  function switchBot(id2) {
+    setActiveBotId(id2);
     setInSettings(false);
   }
-  function updateBot(id, patch) {
-    const targetRec = botRecords.find((r) => r.id === id);
+  function updateBot(id2, patch) {
+    const targetRec = botRecords.find((r) => r.id === id2);
     const targetProjId = (targetRec == null ? void 0 : targetRec.scope) === "project" ? targetRec.project_id ?? scopedProjectId ?? null : null;
     if ("connectors" in patch || "avatarUrl" in patch) {
       setLocalExtras((prev) => ({
         ...prev,
-        [id]: {
-          ...prev[id],
+        [id2]: {
+          ...prev[id2],
           ..."connectors" in patch ? { connectors: patch.connectors } : {},
           ..."avatarUrl" in patch ? { avatarUrl: patch.avatarUrl } : {}
         }
       }));
     }
     if (typeof patch.soulContent === "string") {
-      void saveSoul(id, patch.soulContent, targetProjId).catch(() => {
-        void loadBotDocs(id, true, targetProjId);
+      void saveSoul(id2, patch.soulContent, targetProjId).catch(() => {
+        void loadBotDocs(id2, true, targetProjId);
       });
     }
     if (patch.memories) {
       const md = serializeMemoryMarkdown(patch.memories);
-      void saveMemory(id, md, targetProjId).catch(() => {
-        void loadBotDocs(id, true, targetProjId);
+      void saveMemory(id2, md, targetProjId).catch(() => {
+        void loadBotDocs(id2, true, targetProjId);
       });
     }
     const metaPatch = {};
@@ -40353,18 +48023,18 @@ function RightDrawer({
       metaPatch.permission_mode = PERMISSION_ORDER[patch.permissionLevel] ?? "ask";
     }
     if (Object.keys(metaPatch).length > 0) {
-      const req = targetProjId ? updateProjectBotRecord(targetProjId, id, metaPatch) : updateBotRecord(id, metaPatch);
+      const req = targetProjId ? updateProjectBotRecord(targetProjId, id2, metaPatch) : updateBotRecord(id2, metaPatch);
       void req.then(() => {
         if (metaPatch.provider !== void 0 || metaPatch.cli_agent !== void 0 || metaPatch.default_model !== void 0) {
-          void loadModels(id);
+          void loadModels(id2);
         }
       });
     }
   }
-  function handleDeleteBot(id) {
-    const targetRec = botRecords.find((r) => r.id === id);
+  function handleDeleteBot(id2) {
+    const targetRec = botRecords.find((r) => r.id === id2);
     const targetProjId = (targetRec == null ? void 0 : targetRec.scope) === "project" ? targetRec.project_id ?? scopedProjectId ?? null : null;
-    const req = targetProjId ? deleteProjectBotRecord(targetProjId, id) : deleteBotRecord(id);
+    const req = targetProjId ? deleteProjectBotRecord(targetProjId, id2) : deleteBotRecord(id2);
     void req.then(() => {
       var _a;
       const remaining = useBotStore.getState().bots;
@@ -40452,18 +48122,18 @@ function RightDrawer({
             { id: "home", Icon: House },
             { id: "connectors", Icon: Plug },
             { id: "files", Icon: FolderOpen }
-          ].map(({ id, Icon: Icon2 }) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          ].map(({ id: id2, Icon: Icon2 }) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "button",
             {
               type: "button",
-              onClick: () => setTab(id),
-              className: `relative flex items-center gap-1.5 px-2 py-1 text-[13px] transition-colors duration-150 focus:outline-none focus-visible:outline-none ${tab === id ? "text-zinc-100" : "text-zinc-500 hover:text-zinc-300"}`,
+              onClick: () => setTab(id2),
+              className: `relative flex items-center gap-1.5 px-2 py-1 text-[13px] transition-colors duration-150 focus:outline-none focus-visible:outline-none ${tab === id2 ? "text-zinc-100" : "text-zinc-500 hover:text-zinc-300"}`,
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Icon2, { size: 14, strokeWidth: 1.75 }),
-                tab === id && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "absolute bottom-0 left-0 right-0 h-0.5 bg-[#10B981] rounded-t-full" })
+                tab === id2 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "absolute bottom-0 left-0 right-0 h-0.5 bg-[#10B981] rounded-t-full" })
               ]
             },
-            id
+            id2
           )) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "button",
@@ -41783,7 +49453,7 @@ function P1AdaptiveComposer({
           modelId: modelOverride || null,
           reasoningEffort
         },
-        onModelChange: (id) => onModelChange(id ?? ""),
+        onModelChange: (id2) => onModelChange(id2 ?? ""),
         onSessionOverrideChange: (patch) => {
           if (patch.modelId !== void 0) {
             onModelChange(patch.modelId ?? "");
@@ -42962,7 +50632,7 @@ function P1FlowWorkspace() {
         title: `${selectedBot.name} · 人设与记忆`,
         subtitle: "随时调整助手的性格设定、长期记忆与模型偏好",
         activeTab: drawerTab,
-        onTabChange: (id) => setDrawerTab(id),
+        onTabChange: (id2) => setDrawerTab(id2),
         tabs: [
           { id: "docs", label: "人设与记忆文档", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 13 }) },
           { id: "config", label: "助手配置", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 13 }) }
@@ -43020,32 +50690,32 @@ function formatGroupSummary(g) {
   return JSON.stringify({ name: g.name, bot_ids: g.bot_ids }, null, 2);
 }
 function StudioProjectConfigPanel({
-  project,
+  project: project2,
   projectBots
 }) {
   var _a;
   const storageError = useP1WorkspaceStore((s) => s.storageError);
   const updateStudioProject2 = useP1WorkspaceStore((s) => s.updateStudioProject);
-  const [name, setName] = reactExports.useState(project.name);
-  const [workspaceRoot, setWorkspaceRoot] = reactExports.useState(project.workspace_root);
-  const [permissionMode, setPermissionMode] = reactExports.useState(project.permission_mode);
-  const [defaultManager, setDefaultManager] = reactExports.useState(project.default_manager_bot ?? "");
-  const [baseEtag, setBaseEtag] = reactExports.useState(project.etag);
+  const [name, setName] = reactExports.useState(project2.name);
+  const [workspaceRoot, setWorkspaceRoot] = reactExports.useState(project2.workspace_root);
+  const [permissionMode, setPermissionMode] = reactExports.useState(project2.permission_mode);
+  const [defaultManager, setDefaultManager] = reactExports.useState(project2.default_manager_bot ?? "");
+  const [baseEtag, setBaseEtag] = reactExports.useState(project2.etag);
   const [picking, setPicking] = reactExports.useState(false);
   const [saving, setSaving] = reactExports.useState(false);
   const [okMsg, setOkMsg] = reactExports.useState(null);
   const [errMsg, setErrMsg] = reactExports.useState(null);
   const [conflictState, setConflictState] = reactExports.useState(null);
   reactExports.useEffect(() => {
-    setName(project.name);
-    setWorkspaceRoot(project.workspace_root);
-    setPermissionMode(project.permission_mode);
-    setDefaultManager(project.default_manager_bot ?? "");
-    setBaseEtag(project.etag);
+    setName(project2.name);
+    setWorkspaceRoot(project2.workspace_root);
+    setPermissionMode(project2.permission_mode);
+    setDefaultManager(project2.default_manager_bot ?? "");
+    setBaseEtag(project2.etag);
     setOkMsg(null);
     setErrMsg(null);
     setConflictState(null);
-  }, [project.project_id, project.etag]);
+  }, [project2.project_id, project2.etag]);
   async function handlePickFolder() {
     if (picking) return;
     setPicking(true);
@@ -43073,7 +50743,7 @@ function StudioProjectConfigPanel({
     setErrMsg(null);
     setOkMsg(null);
     try {
-      const res = await updateStudioProject2(project.project_id, {
+      const res = await updateStudioProject2(project2.project_id, {
         ...draft,
         expected_etag: expectedEtag
       });
@@ -43205,7 +50875,7 @@ function StudioProjectConfigPanel({
       P1ConflictModal,
       {
         open: !!conflictState,
-        title: `项目设置（${project.name}）`,
+        title: `项目设置（${project2.name}）`,
         conflict: (conflictState == null ? void 0 : conflictState.conflict) ?? null,
         localSummary: conflictState ? formatProjectSummary(conflictState.draft) : "",
         serverSummary: (conflictState == null ? void 0 : conflictState.latest) ? formatProjectSummary(conflictState.latest) : null,
@@ -43268,8 +50938,8 @@ function StudioGroupsPanel({
       setConflictState(null);
     }
   }, [selectedGroup == null ? void 0 : selectedGroup.group_id, selectedGroup == null ? void 0 : selectedGroup.etag]);
-  function toggleId(list, id) {
-    return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  function toggleId(list, id2) {
+    return list.includes(id2) ? list.filter((x) => x !== id2) : [...list, id2];
   }
   async function handleCreateGroup(e) {
     e.preventDefault();
@@ -44220,7 +51890,7 @@ function P1StudioWorkspace() {
         subtitle: selectedProject.workspace_root,
         widthClassName: "w-full max-w-[600px]",
         activeTab: drawerTab,
-        onTabChange: (id) => setDrawerTab(id),
+        onTabChange: (id2) => setDrawerTab(id2),
         tabs: [
           { id: "project_config", label: "项目设置", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 13 }) },
           { id: "bots", label: `项目成员 (${projectBots.length})`, icon: /* @__PURE__ */ jsxRuntimeExports.jsx(Bot, { size: 13 }) },
@@ -44796,14 +52466,14 @@ const FALLBACK_AGENTS = [
     launchPreview: "gemini"
   }
 ];
-function brandStyleFor(id) {
-  const k = id.toLowerCase();
+function brandStyleFor(id2) {
+  const k = id2.toLowerCase();
   if (k.includes("claude")) return { bg: "#F8FAFC", color: "#D97757", glyph: "✳" };
   if (k.includes("codex") || k.includes("openai")) return { bg: "#F8FAFC", color: "#111827", glyph: "◎" };
   if (k.includes("agy") || k.includes("antigravity")) return { bg: "#F8FAFC", color: "#3B82F6", glyph: "A" };
   if (k.includes("deep")) return { bg: "#F8FAFC", color: "#2563EB", glyph: "D" };
   if (k.includes("gemini")) return { bg: "#F8FAFC", color: "#6366F1", glyph: "✦" };
-  return { bg: "#2B303A", color: "#E5E7EB", glyph: id.slice(0, 1).toUpperCase() || "B" };
+  return { bg: "#2B303A", color: "#E5E7EB", glyph: id2.slice(0, 1).toUpperCase() || "B" };
 }
 function mapBackendAgents(local, quota) {
   const raw = (quota == null ? void 0 : quota.local_cli.agents) ?? (local == null ? void 0 : local.agents) ?? [];
@@ -45321,9 +52991,9 @@ function ModelsTab() {
       setEditingSource(null);
       setEditingLabel("");
     } catch {
-      const id = editingId ?? `local-${Date.now()}`;
+      const id2 = editingId ?? `local-${Date.now()}`;
       const record = {
-        id,
+        id: id2,
         name: label,
         baseUrl: trimmedUrl,
         maskedKey: trimmedKey ? maskKey(trimmedKey) : "sk-••••",
@@ -47078,8 +54748,8 @@ function AccountTab() {
     } catch {
     }
   }
-  function iconForAccount(id) {
-    switch (id) {
+  function iconForAccount(id2) {
+    switch (id2) {
       case "github":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(Github, { size: 16 });
       case "slack":
@@ -47250,7 +54920,7 @@ function AppearanceTab() {
   const followSystem = useSettingsStore((s) => s.followSystem);
   const language = useSettingsStore((s) => s.language);
   const fontSize = useSettingsStore((s) => s.fontSize);
-  const motion = useSettingsStore((s) => s.motion);
+  const motion2 = useSettingsStore((s) => s.motion);
   const windowMode = useSettingsStore((s) => s.windowMode);
   const topBarUsageRing = useSettingsStore((s) => s.topBarUsageRing);
   const sessionDisplay = useSettingsStore((s) => s.sessionDisplay);
@@ -47336,7 +55006,7 @@ function AppearanceTab() {
           MiraSegmented,
           {
             ariaLabel: "动效",
-            value: motion,
+            value: motion2,
             onChange: (v) => updateSettings({ motion: v }),
             options: [
               { id: "standard", label: "标准" },
@@ -47952,21 +55622,21 @@ const STUDIO_PERM_BAR_COLOR = {
   auto: "#10B981",
   "full-access": "#FB7185"
 };
-function StateIcon({ id, glow }) {
-  if (id === "ready") {
+function StateIcon({ id: id2, glow }) {
+  if (id2 === "ready") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("circle", { cx: "7", cy: "7", r: "4.5", fill: glow, opacity: "0.9", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "r", values: "4.5;3.2;4.5", dur: "2s", repeatCount: "indefinite" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.9;0.5;0.9", dur: "2s", repeatCount: "indefinite" })
     ] }) });
   }
-  if (id === "thinking") {
+  if (id2 === "thinking") {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", fill: "none", stroke: glow, strokeWidth: "0.8", opacity: "0.4" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "12", cy: "7", r: "1.5", fill: glow, opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "0 7 7", to: "360 7 7", dur: "2s", repeatCount: "indefinite" }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "2", cy: "7", r: "1", fill: glow, opacity: "0.6", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "180 7 7", to: "540 7 7", dur: "2s", repeatCount: "indefinite" }) })
     ] });
   }
-  if (id === "needs_you") {
+  if (id2 === "needs_you") {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeWidth: "1.2", strokeLinecap: "round", strokeLinejoin: "round", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", opacity: "0.85", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.95;0.45;0.95", dur: "1.4s", repeatCount: "indefinite" }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5.6 5.5a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.8.6-.8 1.2" }),
@@ -47980,9 +55650,9 @@ function MeteorLayer({ dimmed }) {
   const counter = reactExports.useRef(0);
   reactExports.useEffect(() => {
     function spawn() {
-      const id = ++counter.current;
-      setMeteors((m) => [...m.slice(-2), { id, x: 15 + Math.random() * 60, y: 5 + Math.random() * 30 }]);
-      window.setTimeout(() => setMeteors((m) => m.filter((x) => x.id !== id)), 1800);
+      const id2 = ++counter.current;
+      setMeteors((m) => [...m.slice(-2), { id: id2, x: 15 + Math.random() * 60, y: 5 + Math.random() * 30 }]);
+      window.setTimeout(() => setMeteors((m) => m.filter((x) => x.id !== id2)), 1800);
     }
     spawn();
     const t = window.setInterval(spawn, 6e3 + Math.random() * 3e3);
@@ -48200,14 +55870,14 @@ function GlobalDynamicIsland() {
   reactExports.useEffect(() => {
     if (!showDynamicIsland) return;
     function measure() {
-      const vw = window.innerWidth;
+      const vw2 = window.innerWidth;
       const navEl = document.querySelector('[data-nav-rail="true"]');
       const dockEl = document.querySelector('[aria-label="右侧停靠栏"]');
       const mainEl = document.querySelector(
         'main, [data-tasks-hub-page="true"], [data-library-page="true"], [data-agent-directory-page="true"], [data-archive-trash-page="true"]'
       );
       const navRight = navEl ? navEl.getBoundingClientRect().right : 0;
-      const dockLeft = dockEl ? dockEl.getBoundingClientRect().left : vw;
+      const dockLeft = dockEl ? dockEl.getBoundingClientRect().left : vw2;
       let safeLeft = navRight + 10;
       let safeRight = dockLeft - 10;
       if (mainEl) {
@@ -48219,24 +55889,24 @@ function GlobalDynamicIsland() {
       }
       if (safeRight - safeLeft < 140) {
         safeLeft = 10;
-        safeRight = Math.max(150, vw - 10);
+        safeRight = Math.max(150, vw2 - 10);
       }
       const safeW = Math.max(140, safeRight - safeLeft);
       const isStudio = workspaceMode === "studio";
-      const preferredPillW = isStudio ? Math.min(268, Math.max(206, Math.round(vw * 0.2))) : Math.min(244, Math.max(188, Math.round(vw * 0.185)));
+      const preferredPillW = isStudio ? Math.min(268, Math.max(206, Math.round(vw2 * 0.2))) : Math.min(244, Math.max(188, Math.round(vw2 * 0.185)));
       const pillW = Math.min(preferredPillW, Math.floor(safeW));
       const halfPill = pillW / 2;
-      const viewportCenter = vw / 2;
+      const viewportCenter = vw2 / 2;
       const safeCenter = (safeLeft + safeRight) / 2;
       const fitsViewportCenter = viewportCenter - halfPill >= safeLeft && viewportCenter + halfPill <= safeRight;
       const left = fitsViewportCenter ? viewportCenter : Math.max(safeLeft + halfPill, Math.min(safeRight - halfPill, safeCenter));
-      const cardW = Math.min(420, Math.max(260, Math.min(Math.round(vw * 0.38), vw - 24)));
+      const cardW = Math.min(420, Math.max(260, Math.min(Math.round(vw2 * 0.38), vw2 - 24)));
       const halfCard = cardW / 2;
       let cardOffsetX = 0;
       if (left - halfCard < 12) {
         cardOffsetX = 12 - (left - halfCard);
-      } else if (left + halfCard > vw - 12) {
-        cardOffsetX = vw - 12 - (left + halfCard);
+      } else if (left + halfCard > vw2 - 12) {
+        cardOffsetX = vw2 - 12 - (left + halfCard);
       }
       setLayout(
         (prev) => Math.abs(prev.left - left) < 0.5 && prev.pillW === pillW && prev.cardW === cardW && Math.abs(prev.cardOffsetX - cardOffsetX) < 0.5 ? prev : { left, pillW, cardW, cardOffsetX }
@@ -49483,11 +57153,11 @@ function LibraryPage() {
     } catch {
     }
   }
-  async function handleReindex(id) {
-    setMounts((prev) => prev.map((m) => m.id === id ? { ...m, syncing: true } : m));
+  async function handleReindex(id2) {
+    setMounts((prev) => prev.map((m) => m.id === id2 ? { ...m, syncing: true } : m));
     try {
       const res = await fetch(
-        `/api/p1/library/mounts/${encodeURIComponent(id)}/reindex?space=${encodeURIComponent(workspaceMode)}`,
+        `/api/p1/library/mounts/${encodeURIComponent(id2)}/reindex?space=${encodeURIComponent(workspaceMode)}`,
         { method: "POST" }
       );
       if (res.ok) {
@@ -49496,7 +57166,7 @@ function LibraryPage() {
       }
     } catch {
     }
-    setMounts((prev) => prev.map((m) => m.id === id ? { ...m, syncing: false, lastIndexed: "刚刚" } : m));
+    setMounts((prev) => prev.map((m) => m.id === id2 ? { ...m, syncing: false, lastIndexed: "刚刚" } : m));
   }
   async function ingestFiles(fileList) {
     var _a;
@@ -49795,9 +57465,9 @@ function AgentDirectoryPage() {
   const setSelectedFlowBotId = useP1WorkspaceStore((s) => s.setSelectedFlowBotId);
   const setSelectedStudioProjectId = useP1WorkspaceStore((s) => s.setSelectedStudioProjectId);
   const setSelectedStudioBotId = useP1WorkspaceStore((s) => s.setSelectedStudioBotId);
-  const entries = [];
+  const entries2 = [];
   for (const b of flowBots) {
-    entries.push({
+    entries2.push({
       id: b.id,
       name: b.name,
       role: b.role || "Flow 随行助手",
@@ -49808,7 +57478,7 @@ function AgentDirectoryPage() {
   for (const proj of studioProjects) {
     const bots = studioBotsByProject[proj.project_id] ?? [];
     for (const b of bots) {
-      entries.push({
+      entries2.push({
         id: `${proj.project_id}:${b.id}`,
         name: b.name,
         role: `${proj.name} · ${b.role || "项目研发成员"}`,
@@ -49818,7 +57488,7 @@ function AgentDirectoryPage() {
       });
     }
   }
-  const list = entries.length > 0 ? entries : FALLBACK_DIRECTORY;
+  const list = entries2.length > 0 ? entries2 : FALLBACK_DIRECTORY;
   function handleStartChat(entry) {
     if (entry.space !== workspaceMode) {
       setSpaceTransition(entry.space === "studio" ? "down" : "up");
@@ -50154,7 +57824,7 @@ function App() {
     }
     setActiveView("chat");
   }
-  const nonChatTransitionClass = spaceTransitionDir === "down" ? "animate-space-enter-down" : spaceTransitionDir === "up" ? "animate-space-enter-up" : "";
+  const nonChatTransitionClass = spaceTransitionDir === "down" ? "animate-space-enter-down" : spaceTransitionDir === "up" ? "animate-space-enter-up" : "animate-nav-view-enter";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `relative flex h-full overflow-hidden bg-[#121418] text-[#E8ECF4] ${sidebarDragging || drawerResizing ? "select-none" : ""}`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(GlobalDynamicIsland, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -50242,3 +57912,61 @@ try {
   document.getElementById("root").appendChild(div);
   console.error("ROOT CRASH:", e);
 }
+export {
+  Feature as $,
+  motionValue as A,
+  spring as B,
+  calcGeneratorDuration as C,
+  startValueAnimation as D,
+  notifyLayoutAnimationStart as E,
+  resolveMotionValue as F,
+  compositorLayers as G,
+  getOptimisedAppearId as H,
+  transformGroups as I,
+  transformProps as J,
+  isRepainting as K,
+  addDomEvent as L,
+  rootProjectionNode as M,
+  reactExports as N,
+  getTransformComposition as O,
+  addPointerInfo as P,
+  isPrimaryPointer as Q,
+  extractEventInfo as R,
+  SubscriptionManager as S,
+  pipe as T,
+  millisecondsToSeconds as U,
+  isDragging as V,
+  convertBoxToBoundingBox as W,
+  convertBoundingBoxToBox as X,
+  addValueToWillChange as Y,
+  isCSSVariableToken as Z,
+  getVariableValue as _,
+  frameSteps as a,
+  earlyPress as a0,
+  measureViewportBox as a1,
+  bindToScope as b,
+  clamp as c,
+  frame as d,
+  addToScope as e,
+  frameData as f,
+  cancelFrame as g,
+  px as h,
+  isObject as i,
+  progress as j,
+  circOut as k,
+  getSpringOptions as l,
+  mixNumber as m,
+  noop as n,
+  addUniqueItem as o,
+  percent as p,
+  analyseComplexValue as q,
+  removeItem as r,
+  secondsToMilliseconds as s,
+  time as t,
+  buildTransformer as u,
+  scaleCorrectors as v,
+  getValueTransition as w,
+  microtask as x,
+  createBox as y,
+  createDelta as z
+};

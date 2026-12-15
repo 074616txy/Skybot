@@ -69,6 +69,9 @@
       --tw-backdrop-sepia: initial;
       --tw-duration: initial;
       --tw-ease: initial;
+      --tw-scale-x: 1;
+      --tw-scale-y: 1;
+      --tw-scale-z: 1;
     }
   }
 }
@@ -620,6 +623,10 @@
     bottom: 100%;
   }
 
+  .-left-\[4px\] {
+    left: -4px;
+  }
+
   .-left-\[9px\] {
     left: -9px;
   }
@@ -656,8 +663,20 @@
     left: calc(var(--spacing) * 12);
   }
 
+  .left-\[2px\] {
+    left: 2px;
+  }
+
   .left-\[3px\] {
     left: 3px;
+  }
+
+  .left-\[16px\] {
+    left: 16px;
+  }
+
+  .left-\[64px\] {
+    left: 64px;
   }
 
   .z-10 {
@@ -1073,6 +1092,10 @@
     height: 6px;
   }
 
+  .h-\[7px\] {
+    height: 7px;
+  }
+
   .h-\[13px\] {
     height: 13px;
   }
@@ -1391,6 +1414,10 @@
 
   .w-\[6px\] {
     width: 6px;
+  }
+
+  .w-\[7px\] {
+    width: 7px;
   }
 
   .w-\[14px\] {
@@ -2177,6 +2204,10 @@
     border-radius: 2px;
   }
 
+  .rounded-\[4px\] {
+    border-radius: 4px;
+  }
+
   .rounded-\[5px\] {
     border-radius: 5px;
   }
@@ -2952,6 +2983,16 @@
     }
   }
 
+  .border-white\/\[0\.11\] {
+    border-color: #ffffff1c;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-white\/\[0\.11\] {
+      border-color: color-mix(in oklab, var(--color-white) 11%, transparent);
+    }
+  }
+
   .border-white\/\[0\.12\] {
     border-color: #ffffff1f;
   }
@@ -3454,6 +3495,14 @@
     background-color: #20232b;
   }
 
+  .bg-\[\#20242E\] {
+    background-color: #20242e;
+  }
+
+  .bg-\[\#20242E\]\/95 {
+    background-color: oklab(26.0759% -.000715882 -.0196943 / .95);
+  }
+
   .bg-\[\#21242B\] {
     background-color: #21242b;
   }
@@ -3684,6 +3733,10 @@
 
   .bg-\[\#DCE4F2\]\/80 {
     background-color: oklab(91.6955% -.00299454 -.0207054 / .8);
+  }
+
+  .bg-\[\#DCE4F2\]\/85 {
+    background-color: oklab(91.6954% -.00299454 -.0207054 / .85);
   }
 
   .bg-\[\#DCE4F2\]\/\[0\.07\] {
@@ -4136,6 +4189,16 @@
     }
   }
 
+  .bg-white\/\[0\.065\] {
+    background-color: #fff1;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-white\/\[0\.065\] {
+      background-color: color-mix(in oklab, var(--color-white) 6.5%, transparent);
+    }
+  }
+
   .bg-zinc-300 {
     background-color: var(--color-zinc-300);
   }
@@ -4395,6 +4458,10 @@
 
   .py-24 {
     padding-block: calc(var(--spacing) * 24);
+  }
+
+  .py-\[1px\] {
+    padding-block: 1px;
   }
 
   .py-\[7px\] {
@@ -4920,6 +4987,10 @@
     color: #a855f7;
   }
 
+  .text-\[\#B8C0D0\] {
+    color: #b8c0d0;
+  }
+
   .text-\[\#D1D5DB\] {
     color: #d1d5db;
   }
@@ -5320,6 +5391,11 @@
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 
+  .shadow-\[0_10px_28px_rgba\(0\,0\,0\,0\.55\)\,inset_0_1px_0_rgba\(255\,255\,255\,0\.08\)\] {
+    --tw-shadow: 0 10px 28px var(--tw-shadow-color, #0000008c), inset 0 1px 0 var(--tw-shadow-color, #ffffff14);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
   .shadow-\[0_18px_44px_rgba\(0\,0\,0\,0\.68\)\] {
     --tw-shadow: 0 18px 44px var(--tw-shadow-color, #000000ad);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
@@ -5590,6 +5666,13 @@
       pointer-events: auto;
     }
 
+    :is(:where(.group):hover .group-hover\:scale-105) {
+      --tw-scale-x: 105%;
+      --tw-scale-y: 105%;
+      --tw-scale-z: 105%;
+      scale: var(--tw-scale-x) var(--tw-scale-y);
+    }
+
     :is(:where(.group):hover .group-hover\:border-white\/\[0\.22\]) {
       border-color: #ffffff38;
     }
@@ -5606,6 +5689,10 @@
 
     :is(:where(.group):hover .group-hover\:text-cyan-300) {
       color: var(--color-cyan-300);
+    }
+
+    :is(:where(.group):hover .group-hover\:text-white) {
+      color: var(--color-white);
     }
 
     :is(:where(.group):hover .group-hover\:text-zinc-50) {
@@ -6944,6 +7031,43 @@ body {
   animation: .2s cubic-bezier(.22, 1, .36, 1) both skybot-more-unfold;
 }
 
+@keyframes skybot-nav-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+  }
+
+  35% {
+    opacity: .45;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(140%, 0, 0) skewX(-18deg);
+  }
+}
+
+.skybot-nav-sheen {
+  background: linear-gradient(90deg, #0000 0%, #ffffff3d 50%, #0000 100%);
+  animation: .42s cubic-bezier(.22, 1, .36, 1) both skybot-nav-sheen-sweep;
+}
+
+@keyframes skybot-nav-view-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(.996);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-nav-view-enter {
+  animation: .2s cubic-bezier(.22, 1, .36, 1) both skybot-nav-view-enter;
+}
+
 @keyframes skybot-particle-drift {
   0% {
     background-position: 0 0, 0 0;
@@ -7492,6 +7616,24 @@ body {
 @property --tw-ease {
   syntax: "*";
   inherits: false
+}
+
+@property --tw-scale-x {
+  syntax: "*";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --tw-scale-y {
+  syntax: "*";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --tw-scale-z {
+  syntax: "*";
+  inherits: false;
+  initial-value: 1;
 }
 
 @keyframes spin {

@@ -204,7 +204,7 @@ export function App() {
     ? 'animate-space-enter-down'
     : spaceTransitionDir === 'up'
       ? 'animate-space-enter-up'
-      : ''
+      : 'animate-nav-view-enter'
 
   return (
     <div className={`relative flex h-full overflow-hidden bg-[#121418] text-[#E8ECF4] ${sidebarDragging || drawerResizing ? 'select-none' : ''}`}>

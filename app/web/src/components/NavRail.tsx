@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Settings } from 'lucide-react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useStore, useShallow } from '../store'
 import { useInboxStore } from '../stores/inboxStore'
 import {
@@ -12,12 +13,71 @@ import { VerticalMorphingToggle } from './shell/VerticalMorphingToggle'
 import { MoreNavPopover, NavItemGlyph } from './shell/MoreNavPopover'
 import { AccountStatusPopover, ShortcutsQuickModal } from './shell/AccountStatusPopover'
 
-type TooltipState = { label: string; y: number } | null
+type TooltipState = { id: string; label: string; shortcut?: string; y: number } | null
 
-const RAIL_BTN_BASE =
-  'relative w-9 h-9 rounded-[10px] flex items-center justify-center text-[#8B93A7] hover:text-[#E8ECF4] hover:bg-white/[0.06] transition-all duration-150 shrink-0 cursor-pointer'
-const RAIL_BTN_ACTIVE =
-  'relative w-9 h-9 rounded-[10px] flex items-center justify-center bg-[#DCE4F2]/[0.12] text-[#DCE4F2] border border-[#DCE4F2]/25 shadow-[0_0_12px_rgba(220,228,242,0.12)] shrink-0 cursor-pointer'
+const RAIL_SPRING = {
+  type: 'spring' as const,
+  stiffness: 480,
+  damping: 33,
+  mass: 0.72,
+}
+
+const HOVER_PILL_SPRING = {
+  type: 'spring' as const,
+  stiffness: 520,
+  damping: 36,
+  mass: 0.6,
+}
+
+const GLYPH_SPRING = {
+  type: 'spring' as const,
+  stiffness: 460,
+  damping: 22,
+  mass: 0.65,
+}
+
+function getGlyphMotion(id: NavItemId, hovered: boolean, active: boolean) {
+  if (!hovered && !active) {
+    return { scale: 1, rotate: 0, y: 0 }
+  }
+  switch (id) {
+    case 'search':
+      return hovered
+        ? { scale: 1.09, rotate: -10, y: -0.5 }
+        : { scale: 1.05, rotate: -6, y: 0 }
+    case 'chat':
+      return hovered
+        ? { scale: 1.08, rotate: 0, y: -1 }
+        : { scale: 1.04, rotate: 0, y: -0.5 }
+    case 'tasks':
+      return hovered
+        ? { scale: 1.08, rotate: -4, y: -0.5 }
+        : { scale: 1.04, rotate: 0, y: 0 }
+    case 'library':
+      return hovered
+        ? { scale: 1.08, rotate: -5, y: -0.5 }
+        : { scale: 1.04, rotate: -2, y: 0 }
+    case 'directory':
+      return hovered
+        ? { scale: 1.08, rotate: 0, y: -1 }
+        : { scale: 1.04, rotate: 0, y: 0 }
+    case 'skills':
+      return hovered
+        ? { scale: 1.09, rotate: 8, y: -0.5 }
+        : { scale: 1.04, rotate: 0, y: 0 }
+    case 'automations':
+      return hovered
+        ? { scale: 1.08, rotate: 6, y: -0.5 }
+        : { scale: 1.04, rotate: 0, y: 0 }
+    case 'archive':
+      return hovered
+        ? { scale: 1.07, rotate: 0, y: -1 }
+        : { scale: 1.03, rotate: 0, y: 0 }
+  }
+}
+
+const RAIL_BTN_COMMON =
+  'relative w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#DCE4F2]/50 transition-colors duration-150'
 
 export function PlacesRail({
   sidebarCollapsed = false,
@@ -50,6 +110,7 @@ export function PlacesRail({
   const inboxCounts = useInboxStore(s => s.counts)
 
   const [tooltip, setTooltip] = useState<TooltipState>(null)
+  const [hoveredRailKey, setHoveredRailKey] = useState<string | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [moreAnchorTop, setMoreAnchorTop] = useState(260)
 
@@ -72,9 +133,9 @@ export function PlacesRail({
     }
   }, [hydrateShellState])
 
-  function showTooltip(e: React.MouseEvent, label: string) {
+  function showTooltip(e: React.MouseEvent, id: string, label: string, shortcut?: string) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    setTooltip({ label, y: rect.top + rect.height / 2 })
+    setTooltip({ id, label, shortcut, y: rect.top + rect.height / 2 })
   }
 
   function hideTooltip() {
@@ -141,12 +202,19 @@ export function PlacesRail({
     }
   }
 
+  const moreActive = moreOpen && !commandPaletteOpen && !settingsModalOpen
+  const settingsActive = settingsModalOpen && !commandPaletteOpen
+
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <aside
         data-nav-rail="true"
         className="w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center py-3 select-none shrink-0 overflow-x-hidden z-40"
         aria-label="全局导航轨"
+        onMouseLeave={() => {
+          setHoveredRailKey(null)
+          hideTooltip()
+        }}
       >
         {/* 1. 顶部：Skybot IP 3D 品牌锚点 + 双空间竖向流体拉伸开关 */}
         <div className="flex flex-col items-center shrink-0">
@@ -156,7 +224,8 @@ export function PlacesRail({
             aria-label="Skybot 首页"
             onClick={() => setActiveView('chat')}
             onMouseEnter={e => {
-              showTooltip(e, 'Skybot')
+              setHoveredRailKey(null)
+              showTooltip(e, 'brand', 'Skybot')
               setIpTilt(prev => ({ ...prev, hovered: true }))
             }}
             onMouseMove={e => {
@@ -250,48 +319,126 @@ export function PlacesRail({
 
         {/* 2. 中部核心功能区：已钉住项 + 折角「更多」按钮 */}
         <nav className="flex flex-col items-center gap-1.5 shrink-0" aria-label="核心功能">
-          {pinnedNavIds.map(id => {
-            const def = NAV_ITEM_REGISTRY[id]
-            const active = isNavItemActive(id)
-            const showTasksCount = showNotifications && id === 'tasks' && inboxCounts.needs_you > 0
-            const showTasksDot = showNotifications && id === 'tasks' && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0
+          <AnimatePresence initial={false} mode="popLayout">
+            {pinnedNavIds.map(id => {
+              const def = NAV_ITEM_REGISTRY[id]
+              const active = isNavItemActive(id)
+              const hovered = hoveredRailKey === id
+              const showTasksCount = showNotifications && id === 'tasks' && inboxCounts.needs_you > 0
+              const showTasksDot = showNotifications && id === 'tasks' && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0
 
-            return (
-              <button
-                key={id}
-                type="button"
-                data-rail-item={id}
-                aria-label={def.label}
-                onClick={() => handleNavAction(id)}
-                onMouseEnter={e => showTooltip(e, def.shortcut ? `${def.label} (${def.shortcut})` : def.label)}
-                onMouseLeave={hideTooltip}
-                className={active ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE}
-              >
-                {active && (
-                  <span className="absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r bg-[#DCE4F2]" />
-                )}
-                <NavItemGlyph id={id} size={17} />
+              return (
+                <motion.button
+                  key={id}
+                  layout="position"
+                  initial={{ opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.72 }}
+                  transition={RAIL_SPRING}
+                  whileTap={{ scale: 0.88 }}
+                  type="button"
+                  data-rail-item={id}
+                  aria-label={def.label}
+                  onClick={() => handleNavAction(id)}
+                  onMouseEnter={e => {
+                    setHoveredRailKey(id)
+                    showTooltip(e, id, def.label, def.shortcut)
+                  }}
+                  onMouseLeave={() => {
+                    setHoveredRailKey(prev => (prev === id ? null : prev))
+                    hideTooltip()
+                  }}
+                  className={`${RAIL_BTN_COMMON} ${
+                    active
+                      ? 'text-[#DCE4F2]'
+                      : hovered
+                        ? 'text-[#E8ECF4]'
+                        : 'text-[#8B93A7]'
+                  }`}
+                >
+                  {/* 流体悬停玻璃背板 */}
+                  {hovered && !active && (
+                    <motion.span
+                      layoutId="nav-rail-hover-pill"
+                      transition={HOVER_PILL_SPRING}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.065] border border-white/[0.06]"
+                    />
+                  )}
 
-                {showTasksCount && (
-                  <span
-                    data-rail-inbox-badge="needs_you"
-                    className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F4A261] text-[#121418] text-[9.5px] font-bold leading-none flex items-center justify-center ring-2 ring-[#121418]"
+                  {/* 选中态弹性毛玻璃背板 + 柔光内高光 */}
+                  {active && (
+                    <motion.span
+                      layoutId="nav-rail-active-pill"
+                      transition={RAIL_SPRING}
+                      aria-hidden="true"
+                      style={{
+                        boxShadow: `0 0 14px rgba(220,228,242,0.12), 0 0 10px rgba(${ipAccent},0.08), inset 0 1px 0 rgba(255,255,255,0.16)`,
+                      }}
+                      className="pointer-events-none absolute inset-0 rounded-[10px] bg-[#DCE4F2]/[0.12] border border-[#DCE4F2]/25 overflow-hidden"
+                    >
+                      <span className="skybot-nav-sheen pointer-events-none absolute inset-0" />
+                    </motion.span>
+                  )}
+
+                  {/* 左侧弹簧滑行指示条 */}
+                  {active && (
+                    <motion.span
+                      layoutId="nav-rail-active-bar"
+                      transition={RAIL_SPRING}
+                      aria-hidden="true"
+                      style={{
+                        boxShadow: `0 0 8px rgba(220,228,242,0.55), 0 0 12px rgba(${ipAccent},0.28)`,
+                      }}
+                      className="pointer-events-none absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-[#DCE4F2]"
+                    />
+                  )}
+
+                  {/* 图标专属微表情弹簧容器 */}
+                  <motion.span
+                    className="relative z-10 flex items-center justify-center"
+                    animate={getGlyphMotion(id, hovered, active)}
+                    transition={GLYPH_SPRING}
                   >
-                    {inboxCounts.needs_you > 99 ? '99+' : inboxCounts.needs_you}
-                  </span>
-                )}
-                {showTasksDot && (
-                  <span
-                    data-rail-inbox-badge="in_progress"
-                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#8CE0C3] ring-2 ring-[#121418]"
-                  />
-                )}
-              </button>
-            )
-          })}
+                    <NavItemGlyph id={id} size={17} />
+                  </motion.span>
+
+                  <AnimatePresence>
+                    {showTasksCount && (
+                      <motion.span
+                        key="tasks-count"
+                        initial={{ scale: 0.5, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.5, opacity: 0 }}
+                        transition={GLYPH_SPRING}
+                        data-rail-inbox-badge="needs_you"
+                        className="absolute -top-1 -right-1 z-20 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F4A261] text-[#121418] text-[9.5px] font-bold leading-none flex items-center justify-center ring-2 ring-[#121418]"
+                      >
+                        {inboxCounts.needs_you > 99 ? '99+' : inboxCounts.needs_you}
+                      </motion.span>
+                    )}
+                    {showTasksDot && (
+                      <motion.span
+                        key="tasks-dot"
+                        initial={{ scale: 0.5, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.5, opacity: 0 }}
+                        transition={GLYPH_SPRING}
+                        data-rail-inbox-badge="in_progress"
+                        className="absolute top-1 right-1 z-20 w-1.5 h-1.5 rounded-full bg-[#8CE0C3] ring-2 ring-[#121418] animate-breath-dot"
+                      />
+                    )}
+                  </AnimatePresence>
+                </motion.button>
+              )
+            })}
+          </AnimatePresence>
 
           {/* 折角「更多」入口 */}
-          <button
+          <motion.button
+            layout="position"
+            transition={RAIL_SPRING}
+            whileTap={{ scale: 0.88 }}
             type="button"
             data-more-nav-trigger="true"
             aria-label="更多功能"
@@ -302,12 +449,68 @@ export function PlacesRail({
               setMoreOpen(v => !v)
               hideTooltip()
             }}
-            onMouseEnter={e => { if (!moreOpen) showTooltip(e, '更多与钉选管理') }}
-            onMouseLeave={hideTooltip}
-            className={moreOpen && !commandPaletteOpen && !settingsModalOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE}
+            onMouseEnter={e => {
+              setHoveredRailKey('more')
+              if (!moreOpen) showTooltip(e, 'more', '更多与钉选管理')
+            }}
+            onMouseLeave={() => {
+              setHoveredRailKey(prev => (prev === 'more' ? null : prev))
+              hideTooltip()
+            }}
+            className={`${RAIL_BTN_COMMON} ${
+              moreActive
+                ? 'text-[#DCE4F2]'
+                : hoveredRailKey === 'more'
+                  ? 'text-[#E8ECF4]'
+                  : 'text-[#8B93A7]'
+            }`}
           >
-            <MoreFoldIcon open={moreOpen} size={18} />
-          </button>
+            {hoveredRailKey === 'more' && !moreActive && (
+              <motion.span
+                layoutId="nav-rail-hover-pill"
+                transition={HOVER_PILL_SPRING}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.065] border border-white/[0.06]"
+              />
+            )}
+
+            {moreActive && (
+              <motion.span
+                layoutId="nav-rail-active-pill"
+                transition={RAIL_SPRING}
+                aria-hidden="true"
+                style={{
+                  boxShadow: `0 0 14px rgba(220,228,242,0.12), 0 0 10px rgba(${ipAccent},0.08), inset 0 1px 0 rgba(255,255,255,0.16)`,
+                }}
+                className="pointer-events-none absolute inset-0 rounded-[10px] bg-[#DCE4F2]/[0.12] border border-[#DCE4F2]/25 overflow-hidden"
+              >
+                <span className="skybot-nav-sheen pointer-events-none absolute inset-0" />
+              </motion.span>
+            )}
+
+            {moreActive && (
+              <motion.span
+                layoutId="nav-rail-active-bar"
+                transition={RAIL_SPRING}
+                aria-hidden="true"
+                style={{
+                  boxShadow: `0 0 8px rgba(220,228,242,0.55), 0 0 12px rgba(${ipAccent},0.28)`,
+                }}
+                className="pointer-events-none absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-[#DCE4F2]"
+              />
+            )}
+
+            <motion.span
+              className="relative z-10 flex items-center justify-center"
+              animate={{
+                scale: hoveredRailKey === 'more' || moreActive ? 1.07 : 1,
+                x: moreOpen ? 0.5 : 0,
+              }}
+              transition={GLYPH_SPRING}
+            >
+              <MoreFoldIcon open={moreOpen} size={18} />
+            </motion.span>
+          </motion.button>
         </nav>
 
         {/* 中部与底部之间的自适应弹性留白 */}
@@ -315,29 +518,93 @@ export function PlacesRail({
 
         {/* 3. 底部：设置齿轮 + 个人账号头像 */}
         <div className="flex flex-col items-center gap-2 shrink-0">
-          <button
+          <motion.button
+            whileTap={{ scale: 0.88 }}
             type="button"
             aria-label="设置"
             onClick={() => {
               setMoreOpen(false)
               openSettings()
             }}
-            onMouseEnter={e => showTooltip(e, '设置 (Ctrl+,)')}
-            onMouseLeave={hideTooltip}
-            className={settingsModalOpen && !commandPaletteOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE}
+            onMouseEnter={e => {
+              setHoveredRailKey('settings')
+              showTooltip(e, 'settings', '设置', 'Ctrl+,')
+            }}
+            onMouseLeave={() => {
+              setHoveredRailKey(prev => (prev === 'settings' ? null : prev))
+              hideTooltip()
+            }}
+            className={`${RAIL_BTN_COMMON} ${
+              settingsActive
+                ? 'text-[#DCE4F2]'
+                : hoveredRailKey === 'settings'
+                  ? 'text-[#E8ECF4]'
+                  : 'text-[#8B93A7]'
+            }`}
           >
-            <Settings size={17} strokeWidth={1.75} />
-          </button>
+            {hoveredRailKey === 'settings' && !settingsActive && (
+              <motion.span
+                layoutId="nav-rail-hover-pill"
+                transition={HOVER_PILL_SPRING}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.065] border border-white/[0.06]"
+              />
+            )}
 
-          <button
+            {settingsActive && (
+              <motion.span
+                layoutId="nav-rail-active-pill"
+                transition={RAIL_SPRING}
+                aria-hidden="true"
+                style={{
+                  boxShadow: `0 0 14px rgba(220,228,242,0.12), 0 0 10px rgba(${ipAccent},0.08), inset 0 1px 0 rgba(255,255,255,0.16)`,
+                }}
+                className="pointer-events-none absolute inset-0 rounded-[10px] bg-[#DCE4F2]/[0.12] border border-[#DCE4F2]/25 overflow-hidden"
+              >
+                <span className="skybot-nav-sheen pointer-events-none absolute inset-0" />
+              </motion.span>
+            )}
+
+            {settingsActive && (
+              <motion.span
+                layoutId="nav-rail-active-bar"
+                transition={RAIL_SPRING}
+                aria-hidden="true"
+                style={{
+                  boxShadow: `0 0 8px rgba(220,228,242,0.55), 0 0 12px rgba(${ipAccent},0.28)`,
+                }}
+                className="pointer-events-none absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-[#DCE4F2]"
+              />
+            )}
+
+            <motion.span
+              className="relative z-10 flex items-center justify-center"
+              animate={{
+                rotate: settingsActive ? 90 : hoveredRailKey === 'settings' ? 45 : 0,
+                scale: hoveredRailKey === 'settings' || settingsActive ? 1.07 : 1,
+              }}
+              transition={GLYPH_SPRING}
+            >
+              <Settings size={17} strokeWidth={1.75} />
+            </motion.span>
+          </motion.button>
+
+          <motion.button
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.92 }}
+            transition={GLYPH_SPRING}
             type="button"
             data-account-avatar-trigger="true"
             aria-label="个人状态与算力速览"
             aria-expanded={accountOpen}
             onClick={handleAccountClick}
-            onMouseEnter={handleAccountMouseEnter}
+            onMouseEnter={() => {
+              setHoveredRailKey(null)
+              hideTooltip()
+              handleAccountMouseEnter()
+            }}
             onMouseLeave={handleAccountMouseLeave}
-            className={`w-8 h-8 rounded-full bg-[#1A1D24] bg-cover bg-center border-2 cursor-pointer transition-all duration-150 shrink-0 ${
+            className={`w-8 h-8 rounded-full bg-[#1A1D24] bg-cover bg-center border-2 cursor-pointer transition-colors duration-150 shrink-0 ${
               accountOpen
                 ? 'border-[#DCE4F2] shadow-[0_0_12px_rgba(220,228,242,0.3)]'
                 : 'border-white/[0.15] hover:border-[#DCE4F2]/70'
@@ -347,17 +614,49 @@ export function PlacesRail({
         </div>
       </aside>
 
-      {/* Fixed tooltip */}
-      {tooltip && !moreOpen && (
-        <div
-          className="fixed z-[9999] pointer-events-none"
-          style={{ left: 64, top: tooltip.y, transform: 'translateY(-50%)' }}
-        >
-          <span className="bg-[#222630] border border-white/[0.1] text-[#E8ECF4] text-[11.5px] px-2.5 py-1 rounded-md shadow-xl whitespace-nowrap block">
-            {tooltip.label}
-          </span>
-        </div>
-      )}
+      {/* 流体胶囊提示气泡：在导航项间弹簧平滑追踪 Y 轴位置与尺寸 */}
+      <AnimatePresence>
+        {tooltip && !moreOpen && (
+          <motion.div
+            key="rail-fluid-tooltip"
+            initial={{ opacity: 0, x: -6, scale: 0.94, top: tooltip.y }}
+            animate={{ opacity: 1, x: 0, scale: 1, top: tooltip.y }}
+            exit={{ opacity: 0, x: -4, scale: 0.95 }}
+            transition={{
+              top: { type: 'spring', stiffness: 520, damping: 36, mass: 0.65 },
+              opacity: { duration: 0.14, ease: 'easeOut' },
+              x: { type: 'spring', stiffness: 520, damping: 34 },
+              scale: { type: 'spring', stiffness: 520, damping: 34 },
+            }}
+            className="fixed left-[64px] -translate-y-1/2 z-[9999] pointer-events-none"
+          >
+            <div className="relative flex items-center gap-2 bg-[#20242E]/95 backdrop-blur-md border border-white/[0.11] text-[#E8ECF4] text-[11.5px] font-medium px-2.5 py-1.5 rounded-[8px] shadow-[0_10px_28px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] whitespace-nowrap">
+              {/* 左侧精致小指示三角 */}
+              <span
+                aria-hidden="true"
+                className="absolute -left-[4px] top-1/2 -translate-y-1/2 w-[7px] h-[7px] rotate-45 bg-[#20242E] border-l border-b border-white/[0.11]"
+              />
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.span
+                  key={tooltip.id}
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -3 }}
+                  transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  <span>{tooltip.label}</span>
+                  {tooltip.shortcut && (
+                    <kbd className="px-1.5 py-[1px] rounded-[4px] bg-white/[0.07] border border-white/[0.1] text-[10px] font-mono text-[#B8C0D0] leading-tight">
+                      {tooltip.shortcut}
+                    </kbd>
+                  )}
+                </motion.span>
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 「更多」三段式浮层 */}
       <MoreNavPopover
@@ -381,6 +680,6 @@ export function PlacesRail({
 
       {/* 快捷键速查弹窗 */}
       <ShortcutsQuickModal />
-    </>
+    </MotionConfig>
   )
 }
