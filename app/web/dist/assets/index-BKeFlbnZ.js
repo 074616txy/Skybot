@@ -29457,7 +29457,7 @@ const PERM_TIERS = [
   { id: "accept_edits", Icon: Compass, color: "text-[#10B981]", label: "智能护航", desc: "高危询问" },
   { id: "full_access", Icon: Sailboat, color: "text-[#F59E0B]", label: "全权放行", desc: "自动执行" }
 ];
-const THINK_LEVELS$1 = [
+const THINK_LEVELS = [
   { label: "Off", value: "off" },
   { label: "Low", value: "low" },
   { label: "Med", value: "medium" },
@@ -29705,9 +29705,9 @@ function ModelSelector({
   const activeModelId = isSingleChat && (sessionOverride == null ? void 0 : sessionOverride.channel) ? sessionOverride.modelId ?? null : (sessionOverride == null ? void 0 : sessionOverride.modelId) ?? selectedModel;
   const curLabel = ((_b = modelsPool.find((m) => m.id === activeModelId)) == null ? void 0 : _b.label) ?? (activeModelId || ((_c = modelsPool[0]) == null ? void 0 : _c.label) || (effectiveChannel === "local_cli" ? effectiveCliId || "订阅 CLI" : "Auto"));
   const supportsReasoning = modelSupportsReasoning(effectiveChannel, effectiveCliId, activeModelId, curLabel);
-  const effortIdxRaw = THINK_LEVELS$1.findIndex((lv) => lv.value === ((sessionOverride == null ? void 0 : sessionOverride.reasoningEffort) ?? "medium"));
+  const effortIdxRaw = THINK_LEVELS.findIndex((lv) => lv.value === ((sessionOverride == null ? void 0 : sessionOverride.reasoningEffort) ?? "medium"));
   const thinkIdx = effortIdxRaw >= 0 ? effortIdxRaw : 2;
-  const curThink = THINK_LEVELS$1[thinkIdx];
+  const curThink = THINK_LEVELS[thinkIdx];
   const q = query.trim().toLowerCase();
   const filteredModels = q ? modelsPool.filter((m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)) : modelsPool;
   function pickChannel(nextChannel) {
@@ -29898,10 +29898,10 @@ function ModelSelector({
             "div",
             {
               className: "absolute left-0 top-0 bottom-0 rounded-full bg-[#22863A]/85 transition-all",
-              style: { width: `${thinkIdx / (THINK_LEVELS$1.length - 1) * 100}%`, minWidth: 16 }
+              style: { width: `${thinkIdx / (THINK_LEVELS.length - 1) * 100}%`, minWidth: 16 }
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative z-10 w-full flex items-center justify-between", children: THINK_LEVELS$1.map((lv, i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative z-10 w-full flex items-center justify-between", children: THINK_LEVELS.map((lv, i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
             "button",
             {
               type: "button",
@@ -41632,27 +41632,19 @@ function P1BotDocsPanel({ target }) {
     )
   ] });
 }
-const THINK_LEVELS = [
-  { label: "Off", value: "off" },
-  { label: "Low", value: "low" },
-  { label: "Med", value: "medium" },
-  { label: "High", value: "high" },
-  { label: "Max", value: "max" }
-];
-function formatCompactTokens(n) {
-  const safe = Math.max(0, Math.round(n));
-  if (safe >= 1e6) return `${(safe / 1e6).toFixed(1)}M`;
-  if (safe >= 1e3) return `${(safe / 1e3).toFixed(1)}k`;
-  return String(safe);
+function toChatPermissionMode(mode) {
+  if (mode === "ask" || mode === "own") return "ask";
+  if (mode === "full-access" || mode === "auto") return "full_access";
+  return "accept_edits";
 }
-function getPermIcon(mode) {
-  if (mode === "full-access" || mode === "auto") return Sailboat;
-  if (mode === "accept-edits") return Compass;
-  if (mode === "own") return Shield;
-  return Anchor;
+function fromChatPermissionMode(mode) {
+  if (mode === "ask") return "ask";
+  if (mode === "full_access") return "full-access";
+  return "accept-edits";
 }
 function P1AdaptiveComposer({
   workspaceMode,
+  scopeKey,
   targetName,
   value,
   onChange,
@@ -41661,67 +41653,88 @@ function P1AdaptiveComposer({
   onSend,
   onStop,
   modelOverride,
-  defaultModelLabel,
   models,
+  globalApiModels,
+  botProvider,
   onModelChange,
   permOverride,
   projectPermission,
   onPermChange,
   reasoningEffort,
   onReasoningEffortChange,
+  contextMetrics,
   contextUsedTokens,
   contextLimitTokens,
   onClearSession
 }) {
-  var _a, _b;
   const isFlow = workspaceMode === "flow";
   const [emojiOpen, setEmojiOpen] = reactExports.useState(false);
   const [expandedEditor, setExpandedEditor] = reactExports.useState(false);
   const [pendingAttachments, setPendingAttachments] = reactExports.useState([]);
   const [uploading, setUploading] = reactExports.useState(false);
   const [uploadErr, setUploadErr] = reactExports.useState(null);
-  const [permMenuOpen, setPermMenuOpen] = reactExports.useState(false);
-  const [modelMenuOpen, setModelMenuOpen] = reactExports.useState(false);
-  const [effortMenuOpen, setEffortMenuOpen] = reactExports.useState(false);
-  const [batteryOpen, setBatteryOpen] = reactExports.useState(false);
   const textareaRef = reactExports.useRef(null);
   const imageInputRef = reactExports.useRef(null);
   const fileInputRef = reactExports.useRef(null);
-  const studioBarRef = reactExports.useRef(null);
   reactExports.useEffect(() => {
+    if (!isFlow) return;
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const minH = expandedEditor ? 220 : isFlow ? 28 : 40;
+    const minH = expandedEditor ? 220 : 28;
     const maxH = expandedEditor ? 340 : 150;
     const nextH = Math.max(minH, Math.min(maxH, el.scrollHeight));
     el.style.height = `${nextH}px`;
   }, [value, expandedEditor, isFlow]);
-  reactExports.useEffect(() => {
-    if (!permMenuOpen && !modelMenuOpen && !effortMenuOpen && !batteryOpen) return;
-    function onDown(e) {
-      if (studioBarRef.current && !studioBarRef.current.contains(e.target)) {
-        setPermMenuOpen(false);
-        setModelMenuOpen(false);
-        setEffortMenuOpen(false);
-        setBatteryOpen(false);
-      }
-    }
-    function onKey(e) {
-      if (e.key === "Escape") {
-        setPermMenuOpen(false);
-        setModelMenuOpen(false);
-        setEffortMenuOpen(false);
-        setBatteryOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [permMenuOpen, modelMenuOpen, effortMenuOpen, batteryOpen]);
+  if (!isFlow) {
+    const limitTokens = Math.max(1, (contextMetrics == null ? void 0 : contextMetrics.limitTokens) ?? contextLimitTokens);
+    const usedTokens = (contextMetrics == null ? void 0 : contextMetrics.usedTokens) ?? contextUsedTokens;
+    const ctxUsed = Math.min(1, Math.max(0, usedTokens / limitTokens));
+    const effectivePerm = permOverride || projectPermission || "accept-edits";
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-p1-composer": "true", "data-composer-mode": "studio", "data-studio-bf01cd7-composer": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ChatComposer,
+      {
+        running,
+        disabled,
+        ctxUsed,
+        contextMetrics,
+        compacting: false,
+        onCompress: () => {
+          if (!running && !disabled) onSend("/compact");
+        },
+        onClear: onClearSession,
+        isSingleChat: true,
+        liveModels: models,
+        globalApiModels: globalApiModels ?? models,
+        botProvider,
+        selectedModel: modelOverride || null,
+        sessionOverride: {
+          channel: null,
+          cliAgent: null,
+          modelId: modelOverride || null,
+          reasoningEffort
+        },
+        onModelChange: (id) => onModelChange(id ?? ""),
+        onSessionOverrideChange: (patch) => {
+          if (patch.modelId !== void 0) {
+            onModelChange(patch.modelId ?? "");
+          }
+          if (patch.reasoningEffort !== void 0 && patch.reasoningEffort !== null) {
+            onReasoningEffortChange(patch.reasoningEffort);
+          }
+        },
+        onResetSessionOverride: () => {
+          onModelChange("");
+          onReasoningEffortChange("medium");
+        },
+        permissionMode: toChatPermissionMode(effectivePerm),
+        onPermissionModeChange: (mode) => onPermChange(fromChatPermissionMode(mode)),
+        onSend,
+        onStop
+      },
+      scopeKey
+    ) });
+  }
   function insertTextAtCursor(snippet) {
     const el = textareaRef.current;
     if (!el) {
@@ -41780,21 +41793,11 @@ function P1AdaptiveComposer({
     setEmojiOpen(false);
     onSend(token);
   }
-  const limitTokens = Math.max(1, contextLimitTokens);
-  const usedRatio = Math.min(1, Math.max(0, contextUsedTokens / limitTokens));
-  const usedPct = contextUsedTokens > 0 && usedRatio * 100 < 1 ? 1 : Math.round(usedRatio * 100);
-  const batteryColor = usedPct < 60 ? "#8CC8FF" : usedPct < 85 ? "#F59E0B" : "#EF4444";
-  const barWidthPct = contextUsedTokens > 0 ? Math.max(5, Math.min(100, usedRatio * 100)) : 0;
-  const effectivePerm = permOverride || projectPermission || "accept-edits";
-  const PermIcon = getPermIcon(effectivePerm);
-  const selectedModelObj = models.find((m) => m.id === modelOverride);
-  const modelButtonLabel = (selectedModelObj == null ? void 0 : selectedModelObj.label) || (modelOverride ? modelOverride : defaultModelLabel || "默认模型");
-  const thinkIdx = Math.max(0, THINK_LEVELS.findIndex((t) => t.value === reasoningEffort));
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
       "data-p1-composer": "true",
-      "data-composer-mode": workspaceMode,
+      "data-composer-mode": "flow",
       className: "px-4 pb-3.5 pt-2 shrink-0 bg-[#0A0A0A]",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -41848,7 +41851,7 @@ function P1AdaptiveComposer({
                   alt: att.filename,
                   className: "w-7 h-7 rounded-md object-cover border border-white/[0.1]"
                 }
-              ) : /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 13.5, className: isFlow ? "text-[#8CE0C3]" : "text-[#8CC8FF]" }),
+              ) : /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { size: 13.5, className: "text-[#8CE0C3]" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "max-w-[150px] truncate", children: att.filename }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
@@ -41864,468 +41867,133 @@ function P1AdaptiveComposer({
           },
           att.id
         )) }),
-        isFlow ? (
-          /* ── Flow 随行空间：极简 Mira 风格（1:1 还原参考图） ── */
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "div",
-            {
-              "data-flow-mira-composer": "true",
-              className: "relative rounded-[18px] bg-[#20232B] border border-white/[0.08] focus-within:border-[#8CE0C3]/35 px-4 pt-3 pb-2.5 transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.32)]",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "textarea",
-                  {
-                    ref: textareaRef,
-                    "aria-label": "输入随行消息",
-                    value,
-                    onChange: (e) => onChange(e.target.value),
-                    onKeyDown: (e) => {
-                      if (e.key === "Escape" && expandedEditor) {
-                        e.preventDefault();
-                        setExpandedEditor(false);
-                        return;
-                      }
-                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        handleTriggerSend();
-                      }
-                    },
-                    rows: 1,
-                    placeholder: `发消息到 ${targetName}`,
-                    className: "w-full bg-transparent border-0 text-[13.5px] leading-relaxed text-[#E8ECF4] placeholder:text-zinc-400 outline-none resize-none"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex items-center justify-between gap-2", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex items-center gap-1.5", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      EmojiPicker,
-                      {
-                        open: emojiOpen,
-                        onClose: () => setEmojiOpen(false),
-                        onSendSticker: handleSendQuickToken,
-                        onInsertEmoji: insertTextAtCursor,
-                        onSendCustomEmoji: (item) => handleSendQuickToken(`[emoji_img:${item.url}|${item.label}]`)
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "data-emoji-trigger": "true",
-                        "aria-label": "表情",
-                        title: "插入表情或贴图",
-                        onClick: () => setEmojiOpen((o) => !o),
-                        className: `w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${emojiOpen ? "bg-[#8CE0C3]/15 text-[#8CE0C3]" : "text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07]"}`,
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Smile, { size: 17, strokeWidth: 1.75 })
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-label": "上传图片",
-                        title: "上传图片",
-                        disabled: uploading,
-                        onClick: () => {
-                          var _a2;
-                          return (_a2 = imageInputRef.current) == null ? void 0 : _a2.click();
-                        },
-                        className: "w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07] disabled:opacity-40 transition-colors cursor-pointer",
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Image, { size: 17, strokeWidth: 1.75 })
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-label": "添加附件",
-                        title: "添加文件附件",
-                        disabled: uploading,
-                        onClick: () => {
-                          var _a2;
-                          return (_a2 = fileInputRef.current) == null ? void 0 : _a2.click();
-                        },
-                        className: "w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07] disabled:opacity-40 transition-colors cursor-pointer",
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 18, strokeWidth: 1.75 })
-                      }
-                    )
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-label": expandedEditor ? "收起输入框" : "展开全屏编辑",
-                        title: expandedEditor ? "收起输入框 (Esc)" : "展开编辑区",
-                        onClick: () => {
-                          var _a2;
-                          setExpandedEditor((v) => !v);
-                          (_a2 = textareaRef.current) == null ? void 0 : _a2.focus();
-                        },
-                        className: `w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${expandedEditor ? "bg-[#8CE0C3]/15 text-[#8CE0C3]" : "text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07]"}`,
-                        children: expandedEditor ? /* @__PURE__ */ jsxRuntimeExports.jsx(Minimize2, { size: 15, strokeWidth: 1.75 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Maximize2, { size: 15, strokeWidth: 1.75 })
-                      }
-                    ),
-                    running ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-label": "停止生成",
-                        title: "停止生成",
-                        onClick: onStop,
-                        className: "w-8 h-8 rounded-full bg-[#EF4444]/20 hover:bg-[#EF4444]/30 border border-[#EF4444]/45 text-rose-200 flex items-center justify-center transition-colors cursor-pointer",
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Square, { size: 11, fill: "currentColor" })
-                      }
-                    ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "data-flow-send-btn": "true",
-                        "aria-label": "发送消息",
-                        title: "发送 (Enter)",
-                        disabled: !canSend,
-                        onClick: handleTriggerSend,
-                        className: `w-8 h-8 rounded-full flex items-center justify-center transition-all ${canSend ? "bg-[#8CE0C3] hover:bg-[#78D4B4] text-[#121418] shadow-[0_0_14px_rgba(140,224,195,0.3)] cursor-pointer" : "bg-white/[0.09] text-zinc-500 cursor-not-allowed"}`,
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUp, { size: 16, strokeWidth: 2.25 })
-                      }
-                    )
-                  ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            "data-flow-mira-composer": "true",
+            className: "relative rounded-[18px] bg-[#20232B] border border-white/[0.08] focus-within:border-[#8CE0C3]/35 px-4 pt-3 pb-2.5 transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.32)]",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "textarea",
+                {
+                  ref: textareaRef,
+                  "aria-label": "输入随行消息",
+                  value,
+                  onChange: (e) => onChange(e.target.value),
+                  onKeyDown: (e) => {
+                    if (e.key === "Escape" && expandedEditor) {
+                      e.preventDefault();
+                      setExpandedEditor(false);
+                      return;
+                    }
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      handleTriggerSend();
+                    }
+                  },
+                  rows: 1,
+                  placeholder: `发消息到 ${targetName}`,
+                  className: "w-full bg-transparent border-0 text-[13.5px] leading-relaxed text-[#E8ECF4] placeholder:text-zinc-400 outline-none resize-none"
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex items-center justify-between gap-2", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex items-center gap-1.5", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    EmojiPicker,
+                    {
+                      open: emojiOpen,
+                      onClose: () => setEmojiOpen(false),
+                      onSendSticker: handleSendQuickToken,
+                      onInsertEmoji: insertTextAtCursor,
+                      onSendCustomEmoji: (item) => handleSendQuickToken(`[emoji_img:${item.url}|${item.label}]`)
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      "data-emoji-trigger": "true",
+                      "aria-label": "表情",
+                      title: "插入表情或贴图",
+                      onClick: () => setEmojiOpen((o) => !o),
+                      className: `w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${emojiOpen ? "bg-[#8CE0C3]/15 text-[#8CE0C3]" : "text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07]"}`,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Smile, { size: 17, strokeWidth: 1.75 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      "aria-label": "上传图片",
+                      title: "上传图片",
+                      disabled: uploading,
+                      onClick: () => {
+                        var _a;
+                        return (_a = imageInputRef.current) == null ? void 0 : _a.click();
+                      },
+                      className: "w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07] disabled:opacity-40 transition-colors cursor-pointer",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Image, { size: 17, strokeWidth: 1.75 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      "aria-label": "添加附件",
+                      title: "添加文件附件",
+                      disabled: uploading,
+                      onClick: () => {
+                        var _a;
+                        return (_a = fileInputRef.current) == null ? void 0 : _a.click();
+                      },
+                      className: "w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07] disabled:opacity-40 transition-colors cursor-pointer",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 18, strokeWidth: 1.75 })
+                    }
+                  )
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      "aria-label": expandedEditor ? "收起输入框" : "展开全屏编辑",
+                      title: expandedEditor ? "收起输入框 (Esc)" : "展开编辑区",
+                      onClick: () => {
+                        var _a;
+                        setExpandedEditor((v) => !v);
+                        (_a = textareaRef.current) == null ? void 0 : _a.focus();
+                      },
+                      className: `w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${expandedEditor ? "bg-[#8CE0C3]/15 text-[#8CE0C3]" : "text-zinc-400 hover:text-[#E8ECF4] hover:bg-white/[0.07]"}`,
+                      children: expandedEditor ? /* @__PURE__ */ jsxRuntimeExports.jsx(Minimize2, { size: 15, strokeWidth: 1.75 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Maximize2, { size: 15, strokeWidth: 1.75 })
+                    }
+                  ),
+                  running ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      "aria-label": "停止生成",
+                      title: "停止生成",
+                      onClick: onStop,
+                      className: "w-8 h-8 rounded-full bg-[#EF4444]/20 hover:bg-[#EF4444]/30 border border-[#EF4444]/45 text-rose-200 flex items-center justify-center transition-colors cursor-pointer",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Square, { size: 11, fill: "currentColor" })
+                    }
+                  ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      "data-flow-send-btn": "true",
+                      "aria-label": "发送消息",
+                      title: "发送 (Enter)",
+                      disabled: !canSend,
+                      onClick: handleTriggerSend,
+                      className: `w-8 h-8 rounded-full flex items-center justify-center transition-all ${canSend ? "bg-[#8CE0C3] hover:bg-[#78D4B4] text-[#121418] shadow-[0_0_14px_rgba(140,224,195,0.3)] cursor-pointer" : "bg-white/[0.09] text-zinc-500 cursor-not-allowed"}`,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUp, { size: 16, strokeWidth: 2.25 })
+                    }
+                  )
                 ] })
-              ]
-            }
-          )
-        ) : (
-          /* ── Studio 工程空间：还原 bf01cd7 上下文电量模板（权限 / 模型 / 推理强度 / 电量条） ── */
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "div",
-            {
-              ref: studioBarRef,
-              "data-studio-battery-composer": "true",
-              className: "relative rounded-[16px] bg-[#16181F] border border-white/[0.09] focus-within:border-[#8CC8FF]/45 px-3.5 pt-2.5 pb-2 transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.38)]",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "textarea",
-                  {
-                    ref: textareaRef,
-                    "aria-label": "输入工程对话消息",
-                    value,
-                    onChange: (e) => onChange(e.target.value),
-                    onKeyDown: (e) => {
-                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        handleTriggerSend();
-                      }
-                    },
-                    rows: 2,
-                    placeholder: "向工程舱发送指令或问题…（Enter 发送，Shift+Enter 换行）",
-                    className: "w-full bg-transparent border-0 text-[13px] leading-relaxed text-[#E8ECF4] placeholder:text-zinc-400 outline-none resize-none"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative flex items-center gap-1", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      EmojiPicker,
-                      {
-                        open: emojiOpen,
-                        onClose: () => setEmojiOpen(false),
-                        onSendSticker: handleSendQuickToken,
-                        onInsertEmoji: insertTextAtCursor,
-                        onSendCustomEmoji: (item) => handleSendQuickToken(`[emoji_img:${item.url}|${item.label}]`)
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "data-emoji-trigger": "true",
-                        "aria-label": "表情",
-                        title: "插入表情",
-                        onClick: () => setEmojiOpen((o) => !o),
-                        className: `w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${emojiOpen ? "bg-[#8CC8FF]/15 text-[#8CC8FF]" : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"}`,
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Smile, { size: 15.5, strokeWidth: 1.75 })
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-label": "添加附件",
-                        title: "上传文件或截图附件",
-                        disabled: uploading,
-                        onClick: () => {
-                          var _a2;
-                          return (_a2 = fileInputRef.current) == null ? void 0 : _a2.click();
-                        },
-                        className: "w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] disabled:opacity-40 transition-colors cursor-pointer",
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Plus, { size: 16, strokeWidth: 1.75 })
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                        "button",
-                        {
-                          type: "button",
-                          "data-studio-perm-btn": "true",
-                          "aria-label": "执行权限切换",
-                          "aria-expanded": permMenuOpen,
-                          onClick: () => {
-                            setPermMenuOpen((o) => !o);
-                            setModelMenuOpen(false);
-                            setEffortMenuOpen(false);
-                            setBatteryOpen(false);
-                          },
-                          className: "h-7 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors",
-                          children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(PermIcon, { size: 12.5, className: "text-[#8CC8FF] shrink-0" }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "max-w-[92px] truncate", children: getStudioPermissionLabel(effectivePerm) }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, className: "text-zinc-400 shrink-0" })
-                          ]
-                        }
-                      ),
-                      permMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-9 left-0 w-56 rounded-xl bg-[#1C2029] border border-white/[0.1] shadow-2xl p-1.5 z-50 flex flex-col gap-0.5", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                          "button",
-                          {
-                            type: "button",
-                            onClick: () => {
-                              onPermChange("");
-                              setPermMenuOpen(false);
-                            },
-                            className: `w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] flex items-center justify-between cursor-pointer ${permOverride === "" ? "bg-[#8CC8FF]/15 text-[#8CC8FF]" : "text-zinc-300 hover:bg-white/[0.06]"}`,
-                            children: [
-                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "跟随项目设置" }),
-                              permOverride === "" && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 })
-                            ]
-                          }
-                        ),
-                        STUDIO_PERMISSION_OPTIONS.map((opt) => {
-                          const active = permOverride === opt.value;
-                          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                            "button",
-                            {
-                              type: "button",
-                              onClick: () => {
-                                onPermChange(opt.value);
-                                setPermMenuOpen(false);
-                              },
-                              className: `w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] flex items-center justify-between cursor-pointer ${active ? "bg-[#8CC8FF]/15 text-[#8CC8FF]" : "text-zinc-300 hover:bg-white/[0.06]"}`,
-                              children: [
-                                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: opt.label }),
-                                active && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 })
-                              ]
-                            },
-                            opt.value
-                          );
-                        })
-                      ] })
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-wrap", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                        "button",
-                        {
-                          type: "button",
-                          "data-studio-model-btn": "true",
-                          "aria-label": "选择对话模型",
-                          "aria-expanded": modelMenuOpen,
-                          onClick: () => {
-                            setModelMenuOpen((o) => !o);
-                            setPermMenuOpen(false);
-                            setEffortMenuOpen(false);
-                            setBatteryOpen(false);
-                          },
-                          className: "h-7 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors",
-                          children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "max-w-[110px] truncate", children: modelButtonLabel }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronDown, { size: 11, className: "text-zinc-400 shrink-0" })
-                          ]
-                        }
-                      ),
-                      modelMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-9 right-0 w-56 max-h-60 overflow-y-auto rounded-xl bg-[#1C2029] border border-white/[0.1] shadow-2xl p-1.5 z-50 flex flex-col gap-0.5", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                          "button",
-                          {
-                            type: "button",
-                            onClick: () => {
-                              onModelChange("");
-                              setModelMenuOpen(false);
-                            },
-                            className: `w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] flex items-center justify-between cursor-pointer ${modelOverride === "" ? "bg-[#8CC8FF]/15 text-[#8CC8FF]" : "text-zinc-300 hover:bg-white/[0.06]"}`,
-                            children: [
-                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "truncate", children: [
-                                "默认",
-                                defaultModelLabel ? ` (${defaultModelLabel})` : ""
-                              ] }),
-                              modelOverride === "" && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 })
-                            ]
-                          }
-                        ),
-                        models.map((m) => {
-                          const active = modelOverride === m.id;
-                          return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                            "button",
-                            {
-                              type: "button",
-                              onClick: () => {
-                                onModelChange(m.id);
-                                setModelMenuOpen(false);
-                              },
-                              className: `w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] flex items-center justify-between cursor-pointer ${active ? "bg-[#8CC8FF]/15 text-[#8CC8FF]" : "text-zinc-300 hover:bg-white/[0.06]"}`,
-                              children: [
-                                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: m.label }),
-                                active && /* @__PURE__ */ jsxRuntimeExports.jsx(Check, { size: 12 })
-                              ]
-                            },
-                            m.id
-                          );
-                        })
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                        "button",
-                        {
-                          type: "button",
-                          "data-studio-effort-btn": "true",
-                          "aria-label": "推理强度",
-                          "aria-expanded": effortMenuOpen,
-                          onClick: () => {
-                            setEffortMenuOpen((o) => !o);
-                            setPermMenuOpen(false);
-                            setModelMenuOpen(false);
-                            setBatteryOpen(false);
-                          },
-                          title: "切换推理强度 (Effort)",
-                          className: "h-7 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors",
-                          children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(Zap, { size: 11.5, className: "text-[#8CC8FF] shrink-0" }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[10.5px]", children: ((_a = THINK_LEVELS[thinkIdx]) == null ? void 0 : _a.label) ?? "Med" })
-                          ]
-                        }
-                      ),
-                      effortMenuOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "absolute bottom-9 right-0 w-44 rounded-xl bg-[#1C2029] border border-white/[0.1] shadow-2xl p-2 z-50 flex flex-col gap-1.5", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[10.5px] text-zinc-400 flex items-center justify-between", children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "推理强度" }),
-                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[#8CC8FF]", children: (_b = THINK_LEVELS[thinkIdx]) == null ? void 0 : _b.label })
-                        ] }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-between gap-1 pt-0.5", children: THINK_LEVELS.map((lvl, idx) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          "button",
-                          {
-                            type: "button",
-                            onClick: () => {
-                              onReasoningEffortChange(lvl.value);
-                              setEffortMenuOpen(false);
-                            },
-                            className: `flex-1 py-1 rounded-md text-[10px] font-mono transition-colors cursor-pointer ${idx === thinkIdx ? "bg-[#8CC8FF] text-[#121418] font-semibold" : "bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]"}`,
-                            children: lvl.label
-                          },
-                          lvl.value
-                        )) })
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                        "button",
-                        {
-                          type: "button",
-                          "data-context-battery": "true",
-                          "aria-label": "上下文电量",
-                          "aria-expanded": batteryOpen,
-                          title: `上下文已用 ${usedPct}%（${formatCompactTokens(contextUsedTokens)} / ${formatCompactTokens(limitTokens)}）`,
-                          onClick: () => {
-                            setBatteryOpen((o) => !o);
-                            setPermMenuOpen(false);
-                            setModelMenuOpen(false);
-                            setEffortMenuOpen(false);
-                          },
-                          className: "h-7 px-2 rounded-lg hover:bg-white/[0.07] border border-white/[0.07] flex items-center gap-1.5 cursor-pointer transition-colors",
-                          children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-11 h-1.5 bg-[#262A34] rounded-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                              "div",
-                              {
-                                className: "h-full rounded-full transition-all duration-300",
-                                style: { width: `${barWidthPct}%`, backgroundColor: batteryColor }
-                              }
-                            ) }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] font-mono tabular-nums", style: { color: batteryColor }, children: [
-                              usedPct,
-                              "%"
-                            ] })
-                          ]
-                        }
-                      ),
-                      batteryOpen && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                        "div",
-                        {
-                          "data-context-popover": "true",
-                          className: "absolute bottom-9 right-0 w-60 rounded-xl bg-[#1C2029] border border-white/[0.1] shadow-2xl p-3 z-50 flex flex-col gap-2",
-                          children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[11.5px] text-zinc-200", children: [
-                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                                "上下文占用 ",
-                                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono font-semibold", style: { color: batteryColor }, children: [
-                                  usedPct,
-                                  "%"
-                                ] })
-                              ] }),
-                              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] font-mono text-zinc-400", children: [
-                                formatCompactTokens(contextUsedTokens),
-                                " / ",
-                                formatCompactTokens(limitTokens)
-                              ] })
-                            ] }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-1.5 bg-[#262A34] rounded-full overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                              "div",
-                              {
-                                className: "h-full rounded-full transition-all duration-300",
-                                style: { width: `${barWidthPct}%`, backgroundColor: batteryColor }
-                              }
-                            ) }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(
-                              "button",
-                              {
-                                type: "button",
-                                onClick: () => {
-                                  onClearSession();
-                                  setBatteryOpen(false);
-                                },
-                                className: "mt-0.5 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] text-zinc-200 cursor-pointer transition-colors",
-                                children: "清空当前会话上下文"
-                              }
-                            )
-                          ]
-                        }
-                      )
-                    ] }),
-                    running ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "aria-label": "停止生成",
-                        title: "停止生成",
-                        onClick: onStop,
-                        className: "w-7 h-7 rounded-full bg-[#EF4444]/20 hover:bg-[#EF4444]/30 border border-[#EF4444]/45 text-rose-200 flex items-center justify-center transition-colors cursor-pointer shrink-0",
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Square, { size: 10, fill: "currentColor" })
-                      }
-                    ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        "data-studio-send-btn": "true",
-                        "aria-label": "发送消息",
-                        title: "发送 (Enter)",
-                        disabled: !canSend,
-                        onClick: handleTriggerSend,
-                        className: `w-7 h-7 rounded-full flex items-center justify-center transition-all shrink-0 ${canSend ? "bg-[#8CC8FF] hover:bg-[#76BCFC] text-[#121418] shadow-[0_0_14px_rgba(140,200,255,0.3)] cursor-pointer" : "bg-white/[0.09] text-zinc-500 cursor-not-allowed"}`,
-                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUp, { size: 15, strokeWidth: 2.25 })
-                      }
-                    )
-                  ] })
-                ] })
-              ]
-            }
-          )
+              ] })
+            ]
+          }
         )
       ]
     }
@@ -42393,6 +42061,7 @@ function P1ChatPane({
     botId
   });
   const messages = useChatStreamStore((s) => s.messages[sessionId] ?? EMPTY_MSGS);
+  const storedContextMetrics = useChatStreamStore((s) => s.contextUsageBySession[sessionId]);
   const phase = useChatStreamStore((s) => s.phase[scopeKey] ?? "idle");
   const toolDetail = useChatStreamStore((s) => s.toolDetail[scopeKey] ?? "");
   const running = useChatStreamStore((s) => !!s.controllers[scopeKey]);
@@ -42421,13 +42090,11 @@ function P1ChatPane({
   }, [bot, globalApiModels]);
   const managerLabel = defaultManagerBotName || "工程大管家";
   const displayMeta = bot ? deriveBotDisplayMeta(bot.id, bot.name) : deriveBotDisplayMeta(defaultManagerBotId || "manager", managerLabel);
-  const estimatedContextTokens = reactExports.useMemo(() => {
-    let chars = 0;
-    for (const msg of messages) {
-      chars += (msg.text || "").length;
-    }
-    return Math.round(chars * 0.75);
-  }, [messages]);
+  const activeContextMetrics = reactExports.useMemo(
+    () => storedContextMetrics ?? estimateLocalContextMetrics(messages, modelOverride || (bot == null ? void 0 : bot.default_model) || null),
+    [storedContextMetrics, messages, modelOverride, bot == null ? void 0 : bot.default_model]
+  );
+  const estimatedContextTokens = activeContextMetrics.usedTokens;
   const composerDisabled = workspaceMode === "flow" ? !botId : !projectId;
   const composerTargetName = useDefaultManager ? defaultManagerBotId ? managerLabel : "工程大管家" : (bot == null ? void 0 : bot.name) ?? (workspaceMode === "flow" ? "随行助手" : "项目成员");
   async function handleSendText(text) {
@@ -42587,6 +42254,7 @@ function P1ChatPane({
       P1AdaptiveComposer,
       {
         workspaceMode,
+        scopeKey,
         targetName: composerTargetName,
         value: input,
         onChange: setInput,
@@ -42597,16 +42265,18 @@ function P1ChatPane({
         },
         onStop: () => stopStream(scopeKey),
         modelOverride,
-        defaultModelLabel: (bot == null ? void 0 : bot.default_model) ?? null,
         models: filteredModels,
+        globalApiModels,
+        botProvider: (bot == null ? void 0 : bot.provider) ?? "any",
         onModelChange: setModelOverride,
         permOverride,
         projectPermission,
         onPermChange: setPermOverride,
         reasoningEffort,
         onReasoningEffortChange: setReasoningEffort,
+        contextMetrics: activeContextMetrics,
         contextUsedTokens: estimatedContextTokens,
-        contextLimitTokens: 128e3,
+        contextLimitTokens: activeContextMetrics.limitTokens,
         onClearSession: handleResetSession
       }
     )

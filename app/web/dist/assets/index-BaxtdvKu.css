@@ -1553,14 +1553,6 @@
     max-width: 160px;
   }
 
-  .max-w-\[168px\] {
-    max-width: 168px;
-  }
-
-  .max-w-\[170px\] {
-    max-width: 170px;
-  }
-
   .max-w-\[180px\] {
     max-width: 180px;
   }
@@ -6140,10 +6132,6 @@
       background-color: oklab(63.6834% .187864 .0889285 / .2);
     }
 
-    .hover\:bg-\[\#EF4444\]\/25:hover {
-      background-color: oklab(63.6834% .187864 .0889285 / .25);
-    }
-
     .hover\:bg-\[\#EF4444\]\/30:hover {
       background-color: oklab(63.6834% .187864 .0889285 / .3);
     }
@@ -7131,6 +7119,44 @@ body {
 .skybot-ip-3d-shadow {
   will-change: transform, opacity;
   animation: 4.2s ease-in-out infinite skybot-ip-shadow-breathe;
+}
+
+@keyframes keycapBreath4 {
+  0% {
+    box-shadow: inset 0 1px #ffffff26, 0 4px #0c0c0e, 0 6px 14px #2dd4bf47, 0 0 18px #2dd4bf52;
+  }
+
+  12% {
+    box-shadow: inset 0 1px #ffffff14, 0 4px #0c0c0e, 0 3px 6px #2dd4bf0f, 0 0 4px #2dd4bf14;
+  }
+
+  25% {
+    box-shadow: inset 0 1px #ffffff26, 0 4px #0c0c0e, 0 6px 14px #a855f747, 0 0 18px #a855f752;
+  }
+
+  37% {
+    box-shadow: inset 0 1px #ffffff14, 0 4px #0c0c0e, 0 3px 6px #a855f70f, 0 0 4px #a855f714;
+  }
+
+  50% {
+    box-shadow: inset 0 1px #ffffff26, 0 4px #0c0c0e, 0 6px 14px #ec489947, 0 0 18px #ec489952;
+  }
+
+  62% {
+    box-shadow: inset 0 1px #ffffff14, 0 4px #0c0c0e, 0 3px 6px #ec48990f, 0 0 4px #ec489914;
+  }
+
+  75% {
+    box-shadow: inset 0 1px #ffffff26, 0 4px #0c0c0e, 0 6px 14px #f59e0b47, 0 0 18px #f59e0b52;
+  }
+
+  87% {
+    box-shadow: inset 0 1px #ffffff14, 0 4px #0c0c0e, 0 3px 6px #f59e0b0f, 0 0 4px #f59e0b14;
+  }
+
+  100% {
+    box-shadow: inset 0 1px #ffffff26, 0 4px #0c0c0e, 0 6px 14px #2dd4bf47, 0 0 18px #2dd4bf52;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

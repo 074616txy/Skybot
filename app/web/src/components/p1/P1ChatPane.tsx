@@ -8,7 +8,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { buildP1SessionScopeKey, deriveBotDisplayMeta } from '../../api/p1Api'
-import { useChatStreamStore } from '../../stores/chatStreamStore'
+import { estimateLocalContextMetrics, useChatStreamStore } from '../../stores/chatStreamStore'
 import type { LiveMessage, ReasoningEffort } from '../../types/api'
 import type {
   P1BotView,
@@ -97,6 +97,7 @@ export function P1ChatPane({
   })
 
   const messages = useChatStreamStore(s => s.messages[sessionId] ?? EMPTY_MSGS)
+  const storedContextMetrics = useChatStreamStore(s => s.contextUsageBySession[sessionId])
   const phase = useChatStreamStore(s => s.phase[scopeKey] ?? 'idle')
   const toolDetail = useChatStreamStore(s => s.toolDetail[scopeKey] ?? '')
   const running = useChatStreamStore(s => !!s.controllers[scopeKey])
@@ -133,13 +134,12 @@ export function P1ChatPane({
     ? deriveBotDisplayMeta(bot.id, bot.name)
     : deriveBotDisplayMeta(defaultManagerBotId || 'manager', managerLabel)
 
-  const estimatedContextTokens = useMemo(() => {
-    let chars = 0
-    for (const msg of messages) {
-      chars += (msg.text || '').length
-    }
-    return Math.round(chars * 0.75)
-  }, [messages])
+  const activeContextMetrics = useMemo(
+    () => storedContextMetrics ?? estimateLocalContextMetrics(messages, modelOverride || bot?.default_model || null),
+    [storedContextMetrics, messages, modelOverride, bot?.default_model],
+  )
+
+  const estimatedContextTokens = activeContextMetrics.usedTokens
 
   const composerDisabled = workspaceMode === 'flow' ? !botId : !projectId
   const composerTargetName = useDefaultManager
@@ -372,9 +372,10 @@ export function P1ChatPane({
         <div ref={scrollEndRef} />
       </div>
 
-      {/* 双空间自适应输入框（Flow 极简 Mira 风 / Studio 上下文电量模板） */}
+      {/* 双空间自适应输入框（Flow 极简 Mira 风 / Studio 1:1 bf01cd7 电量对话框） */}
       <P1AdaptiveComposer
         workspaceMode={workspaceMode}
+        scopeKey={scopeKey}
         targetName={composerTargetName}
         value={input}
         onChange={setInput}
@@ -383,16 +384,18 @@ export function P1ChatPane({
         onSend={text => { void handleSendText(text) }}
         onStop={() => stopStream(scopeKey)}
         modelOverride={modelOverride}
-        defaultModelLabel={bot?.default_model ?? null}
         models={filteredModels}
+        globalApiModels={globalApiModels}
+        botProvider={bot?.provider ?? 'any'}
         onModelChange={setModelOverride}
         permOverride={permOverride}
         projectPermission={projectPermission}
         onPermChange={setPermOverride}
         reasoningEffort={reasoningEffort}
         onReasoningEffortChange={setReasoningEffort}
+        contextMetrics={activeContextMetrics}
         contextUsedTokens={estimatedContextTokens}
-        contextLimitTokens={128_000}
+        contextLimitTokens={activeContextMetrics.limitTokens}
         onClearSession={handleResetSession}
       />
     </div>
