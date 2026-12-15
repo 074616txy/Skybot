@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "lucide-react": "^0.513.0",
+    "motion": "^15.0.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zustand": "^5.0.4"

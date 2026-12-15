@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "leibox": {
+      "computedHash": "258e50a4f11fe43c022ecc722542e5d02ca3e96ea8b44c30b00d52499e0ef993",
+      "source": "leibox.pantoria.cn",
+      "sourceType": "well-known",
+      "sourceUrl": "https://leibox.pantoria.cn",
+      "wellKnownDigest": "sha256:3c69cb1e63d24f76e1e2723cbb76fa908482ff6cf78af2ad179736fec646245a"
+    },
+    "shadcn": {
+      "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
