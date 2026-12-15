@@ -22720,6 +22720,7 @@ function PlacesRail({
   const {
     activeView,
     setActiveView,
+    workspaceMode,
     commandPaletteOpen,
     setCommandPaletteOpen,
     settingsModalOpen,
@@ -22727,6 +22728,7 @@ function PlacesRail({
   } = useStore(useShallow((s) => ({
     activeView: s.activeView,
     setActiveView: s.setActiveView,
+    workspaceMode: s.workspaceMode,
     commandPaletteOpen: s.commandPaletteOpen,
     setCommandPaletteOpen: s.setCommandPaletteOpen,
     settingsModalOpen: s.settingsModalOpen,
@@ -22739,6 +22741,9 @@ function PlacesRail({
   const [tooltip, setTooltip] = reactExports.useState(null);
   const [moreOpen, setMoreOpen] = reactExports.useState(false);
   const [moreAnchorTop, setMoreAnchorTop] = reactExports.useState(260);
+  const [ipTilt, setIpTilt] = reactExports.useState({ rx: 0, ry: 0, gx: 32, gy: 24, hovered: false });
+  const ipAccent = workspaceMode === "studio" ? "140, 200, 255" : "140, 224, 195";
+  const ipSrc = `${"/ui/static/"}skybot-ip.png`;
   const [accountOpen, setAccountOpen] = reactExports.useState(false);
   const [accountPinned, setAccountPinned] = reactExports.useState(false);
   const hoverOpenTimerRef = reactExports.useRef(null);
@@ -22758,6 +22763,8 @@ function PlacesRail({
     setTooltip(null);
   }
   function handleNavAction(id) {
+    setMoreOpen(false);
+    hideTooltip();
     if (id === "search") {
       setCommandPaletteOpen(true);
       return;
@@ -22771,7 +22778,9 @@ function PlacesRail({
     setActiveView(def.view);
   }
   function isNavItemActive(id) {
-    if (id === "search") return commandPaletteOpen;
+    if (commandPaletteOpen) return id === "search";
+    if (moreOpen || settingsModalOpen) return false;
+    if (id === "search") return false;
     if (id === "tasks") return activeView === "tasks" || activeView === "inbox";
     if (id === "library") return activeView === "library" || activeView === "book" || activeView === "files";
     const def = NAV_ITEM_REGISTRY[id];
@@ -22816,7 +22825,7 @@ function PlacesRail({
         className: "w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden z-40",
         "aria-label": "全局导航轨",
         children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center gap-3 shrink-0", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center shrink-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
@@ -22824,20 +22833,89 @@ function PlacesRail({
                 "data-skybot-ip-brand": "true",
                 "aria-label": "Skybot 首页",
                 onClick: () => setActiveView("chat"),
-                onMouseEnter: (e) => showTooltip(e, "Skybot"),
-                onMouseLeave: hideTooltip,
-                className: "w-[42px] h-[42px] flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DCE4F2]/50 rounded-xl",
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "img",
+                onMouseEnter: (e) => {
+                  showTooltip(e, "Skybot");
+                  setIpTilt((prev) => ({ ...prev, hovered: true }));
+                },
+                onMouseMove: (e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
+                  const ny = (e.clientY - rect.top) / rect.height * 2 - 1;
+                  setIpTilt({
+                    rx: Number((-ny * 15).toFixed(2)),
+                    ry: Number((nx * 17).toFixed(2)),
+                    gx: Math.round((nx + 1) / 2 * 100),
+                    gy: Math.round((ny + 1) / 2 * 100),
+                    hovered: true
+                  });
+                },
+                onMouseLeave: () => {
+                  hideTooltip();
+                  setIpTilt({ rx: 0, ry: 0, gx: 32, gy: 24, hovered: false });
+                },
+                style: { perspective: "240px" },
+                className: "group relative w-[42px] h-[42px] flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DCE4F2]/50 rounded-[14px]",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "span",
                   {
-                    src: "/skybot-ip.png",
-                    alt: "Skybot",
-                    draggable: false,
-                    className: "w-[42px] h-[42px] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] hover:scale-105 transition-transform duration-200 select-none"
+                    style: {
+                      transform: `rotateX(${ipTilt.rx}deg) rotateY(${ipTilt.ry}deg) scale(${ipTilt.hovered ? 1.07 : 1})`,
+                      transformStyle: "preserve-3d",
+                      transition: ipTilt.hovered ? "transform 110ms ease-out, box-shadow 220ms ease" : "transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 260ms ease",
+                      background: "radial-gradient(125% 115% at 28% 16%, rgba(255,255,255,0.14) 0%, #232836 42%, #13161E 100%)",
+                      boxShadow: ipTilt.hovered ? `0 8px 18px rgba(0,0,0,0.68), 0 0 16px rgba(${ipAccent},0.28), inset 0 1px 0.5px rgba(255,255,255,0.34), inset 0 -3px 6px rgba(0,0,0,0.72)` : `0 5px 12px rgba(0,0,0,0.58), 0 0 10px rgba(${ipAccent},0.14), inset 0 1px 0.5px rgba(255,255,255,0.22), inset 0 -2px 5px rgba(0,0,0,0.66)`,
+                      borderColor: ipTilt.hovered ? `rgba(${ipAccent}, 0.45)` : "rgba(220, 228, 242, 0.16)"
+                    },
+                    className: "relative w-[40px] h-[40px] rounded-[13px] border flex items-center justify-center group-active:scale-[0.94]",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          "aria-hidden": "true",
+                          style: {
+                            background: `radial-gradient(75% 65% at 50% 95%, rgba(${ipAccent}, ${ipTilt.hovered ? 0.34 : 0.18}) 0%, transparent 72%)`
+                          },
+                          className: "pointer-events-none absolute inset-0 rounded-[12px] transition-opacity duration-200"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          "aria-hidden": "true",
+                          style: {
+                            background: `radial-gradient(circle at ${ipTilt.gx}% ${ipTilt.gy}%, rgba(255,255,255,${ipTilt.hovered ? 0.32 : 0.14}) 0%, transparent 58%)`
+                          },
+                          className: "pointer-events-none absolute inset-0 rounded-[12px] mix-blend-screen"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          "aria-hidden": "true",
+                          style: {
+                            background: "radial-gradient(ellipse at center, rgba(0,0,0,0.82) 0%, transparent 72%)"
+                          },
+                          className: "skybot-ip-3d-shadow pointer-events-none absolute bottom-[3px] left-1/2 w-[22px] h-[5px] rounded-full blur-[1.5px]"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "img",
+                        {
+                          src: ipSrc,
+                          alt: "Skybot",
+                          draggable: false,
+                          style: {
+                            filter: ipTilt.hovered ? `contrast(1.06) saturate(1.08) drop-shadow(0 6px 6px rgba(0,0,0,0.75)) drop-shadow(0 0 6px rgba(${ipAccent},0.32))` : "contrast(1.04) saturate(1.05) drop-shadow(0 4px 5px rgba(0,0,0,0.72)) drop-shadow(0 1px 1.5px rgba(0,0,0,0.55))"
+                          },
+                          className: "skybot-ip-3d-char relative w-[34px] h-[34px] -mt-[1px] object-contain select-none pointer-events-none transition-[filter] duration-200"
+                        }
+                      )
+                    ]
                   }
                 )
               }
             ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-5 h-[1px] bg-white/[0.08] mt-4 mb-4 rounded-full", "aria-hidden": "true" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(VerticalMorphingToggle, {})
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { className: "flex flex-col items-center gap-1.5 my-auto", "aria-label": "核心功能", children: [
@@ -22896,7 +22974,7 @@ function PlacesRail({
                   if (!moreOpen) showTooltip(e, "更多与钉选管理");
                 },
                 onMouseLeave: hideTooltip,
-                className: moreOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
+                className: moreOpen && !commandPaletteOpen && !settingsModalOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
                 children: /* @__PURE__ */ jsxRuntimeExports.jsx(MoreFoldIcon, { open: moreOpen, size: 18 })
               }
             )
@@ -22907,10 +22985,13 @@ function PlacesRail({
               {
                 type: "button",
                 "aria-label": "设置",
-                onClick: () => openSettings(),
+                onClick: () => {
+                  setMoreOpen(false);
+                  openSettings();
+                },
                 onMouseEnter: (e) => showTooltip(e, "设置 (Ctrl+,)"),
                 onMouseLeave: hideTooltip,
-                className: settingsModalOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
+                className: settingsModalOpen && !commandPaletteOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE,
                 children: /* @__PURE__ */ jsxRuntimeExports.jsx(Settings, { size: 17, strokeWidth: 1.75 })
               }
             ),
@@ -23271,7 +23352,7 @@ function OrbAvatar3D({
     }
   );
 }
-const STUDIO_PERM_BAR_COLOR = {
+const STUDIO_PERM_BAR_COLOR$1 = {
   own: "#71717A",
   ask: "#F59E0B",
   "accept-edits": "#06B6D4",
@@ -23514,7 +23595,7 @@ const WORKING_OUTPOST_STATE = {
   glow: "#A855F7",
   sub: "后台推进中"
 };
-function StateIcon({ id, glow }) {
+function StateIcon$1({ id, glow }) {
   if (id === "error") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeLinecap: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M7 4.5v3m0 1.8v.2" })
@@ -23553,7 +23634,7 @@ function StateIcon({ id, glow }) {
   ] });
   return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M7 2 L8.5 5.5 L12.5 6 L9.75 8.5 L10.5 12.5 L7 10.5 L3.5 12.5 L4.25 8.5 L1.5 6 L5.5 5.5 Z", fill: "none", stroke: glow, strokeWidth: "1.1", strokeLinejoin: "round", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "1;0.4;1", dur: "1s", repeatCount: "indefinite" }) }) });
 }
-function StarField({ dimmed, glow }) {
+function StarField$1({ dimmed, glow }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
@@ -23612,12 +23693,12 @@ function StarField({ dimmed, glow }) {
             }
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(MeteorLayer, { dimmed })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(MeteorLayer$1, { dimmed })
       ]
     }
   );
 }
-function MeteorLayer({ dimmed }) {
+function MeteorLayer$1({ dimmed }) {
   const [meteors, setMeteors] = reactExports.useState([]);
   const counter = reactExports.useRef(0);
   reactExports.useEffect(() => {
@@ -23648,7 +23729,7 @@ function MeteorLayer({ dimmed }) {
     m.id
   )) });
 }
-function IslandThemeBackdrop({
+function IslandThemeBackdrop$1({
   theme = "starfield",
   dimmed,
   glow
@@ -23739,7 +23820,7 @@ function IslandThemeBackdrop({
       }
     );
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed, glow });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(StarField$1, { dimmed, glow });
 }
 function IslandPill({
   st,
@@ -23794,7 +23875,7 @@ function IslandPill({
   renderedRef.current = rendered;
   const expanded = open || hoverOpen;
   const isStudioMode = workspaceMode === "studio";
-  const studioBarColor = STUDIO_PERM_BAR_COLOR[studioPermissionLevel] ?? "#06B6D4";
+  const studioBarColor = STUDIO_PERM_BAR_COLOR$1[studioPermissionLevel] ?? "#06B6D4";
   const effectiveModeGlow = isStudioMode && st.id === "ready" ? studioBarColor : st.glow;
   const glow = st.glow;
   function closeAllIsland() {
@@ -23949,7 +24030,7 @@ function IslandPill({
             },
             className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(IslandThemeBackdrop, { theme: islandTheme, dimmed: false, glow: effectiveModeGlow }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(IslandThemeBackdrop$1, { theme: islandTheme, dimmed: false, glow: effectiveModeGlow }),
               isStudioMode && /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "span",
                 {
@@ -23994,7 +24075,7 @@ function IslandPill({
                   ]
                 }
               ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex items-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow }) })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex items-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon$1, { id: st.id, glow }) })
             ]
           }
         ),
@@ -24030,7 +24111,7 @@ function IslandPill({
             },
             className: "z-50 flex flex-col",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(IslandThemeBackdrop, { theme: islandTheme, dimmed: true, glow: effectiveModeGlow }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(IslandThemeBackdrop$1, { theme: islandTheme, dimmed: true, glow: effectiveModeGlow }),
               isStudioMode && /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "span",
                 {
@@ -24066,7 +24147,7 @@ function IslandPill({
                         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono tracking-widest text-zinc-100", children: st.label }),
                         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] text-zinc-400 truncate", children: subOverride ?? st.sub })
                       ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon$1, { id: st.id, glow })
                     ] }),
                     !demo && isOutpost && topNeedsYou && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-2.5 flex flex-col gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 flex flex-col gap-1", children: [
                       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0 flex-wrap", children: [
@@ -24433,7 +24514,7 @@ function IslandPill({
                             onClick: onCycleState,
                             title: "遍历状态演示",
                             className: "text-[10px] font-mono text-zinc-600 hover:text-zinc-300 transition-colors",
-                            children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: st.id, glow })
+                            children: /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon$1, { id: st.id, glow })
                           }
                         )
                       ] })
@@ -38201,7 +38282,14 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
         if (e.target === e.currentTarget) setOpen(false);
       },
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute inset-0 bg-black/45 backdrop-blur-[3px]", "aria-hidden": "true" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            className: "absolute inset-0 bg-black/45 backdrop-blur-[3px]",
+            "aria-hidden": "true",
+            onMouseDown: () => setOpen(false)
+          }
+        ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "div",
           {
@@ -47426,29 +47514,381 @@ function SettingsModal() {
     }
   );
 }
+const STUDIO_PERM_BAR_COLOR = {
+  own: "#71717A",
+  ask: "#F59E0B",
+  "accept-edits": "#06B6D4",
+  auto: "#10B981",
+  "full-access": "#FB7185"
+};
+function StateIcon({ id, glow }) {
+  if (id === "ready") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("circle", { cx: "7", cy: "7", r: "4.5", fill: glow, opacity: "0.9", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "r", values: "4.5;3.2;4.5", dur: "2s", repeatCount: "indefinite" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.9;0.5;0.9", dur: "2s", repeatCount: "indefinite" })
+    ] }) });
+  }
+  if (id === "thinking") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", fill: "none", stroke: glow, strokeWidth: "0.8", opacity: "0.4" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "12", cy: "7", r: "1.5", fill: glow, opacity: "0.9", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "0 7 7", to: "360 7 7", dur: "2s", repeatCount: "indefinite" }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "2", cy: "7", r: "1", fill: glow, opacity: "0.6", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animateTransform", { attributeName: "transform", type: "rotate", from: "180 7 7", to: "540 7 7", dur: "2s", repeatCount: "indefinite" }) })
+    ] });
+  }
+  if (id === "needs_you") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", stroke: glow, strokeWidth: "1.2", strokeLinecap: "round", strokeLinejoin: "round", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "7", r: "5", opacity: "0.85", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "0.95;0.45;0.95", dur: "1.4s", repeatCount: "indefinite" }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5.6 5.5a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.8.6-.8 1.2" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "7", cy: "9.9", r: "0.6", fill: glow, stroke: "none" })
+    ] });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { width: "14", height: "14", viewBox: "0 0 14 14", children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M7 2 L8.5 5.5 L12.5 6 L9.75 8.5 L10.5 12.5 L7 10.5 L3.5 12.5 L4.25 8.5 L1.5 6 L5.5 5.5 Z", fill: "none", stroke: glow, strokeWidth: "1.1", strokeLinejoin: "round", children: /* @__PURE__ */ jsxRuntimeExports.jsx("animate", { attributeName: "opacity", values: "1;0.4;1", dur: "1s", repeatCount: "indefinite" }) }) });
+}
+function MeteorLayer({ dimmed }) {
+  const [meteors, setMeteors] = reactExports.useState([]);
+  const counter = reactExports.useRef(0);
+  reactExports.useEffect(() => {
+    function spawn() {
+      const id = ++counter.current;
+      setMeteors((m) => [...m.slice(-2), { id, x: 15 + Math.random() * 60, y: 5 + Math.random() * 30 }]);
+      window.setTimeout(() => setMeteors((m) => m.filter((x) => x.id !== id)), 1800);
+    }
+    spawn();
+    const t = window.setInterval(spawn, 6e3 + Math.random() * 3e3);
+    return () => window.clearInterval(t);
+  }, []);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: meteors.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "div",
+    {
+      className: "absolute pointer-events-none",
+      style: {
+        left: `${m.x}%`,
+        top: `${m.y}%`,
+        width: 48,
+        height: 1,
+        background: "linear-gradient(to right, transparent, rgba(255,255,255,0.35), transparent)",
+        transform: "rotate(-25deg)",
+        opacity: dimmed ? 0.2 : 0.35,
+        animation: "meteorSlide 1.6s ease-out forwards"
+      }
+    },
+    m.id
+  )) });
+}
+function StarField({ dimmed, glow }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      className: "absolute inset-0 overflow-hidden pointer-events-none rounded-[inherit]",
+      style: { transition: "opacity 400ms ease" },
+      "aria-hidden": "true",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            className: "absolute inset-0",
+            style: {
+              opacity: dimmed ? 0.25 : 0.4,
+              transition: "opacity 400ms ease",
+              backgroundImage: [
+                "radial-gradient(circle, rgba(255,255,255,0.75) 0.8px, transparent 0.8px)",
+                "radial-gradient(circle, rgba(220,240,255,0.5) 1.2px, transparent 1.2px)"
+              ].join(", "),
+              backgroundSize: "37px 29px, 61px 53px",
+              backgroundPosition: "0 0, 20px 15px",
+              animation: "starDrift1 48s linear infinite"
+            }
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            className: "absolute inset-0",
+            style: {
+              opacity: dimmed ? 0.15 : 0.28,
+              transition: "opacity 400ms ease",
+              backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.6) 1px, transparent 1px)",
+              backgroundSize: "53px 41px",
+              backgroundPosition: "10px 8px",
+              animation: "starDrift2 28s linear infinite"
+            }
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            className: "absolute inset-0",
+            style: {
+              opacity: 0.12,
+              background: `radial-gradient(ellipse 60% 40% at 50% 30%, ${glow}33 0%, transparent 70%)`,
+              transition: "background 600ms ease, opacity 400ms ease"
+            }
+          }
+        ),
+        dimmed && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            className: "absolute inset-0",
+            style: {
+              background: "linear-gradient(to bottom, rgba(2,2,5,0) 0%, rgba(2,2,5,0.68) 42%, rgba(2,2,5,0.88) 100%)"
+            }
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(MeteorLayer, { dimmed })
+      ]
+    }
+  );
+}
+function IslandThemeBackdrop({
+  theme = "starfield",
+  dimmed,
+  glow
+}) {
+  if (theme === "rainstorm") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        "data-island-theme-layer": "rainstorm",
+        className: "absolute inset-0 overflow-hidden pointer-events-none rounded-[inherit]",
+        "aria-hidden": "true",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute inset-0",
+              style: {
+                opacity: dimmed ? 0.22 : 0.36,
+                backgroundImage: "repeating-linear-gradient(108deg, rgba(125,211,252,0.38) 0px, rgba(125,211,252,0.38) 1px, transparent 1px, transparent 18px)",
+                backgroundSize: "36px 48px",
+                animation: "rainFall 1.8s linear infinite"
+              }
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute inset-0",
+              style: {
+                opacity: 0.16,
+                background: `radial-gradient(ellipse 70% 50% at 50% 10%, #06B6D444 0%, ${glow}22 50%, transparent 78%)`
+              }
+            }
+          ),
+          dimmed && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute inset-0",
+              style: {
+                background: "linear-gradient(to bottom, rgba(2,2,5,0) 0%, rgba(2,2,5,0.72) 45%, rgba(2,2,5,0.92) 100%)"
+              }
+            }
+          )
+        ]
+      }
+    );
+  }
+  if (theme === "sunshine") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        "data-island-theme-layer": "sunshine",
+        className: "absolute inset-0 overflow-hidden pointer-events-none rounded-[inherit]",
+        "aria-hidden": "true",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute inset-0",
+              style: {
+                opacity: dimmed ? 0.18 : 0.3,
+                background: `radial-gradient(ellipse 68% 58% at 50% 0%, rgba(251,191,36,0.42) 0%, ${glow}22 55%, transparent 80%)`
+              }
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute inset-0",
+              style: {
+                opacity: dimmed ? 0.16 : 0.32,
+                backgroundImage: "radial-gradient(circle, rgba(253,224,71,0.65) 1px, transparent 1px)",
+                backgroundSize: "42px 34px",
+                animation: "starDrift1 40s linear infinite"
+              }
+            }
+          ),
+          dimmed && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "absolute inset-0",
+              style: {
+                background: "linear-gradient(to bottom, rgba(2,2,5,0) 0%, rgba(2,2,5,0.7) 42%, rgba(2,2,5,0.9) 100%)"
+              }
+            }
+          )
+        ]
+      }
+    );
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(StarField, { dimmed, glow });
+}
 function GlobalDynamicIsland() {
   const workspaceMode = useStore((s) => s.workspaceMode);
+  const activeView = useStore((s) => s.activeView);
   const setActiveView = useStore((s) => s.setActiveView);
   const islandTheme = useStore((s) => s.islandTheme);
   const showDynamicIsland = useSettingsStore((s) => s.showDynamicIsland);
+  const studioPermissionLevel = useSettingsStore((s) => s.studioDefaultPermission);
   const doNotDisturb = useShellStore((s) => s.doNotDisturb);
+  const rightDockOpen = useShellStore((s) => s.rightDockOpen);
   const inboxCounts = useInboxStore((s) => s.counts);
   const inboxItems = useInboxStore((s) => s.items);
   const flowBots = useP1WorkspaceStore((s) => s.flowBots);
   const selectedFlowBotId = useP1WorkspaceStore((s) => s.selectedFlowBotId);
   const studioProjects = useP1WorkspaceStore((s) => s.studioProjects);
   const selectedStudioProjectId = useP1WorkspaceStore((s) => s.selectedStudioProjectId);
-  const [expanded, setExpanded] = reactExports.useState(false);
+  const [open, setOpen] = reactExports.useState(false);
+  const [hoverOpen, setHoverOpen] = reactExports.useState(false);
+  const [rendered, setRendered] = reactExports.useState(false);
+  const [closing, setClosing] = reactExports.useState(false);
+  const [pressing, setPressing] = reactExports.useState(false);
+  const [innerVisible, setInnerVisible] = reactExports.useState(false);
   const wrapRef = reactExports.useRef(null);
+  const pillRef = reactExports.useRef(null);
+  const closeTimerRef = reactExports.useRef(null);
+  const hoverTimerRef = reactExports.useRef(null);
+  const renderedRef = reactExports.useRef(rendered);
+  renderedRef.current = rendered;
+  const expanded = open || hoverOpen;
+  const [layout, setLayout] = reactExports.useState(() => ({
+    left: typeof window !== "undefined" ? window.innerWidth / 2 : 600,
+    pillW: 210,
+    cardW: 380,
+    cardOffsetX: 0
+  }));
+  reactExports.useEffect(() => {
+    if (!showDynamicIsland) return;
+    function measure() {
+      const vw = window.innerWidth;
+      const navEl = document.querySelector('[data-nav-rail="true"]');
+      const dockEl = document.querySelector('[aria-label="右侧停靠栏"]');
+      const mainEl = document.querySelector(
+        'main, [data-tasks-hub-page="true"], [data-library-page="true"], [data-agent-directory-page="true"], [data-archive-trash-page="true"]'
+      );
+      const navRight = navEl ? navEl.getBoundingClientRect().right : 0;
+      const dockLeft = dockEl ? dockEl.getBoundingClientRect().left : vw;
+      let safeLeft = navRight + 10;
+      let safeRight = dockLeft - 10;
+      if (mainEl) {
+        const mr = mainEl.getBoundingClientRect();
+        if (mr.width >= 150) {
+          safeLeft = Math.max(safeLeft, mr.left + 10);
+          safeRight = Math.min(safeRight, mr.right - 10);
+        }
+      }
+      if (safeRight - safeLeft < 140) {
+        safeLeft = 10;
+        safeRight = Math.max(150, vw - 10);
+      }
+      const safeW = Math.max(140, safeRight - safeLeft);
+      const isStudio = workspaceMode === "studio";
+      const preferredPillW = isStudio ? Math.min(268, Math.max(206, Math.round(vw * 0.2))) : Math.min(244, Math.max(188, Math.round(vw * 0.185)));
+      const pillW = Math.min(preferredPillW, Math.floor(safeW));
+      const halfPill = pillW / 2;
+      const viewportCenter = vw / 2;
+      const safeCenter = (safeLeft + safeRight) / 2;
+      const fitsViewportCenter = viewportCenter - halfPill >= safeLeft && viewportCenter + halfPill <= safeRight;
+      const left = fitsViewportCenter ? viewportCenter : Math.max(safeLeft + halfPill, Math.min(safeRight - halfPill, safeCenter));
+      const cardW = Math.min(420, Math.max(260, Math.min(Math.round(vw * 0.38), vw - 24)));
+      const halfCard = cardW / 2;
+      let cardOffsetX = 0;
+      if (left - halfCard < 12) {
+        cardOffsetX = 12 - (left - halfCard);
+      } else if (left + halfCard > vw - 12) {
+        cardOffsetX = vw - 12 - (left + halfCard);
+      }
+      setLayout(
+        (prev) => Math.abs(prev.left - left) < 0.5 && prev.pillW === pillW && prev.cardW === cardW && Math.abs(prev.cardOffsetX - cardOffsetX) < 0.5 ? prev : { left, pillW, cardW, cardOffsetX }
+      );
+    }
+    const raf = window.requestAnimationFrame(measure);
+    window.addEventListener("resize", measure);
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(document.body);
+    const mainTarget = document.querySelector(
+      'main, [data-tasks-hub-page="true"], [data-library-page="true"]'
+    );
+    if (mainTarget) ro.observe(mainTarget);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      ro.disconnect();
+    };
+  }, [showDynamicIsland, workspaceMode, activeView, rightDockOpen]);
+  function closeAllIsland() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setOpen(false);
+    setHoverOpen(false);
+  }
+  function handleMouseEnterIsland() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoverOpen(true);
+  }
+  function handleMouseLeaveIsland() {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setHoverOpen(false);
+    }, 240);
+  }
+  reactExports.useEffect(() => () => {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
+  reactExports.useEffect(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (expanded) {
+      setClosing(false);
+      setRendered(true);
+      const t = window.setTimeout(() => setInnerVisible(true), 95);
+      return () => window.clearTimeout(t);
+    }
+    setInnerVisible(false);
+    if (renderedRef.current) {
+      setClosing(true);
+      closeTimerRef.current = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+        closeTimerRef.current = null;
+      }, 200);
+      return () => {
+        if (closeTimerRef.current !== null) {
+          window.clearTimeout(closeTimerRef.current);
+          closeTimerRef.current = null;
+        }
+      };
+    }
+  }, [expanded]);
   reactExports.useEffect(() => {
     if (!expanded) return;
     function onDown(e) {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) {
-        setExpanded(false);
+        closeAllIsland();
       }
     }
     function onKey(e) {
-      if (e.key === "Escape") setExpanded(false);
+      if (e.key === "Escape") closeAllIsland();
     }
     document.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -47458,171 +47898,243 @@ function GlobalDynamicIsland() {
     };
   }, [expanded]);
   if (!showDynamicIsland) return null;
-  const isStudio = workspaceMode === "studio";
-  const accentColor = isStudio ? "#8CC8FF" : "#8CE0C3";
-  const accentSoft = isStudio ? "rgba(140, 200, 255, 0.22)" : "rgba(140, 224, 195, 0.22)";
-  const accentBorder = isStudio ? "rgba(140, 200, 255, 0.36)" : "rgba(140, 224, 195, 0.36)";
+  const isStudioMode = workspaceMode === "studio";
+  const studioBarColor = STUDIO_PERM_BAR_COLOR[studioPermissionLevel] ?? "#06B6D4";
   const currentFlowBot = flowBots.find((b) => b.id === selectedFlowBotId) ?? flowBots[0];
   const currentStudioProj = studioProjects.find((p) => p.project_id === selectedStudioProjectId) ?? studioProjects[0];
   const pendingNeedsYou = inboxItems.filter((it) => it.status === "needs_you");
-  const hasAlert = !doNotDisturb && pendingNeedsYou.length > 0;
-  const subtitle = isStudio ? (currentStudioProj == null ? void 0 : currentStudioProj.name) || "Studio 工程舱" : (currentFlowBot == null ? void 0 : currentFlowBot.name) || "Flow 随行空间";
+  const topNeedsYou = pendingNeedsYou[0] ?? null;
+  const isApprovalOutpost = !doNotDisturb && (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "approval";
+  const isDecisionOutpost = !doNotDisturb && ((topNeedsYou == null ? void 0 : topNeedsYou.kind) === "decision" || (topNeedsYou == null ? void 0 : topNeedsYou.kind) === "action");
+  const isWorkingOutpost = !doNotDisturb && !isApprovalOutpost && !isDecisionOutpost && inboxCounts.in_progress > 0;
+  const stateId = isApprovalOutpost ? "approve" : isDecisionOutpost ? "needs_you" : isWorkingOutpost ? "thinking" : "ready";
+  const stateLabel = isApprovalOutpost ? "APPROVE" : isDecisionOutpost ? "NEEDS YOU" : isWorkingOutpost ? "WORKING" : "READY";
+  const stateGlow = isApprovalOutpost ? "#EF4444" : isDecisionOutpost ? "#F59E0B" : isWorkingOutpost ? "#A855F7" : "#10B981";
+  const effectiveModeGlow = isStudioMode && stateId === "ready" ? studioBarColor : stateGlow;
+  const orbColor = isStudioMode ? studioBarColor : "#10B981";
+  const subtitle = isStudioMode ? (currentStudioProj == null ? void 0 : currentStudioProj.name) ? `${currentStudioProj.name} · Studio 工程舱` : "Studio 工程舱 · 待命中" : (currentFlowBot == null ? void 0 : currentFlowBot.name) ? `${currentFlowBot.name} · 随行助手待命` : "Flow 随行空间 · 待命中";
+  const pillShadow = [
+    "inset 0 1px 0.5px rgba(255,255,255,0.22)",
+    "inset 0 -2px 4px rgba(0,0,0,0.9)",
+    `0 0 0 1px ${expanded ? `${effectiveModeGlow}dd` : `${effectiveModeGlow}aa`}`,
+    `0 0 ${expanded ? "24px" : "18px"} ${expanded ? `${effectiveModeGlow}78` : `${effectiveModeGlow}5a`}`,
+    "0 14px 32px rgba(0,0,0,0.92)"
+  ].join(", ");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
       ref: wrapRef,
       "data-global-dynamic-island": "true",
+      "data-island-mode": workspaceMode,
       "data-island-space": workspaceMode,
       "data-island-theme": islandTheme,
-      className: "fixed top-2.5 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center pointer-events-none select-none",
+      onMouseEnter: handleMouseEnterIsland,
+      onMouseLeave: handleMouseLeaveIsland,
+      style: {
+        left: `${layout.left}px`,
+        transform: "translateX(-50%)",
+        perspective: "900px"
+      },
+      className: "fixed top-3 z-50 flex flex-col items-center pointer-events-auto select-none",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
+            ref: pillRef,
             type: "button",
+            title: subtitle,
             "aria-expanded": expanded,
             "aria-label": "Skybot 灵动岛状态中枢",
-            onClick: () => setExpanded((v) => !v),
-            style: {
-              borderColor: accentBorder,
-              boxShadow: [
-                "inset 0 1px 0.5px rgba(255,255,255,0.18)",
-                "inset 0 -2px 4px rgba(0,0,0,0.85)",
-                `0 0 18px ${accentSoft}`,
-                "0 10px 26px rgba(0,0,0,0.72)"
-              ].join(", "),
-              transition: "border-color 250ms ease, box-shadow 250ms ease, width 220ms ease"
+            onClick: () => {
+              setPressing(false);
+              if (expanded && !open) {
+                setOpen(true);
+              } else if (open) {
+                closeAllIsland();
+              } else {
+                setOpen(true);
+              }
             },
-            className: "pointer-events-auto relative h-[32px] min-w-[206px] max-w-[300px] px-3.5 rounded-full bg-[#0C0E13]/95 border flex items-center justify-between gap-2.5 overflow-hidden cursor-pointer backdrop-blur-md",
+            onMouseDown: () => setPressing(true),
+            onMouseUp: () => setPressing(false),
+            style: {
+              width: `${layout.pillW}px`,
+              height: 38,
+              background: "#020205",
+              boxShadow: pillShadow,
+              borderRadius: isStudioMode ? 12 : 999,
+              transform: pressing ? "scale(0.97)" : "scale(1)",
+              transition: pressing ? "transform 60ms ease, box-shadow 300ms ease, border-radius 300ms ease, width 300ms ease" : "transform 460ms cubic-bezier(0.34,1.26,0.64,1), box-shadow 300ms ease, border-radius 300ms ease, width 300ms ease",
+              position: "relative",
+              overflow: "hidden"
+            },
+            className: "relative z-40 flex items-center justify-between px-3 cursor-pointer select-none",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "div",
-                {
-                  "aria-hidden": "true",
-                  className: "absolute inset-0 pointer-events-none",
-                  style: {
-                    background: `radial-gradient(ellipse 70% 80% at 50% 0%, ${accentSoft} 0%, transparent 72%)`,
-                    transition: "background 250ms ease"
-                  }
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "div",
-                {
-                  "aria-hidden": "true",
-                  className: "absolute inset-0 pointer-events-none opacity-30",
-                  style: {
-                    backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.75) 0.7px, transparent 0.7px)",
-                    backgroundSize: "28px 20px",
-                    animation: "starDrift1 48s linear infinite"
-                  }
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-10 flex items-center gap-1.5 min-w-0", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "span",
-                  {
-                    style: { color: accentColor, transition: "color 250ms ease" },
-                    className: "flex items-center justify-center shrink-0",
-                    children: isStudio ? /* @__PURE__ */ jsxRuntimeExports.jsx(StudioPrecisionCubeIcon, { size: 14, strokeWidth: 1.9 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FlowTwinSparkIcon, { size: 14, strokeWidth: 1.9 })
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "span",
-                  {
-                    style: { color: accentColor, transition: "color 250ms ease" },
-                    className: "text-[11px] font-semibold tracking-wide shrink-0",
-                    children: isStudio ? "Studio" : "Flow"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-white/20 text-[10px]", children: "·" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-zinc-200 truncate", children: subtitle })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative z-10 flex items-center gap-1.5 shrink-0", children: doNotDisturb ? /* @__PURE__ */ jsxRuntimeExports.jsx(BellOff, { size: 11.5, className: "text-zinc-400" }) : hasAlert ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-1.5 py-0.5 rounded-full bg-[#F4A261]/20 border border-[#F4A261]/45 text-[10px] font-semibold text-[#F6BA88] leading-none tabular-nums", children: [
-                pendingNeedsYou.length,
-                " 待处理"
-              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+              /* @__PURE__ */ jsxRuntimeExports.jsx(IslandThemeBackdrop, { theme: islandTheme, dimmed: false, glow: effectiveModeGlow }),
+              isStudioMode && /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "span",
                 {
-                  style: {
-                    backgroundColor: accentColor,
-                    boxShadow: `0 0 8px ${accentColor}`,
-                    transition: "background-color 250ms ease, box-shadow 250ms ease"
-                  },
-                  className: "w-1.5 h-1.5 rounded-full"
+                  "data-island-studio-bar": "true",
+                  "aria-hidden": "true",
+                  style: { backgroundColor: studioBarColor },
+                  className: "absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full z-20 transition-colors duration-300"
                 }
-              ) })
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: `relative z-10 flex items-center gap-1.5 ${isStudioMode ? "pl-1" : ""}`, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  OrbAvatar3D,
+                  {
+                    color: orbColor,
+                    size: 20,
+                    mood: stateId,
+                    interactive: true,
+                    title: (currentFlowBot == null ? void 0 : currentFlowBot.name) || "Skybot"
+                  }
+                ),
+                isStudioMode && layout.pillW >= 185 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "span",
+                  {
+                    "data-island-studio-badge": "true",
+                    className: "text-[8.5px] font-mono tracking-wider px-1 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 leading-none",
+                    children: "STUDIO"
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "span",
+                {
+                  className: "relative z-10 flex items-center gap-1 min-w-0 text-[10.5px] font-mono tracking-[0.16em] text-zinc-100/95 select-none",
+                  style: { textShadow: "0 1px 3px rgba(0,0,0,0.95)" },
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: stateLabel }),
+                    !doNotDisturb && pendingNeedsYou.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[9px] tracking-normal px-1 py-0.5 rounded-full bg-white/[0.12] border border-white/[0.16] text-zinc-100 leading-none shrink-0", children: [
+                      "+",
+                      pendingNeedsYou.length - 1
+                    ] })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex items-center", children: doNotDisturb ? /* @__PURE__ */ jsxRuntimeExports.jsx(BellOff, { size: 12.5, className: "text-zinc-400" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: stateId, glow: effectiveModeGlow }) })
             ]
           }
         ),
-        expanded && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        rendered && /* @__PURE__ */ jsxRuntimeExports.jsx(
           "div",
           {
-            style: { borderColor: accentBorder },
-            className: "pointer-events-auto mt-2 w-[340px] rounded-[16px] bg-[#161922]/96 border shadow-[0_20px_54px_rgba(0,0,0,0.82)] backdrop-blur-xl p-3.5 text-[#E8ECF4]",
+            "aria-hidden": "true",
+            className: "pointer-events-none absolute z-30",
+            style: {
+              top: 38,
+              width: 24,
+              height: 9,
+              opacity: closing ? 0 : 0.85,
+              transition: "opacity 180ms ease",
+              background: `radial-gradient(ellipse at center, ${effectiveModeGlow}88 0%, transparent 75%)`
+            }
+          }
+        ),
+        rendered && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "div",
+          {
+            style: {
+              width: `${layout.cardW}px`,
+              marginLeft: layout.cardOffsetX ? `${layout.cardOffsetX * 2}px` : void 0,
+              background: "#020205",
+              boxShadow: pillShadow,
+              borderRadius: isStudioMode ? 16 : 24,
+              overflow: "hidden",
+              position: "absolute",
+              top: 46,
+              transformOrigin: "top center",
+              transition: "border-radius 300ms ease, box-shadow 300ms ease",
+              animation: closing ? "islandDropOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards" : "islandDropIn 420ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards"
+            },
+            className: "z-50 flex flex-col",
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "span",
-                    {
-                      style: { backgroundColor: accentSoft, color: accentColor },
-                      className: "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
-                      children: isStudio ? /* @__PURE__ */ jsxRuntimeExports.jsx(StudioPrecisionCubeIcon, { size: 15 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FlowTwinSparkIcon, { size: 15 })
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] font-semibold truncate", children: isStudio ? "Studio 工程舱" : "Flow 随行空间" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-zinc-400 truncate", children: isStudio ? "项目目录隔离 · 代码与审批边界" : "轻盈随行对话 · 个人记忆与灵感" })
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300 shrink-0", children: doNotDisturb ? "免打扰" : "本机就绪" })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-2.5 flex flex-col gap-2", children: pendingNeedsYou.length > 0 ? pendingNeedsYou.slice(0, 2).map((it) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
+              /* @__PURE__ */ jsxRuntimeExports.jsx(IslandThemeBackdrop, { theme: islandTheme, dimmed: true, glow: effectiveModeGlow }),
+              isStudioMode && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "span",
                 {
-                  type: "button",
-                  onClick: () => {
-                    setExpanded(false);
-                    setActiveView("tasks");
+                  "aria-hidden": "true",
+                  style: { backgroundColor: studioBarColor },
+                  className: "absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full z-20 transition-colors duration-300"
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "div",
+                {
+                  className: "relative z-10 flex flex-col text-[#E8ECF4]",
+                  style: {
+                    opacity: innerVisible && !closing ? 1 : 0,
+                    transform: innerVisible && !closing ? "translateY(0)" : "translateY(-4px)",
+                    transition: "opacity 200ms ease, transform 220ms ease"
                   },
-                  className: "w-full px-2.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors",
                   children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-100 truncate", children: it.title }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] text-zinc-400 truncate mt-0.5", children: it.body || "等待你的确认或回复" })
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 px-4 pt-3.5 pb-2.5", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        OrbAvatar3D,
+                        {
+                          color: orbColor,
+                          size: 26,
+                          mood: stateId,
+                          interactive: true,
+                          title: (currentFlowBot == null ? void 0 : currentFlowBot.name) || "Skybot"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col flex-1 min-w-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-mono tracking-widest text-zinc-100", children: stateLabel }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-zinc-400 truncate", children: subtitle })
+                      ] }),
+                      doNotDisturb ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10px] px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-300 shrink-0", children: "免打扰" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(StateIcon, { id: stateId, glow: effectiveModeGlow })
                     ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 13, className: "text-[#F4A261] shrink-0" })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4 pb-2.5 flex flex-col gap-1.5", children: pendingNeedsYou.length > 0 ? pendingNeedsYou.slice(0, 2).map((it) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          closeAllIsland();
+                          setActiveView("tasks");
+                        },
+                        className: "w-full px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-zinc-100 truncate", children: it.title }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[10.5px] text-zinc-400 truncate mt-0.5", children: it.body || "等待你的确认或回复" })
+                          ] }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowUpRight, { size: 13, className: "text-[#F59E0B] shrink-0" })
+                        ]
+                      },
+                      it.id
+                    )) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.07] flex items-center gap-2 text-[11px] text-zinc-400", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { size: 13.5, style: { color: effectiveModeGlow } }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "当前无阻塞审批，全部助手待命中" })
+                    ] }) }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2.5 border-t border-white/[0.07] flex items-center justify-between text-[10.5px] text-zinc-400", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1.5", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 11.5, style: { color: effectiveModeGlow } }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                          "进行中 ",
+                          inboxCounts.in_progress,
+                          " · 待处理 ",
+                          inboxCounts.needs_you
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => {
+                            closeAllIsland();
+                            setActiveView("tasks");
+                          },
+                          className: "text-zinc-200 hover:text-white hover:underline cursor-pointer",
+                          children: "打开事项中枢 →"
+                        }
+                      )
+                    ] })
                   ]
-                },
-                it.id
-              )) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-2.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center gap-2 text-[11.5px] text-zinc-400", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { size: 14, style: { color: accentColor } }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "当前无阻塞审批，全部助手待命中" })
-              ] }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "pt-2 border-t border-white/[0.08] flex items-center justify-between text-[11px] text-zinc-400", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 11.5, style: { color: accentColor } }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    "进行中 ",
-                    inboxCounts.in_progress,
-                    " · 待处理 ",
-                    inboxCounts.needs_you
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => {
-                      setExpanded(false);
-                      setActiveView("tasks");
-                    },
-                    className: "text-[#DCE4F2] hover:underline cursor-pointer",
-                    children: "打开事项中枢 →"
-                  }
-                )
-              ] })
+                }
+              )
             ]
           }
         )

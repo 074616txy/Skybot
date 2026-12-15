@@ -313,8 +313,12 @@ export const CommandPalette = memo(function CommandPalette() {
         if (e.target === e.currentTarget) setOpen(false)
       }}
     >
-      {/* 微暗遮罩 rgba(0,0,0,0.45) */}
-      <div className="absolute inset-0 bg-black/45 backdrop-blur-[3px]" aria-hidden="true" />
+      {/* 微暗遮罩 rgba(0,0,0,0.45)：点击任意空白遮罩区关闭浮层 */}
+      <div
+        className="absolute inset-0 bg-black/45 backdrop-blur-[3px]"
+        aria-hidden="true"
+        onMouseDown={() => setOpen(false)}
+      />
 
       {/* 居中 560px 深炭灰磨砂浮层 */}
       <div
