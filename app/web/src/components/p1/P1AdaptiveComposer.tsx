@@ -126,6 +126,8 @@ export function P1AdaptiveComposer({
       <div data-p1-composer="true" data-composer-mode="studio" data-studio-bf01cd7-composer="true">
         <ChatComposer
           key={scopeKey}
+          studioTheme={true}
+          hideEmoji={true}
           running={running}
           disabled={disabled}
           ctxUsed={ctxUsed}
