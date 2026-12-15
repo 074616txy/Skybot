@@ -158,6 +158,10 @@ class SpaceStore:
                 raise ValueError("BOM-free text required")
             return
         pid = ref.space.project_id
+        # Legacy personal bot files predate explicit ownership fields.
+        if ref.kind == Kind.BOT and pid is None and isinstance(value, dict):
+            value.setdefault("project_id", None)
+            value.setdefault("scope", "personal")
         if not isinstance(value, dict) or "project_id" not in value or value["project_id"] != pid:
             raise OwnershipError("project mismatch")
         _name(value.get("name"))
@@ -259,6 +263,8 @@ class SpaceStore:
         return self._save(ref, value)
 
     def _save(self, ref: Ref, value: Any) -> str:
+        if isinstance(value, dict):
+            value = value.copy()
         self._validate(ref, value)
         if isinstance(value, dict):
             value = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
@@ -317,9 +323,13 @@ class SpaceStore:
                         ref = Ref(space, kind, key)
             except UnsafePathError:
                 continue
-            if self._path(ref).is_file():
-                self._load(ref)
-                keys.append(key)
+            try:
+                if self._path(ref).is_file():
+                    self._load(ref)
+                    keys.append(key)
+            except (OwnershipError, UnsafePathError, FileNotFoundError, NotADirectoryError):
+                if kind != Kind.BOT or space.project_id is not None:
+                    raise
         return sorted(keys)
 
     def list_projects(self) -> list[str]:

@@ -33,6 +33,29 @@ def project(store, space=STUDIO):
                 workspace_root=str(store.workspace_base[0]), default_manager_bot=None)
 
 
+@pytest.mark.parametrize("missing", ["scope", "project_id"])
+def test_studio_requires_explicit_ownership(store, missing):
+    store.write(PROJECT, project(store), expected_etag=None)
+    ref = Ref(STUDIO, Kind.BOT, "sky")
+    value = dict(id="sky", name="Sky", project_id="alpha", scope="project")
+    del value[missing]
+    with pytest.raises(OwnershipError):
+        store.write(ref, value, expected_etag=None)
+    home = location(store, ref).parent
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "bot.json").write_bytes(b"{}")
+    with pytest.raises(OwnershipError):
+        store.list_bots(STUDIO)
+
+
+def test_flow_listing_propagates_root_error(store):
+    root = store.data_root / "personal" / "bots"
+    root.parent.mkdir(parents=True, exist_ok=True)
+    root.touch()
+    with pytest.raises(OSError):
+        store.list_bots(FLOW)
+
+
 def group(*bots):
     return dict(group_id="team", project_id="alpha", name="群聊", bot_ids=list(bots))
 
@@ -297,9 +320,11 @@ def test_links(store, tmp_path, junction):
     link(home)
     with pytest.raises(UnsafePathError):
         store.ensure_bot(FLOW, "sky", "助手")
+    assert store.list_bots(FLOW) == []
     with pytest.raises(UnsafePathError):
-        store.list_bots(FLOW)
+        store.read(Ref(FLOW, Kind.BOT, "sky"))
     store.ensure_bot(FLOW, "other", "助手")
+    assert store.list_bots(FLOW) == ["other"]
     leaf = Ref(FLOW, Kind.SOUL, "other")
     path = location(store, leaf)
     path.unlink()

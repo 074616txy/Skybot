@@ -1,5 +1,7 @@
 """Offline P1 HTTP and contract checks. Never import the production application."""
 import ast
+import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -37,6 +39,29 @@ def client(tmp_path, monkeypatch):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+def test_flow_legacy_and_invalid_neighbors(client, tmp_path):
+    root = tmp_path / "data" / "personal" / "bots"
+    for key, fields in {
+        "sky": {}, "partial": {"scope": "personal"}, "nullable": {"project_id": None},
+        "foreign": {"project_id": "alpha"}, "studio": {"scope": "project"},
+        "invalid": {"scope": None}, "wrong": {"id": "sky"},
+    }.items():
+        home = root / key
+        home.mkdir(parents=True)
+        (home / "bot.json").write_bytes(json.dumps({**BOT, "id": key, **fields}).encode())
+    (root / "broken").mkdir()
+    (root / "broken" / "bot.json").write_bytes(b"{")
+    legacy = root / "sky" / "bot.json"
+    raw = legacy.read_bytes()
+    assert ok(client.get(FLOW)) == {"ids": ["nullable", "partial", "sky"]}
+    view = ok(client.get(FLOW + "/sky"))
+    assert view["scope"] == "personal" and view["project_id"] is None
+    assert view["etag"] == hashlib.sha256(raw).hexdigest()
+    assert legacy.read_bytes() == raw
+    for key in ("foreign", "studio", "invalid", "wrong", "broken"):
+        failure(client.get(FLOW + "/" + key), 403, "ownership_error")
 
 
 def project(tmp_path, pid="alpha"):
