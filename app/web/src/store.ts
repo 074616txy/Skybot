@@ -4,7 +4,22 @@ export { useShallow }
 import { BOTS, CONVS, INITIAL_HISTORY, INITIAL_TASKS, type Bot, type ChatMessage, type Conv, type Tab, type TaskItem } from './data'
 import type { IslandThemeId, StudioPermissionLevel, WorkspaceMode } from './types/api'
 
-export type ActiveView = 'chat' | 'inbox' | 'map' | 'search' | 'files' | 'idea' | 'note' | 'setting' | 'wardrobe' | 'book' | 'wip'
+export type ActiveView =
+  | 'chat'
+  | 'tasks'
+  | 'library'
+  | 'directory'
+  | 'archive'
+  | 'inbox'
+  | 'map'
+  | 'search'
+  | 'files'
+  | 'idea'
+  | 'note'
+  | 'setting'
+  | 'wardrobe'
+  | 'book'
+  | 'wip'
 export type SettingsPageId =
   | 'agents' | 'models' | 'plugins' | 'quota'
   | 'flow' | 'studio'
@@ -256,7 +271,7 @@ export const useStore = create<AppState>((set, get) => ({
   })),
   focusedInboxItemId: null,
   setFocusedInboxItemId: (id) => set({ focusedInboxItemId: id }),
-  openInboxItem: (id) => set({ activeView: 'inbox', focusedInboxItemId: id }),
+  openInboxItem: (id) => set({ activeView: 'tasks', focusedInboxItemId: id }),
   pendingComposerDraft: null,
   requestComposerDraft: (text) => set(s => ({ pendingComposerDraft: { id: (s.pendingComposerDraft?.id ?? 0) + 1, text } })),
   clearComposerDraft: () => set({ pendingComposerDraft: null }),

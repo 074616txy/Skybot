@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Bot,
   Check,
+  ChevronDown,
   Crown,
   FileText,
   FolderGit2,
@@ -22,6 +23,9 @@ import {
 } from '../../api/p1Api'
 import { pickLocalFolderApi } from '../../api/skybotApi'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
+import { useShellStore } from '../../stores/shellStore'
+import { StudioPrecisionCubeIcon } from '../shell/SkybotIcons'
+import { RubberSearchInput } from '../shell/RubberSearchInput'
 import type {
   P1BotView,
   P1GroupUpdateRequest,
@@ -699,6 +703,21 @@ export function P1StudioWorkspace() {
   const [createBotModalOpen, setCreateBotModalOpen] = useState(false)
   const [creatingBot, setCreatingBot] = useState(false)
   const [createBotErr, setCreateBotErr] = useState<string | null>(null)
+  const [studioSearchQuery, setStudioSearchQuery] = useState('')
+  const [projectSwitcherOpen, setProjectSwitcherOpen] = useState(false)
+  const projectSwitcherRef = useRef<HTMLDivElement>(null)
+  const setLastSpaceConvId = useShellStore(s => s.setLastSpaceConvId)
+
+  useEffect(() => {
+    if (!projectSwitcherOpen) return
+    function onDown(e: MouseEvent) {
+      if (projectSwitcherRef.current && !projectSwitcherRef.current.contains(e.target as Node)) {
+        setProjectSwitcherOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [projectSwitcherOpen])
 
   useEffect(() => {
     if (!studioProjectsLoaded) {
@@ -732,6 +751,27 @@ export function P1StudioWorkspace() {
   const defaultManagerBotObj = selectedProject?.default_manager_bot
     ? (projectBots.find(b => b.id === selectedProject.default_manager_bot) ?? null)
     : null
+
+  useEffect(() => {
+    if (selectedProject?.project_id) {
+      setLastSpaceConvId('studio', `${selectedProject.project_id}:${chatSelectedBotId ?? 'manager'}`)
+    }
+  }, [selectedProject?.project_id, chatSelectedBotId, setLastSpaceConvId])
+
+  const filteredProjectGroups = useMemo(() => {
+    const q = studioSearchQuery.trim().toLowerCase()
+    if (!q) return projectGroups
+    return projectGroups.filter(g => g.name.toLowerCase().includes(q))
+  }, [projectGroups, studioSearchQuery])
+
+  const filteredProjectBots = useMemo(() => {
+    const q = studioSearchQuery.trim().toLowerCase()
+    if (!q) return projectBots
+    return projectBots.filter(b =>
+      b.name.toLowerCase().includes(q)
+      || (b.role || '').toLowerCase().includes(q),
+    )
+  }, [projectBots, studioSearchQuery])
 
   const activeManagedBot = projectBots.find(b => b.id === editingBotId) ?? projectBots[0] ?? null
 
@@ -931,78 +971,249 @@ export function P1StudioWorkspace() {
   }
 
   return (
-    <div data-p1-studio-workspace="true" className="flex flex-1 min-h-0 overflow-hidden bg-[#0A0A0A]">
-      {/* Left column: Shared P1SidebarShell */}
-      <P1SidebarShell
-        icon={<FolderGit2 size={15} className="text-cyan-400 shrink-0" />}
-        title="工程项目"
-        count={studioProjects.length}
-        accent="cyan"
-        loading={studioProjectsLoading}
-        onRefresh={() => { void loadStudioProjects() }}
-        refreshTitle="刷新项目列表"
-        onCreateClick={openCreateProjectModal}
-        createLabel="新建项目"
-        createTitle="一步新建工程项目"
-        error={studioError}
-        globalStorageError={storageError}
-        widthClassName="w-[276px]"
-        warningBanner={
-          studioProjectFailures.length > 0 ? (
-            <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-              <span>部分项目读取异常，其余已正常加载。</span>
-            </div>
-          ) : null
-        }
-      >
-        {studioProjects.length === 0 ? (
-          <P1EmptyState
-            compact
-            icon={<FolderPlus size={18} className="text-cyan-400" />}
-            title={studioProjectsLoading ? '正在加载项目…' : '暂无工程项目'}
-            description={
-              studioProjectsLoading
-                ? '正在同步你的工程舱项目列表。'
-                : '点击上方「新建项目」，1 步自动建目录并配好工程大管家。'
-            }
-          />
-        ) : (
-          studioProjects.map(proj => {
-            const active = selectedProject?.project_id === proj.project_id
-            const leafDir = extractLeafFolderName(proj.workspace_root)
-            return (
+    <div data-p1-studio-workspace="true" className="flex flex-1 min-h-0 overflow-hidden bg-[#121418]">
+      {/* Left column: Studio 工程舱（对齐 Orca：项目工作区切换器 + 橡皮搜索 + 项目主群聊 / 专属 Bot 线程） */}
+      <aside className="w-[276px] shrink-0 border-r border-white/[0.08] bg-[#1A1D24] flex flex-col min-h-0">
+        {/* 顶部项目工作区切换器 + 新建工程会话 */}
+        <div className="px-3 py-2.5 border-b border-white/[0.08] flex flex-col gap-2 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <div ref={projectSwitcherRef} className="relative flex-1 min-w-0">
               <button
-                key={proj.project_id}
                 type="button"
-                onClick={() => setSelectedStudioProjectId(proj.project_id)}
-                className={`w-full px-3 py-2.5 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#262626] border-cyan-500/45 text-zinc-100'
-                    : 'bg-transparent border-transparent hover:bg-[#262626]/60 text-zinc-300'
-                }`}
+                data-studio-workspace-switcher="true"
+                onClick={() => setProjectSwitcherOpen(v => !v)}
+                className="w-full px-2.5 py-1.5 rounded-[10px] bg-[#121418] hover:bg-white/[0.05] border border-[#8CC8FF]/30 text-left flex items-center gap-2 transition-colors cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-medium truncate">{proj.name}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#0A0A0A] border border-[#262626] text-cyan-300/90 shrink-0">
-                    {getStudioPermissionLabel(proj.permission_mode)}
-                  </span>
+                <StudioPrecisionCubeIcon size={15} className="text-[#8CC8FF] shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-[12.5px] font-semibold text-[#E8ECF4] truncate">
+                    {selectedProject?.name || '选择工程项目'}
+                  </div>
+                  <div className="flex items-center gap-1 text-[10px] text-zinc-400 truncate">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${selectedProject?.workspace_root ? 'bg-[#8CC8FF]' : 'bg-zinc-600'}`} />
+                    <span className="truncate font-mono">
+                      {selectedProject ? (extractLeafFolderName(selectedProject.workspace_root) || selectedProject.workspace_root) : '未绑定目录'}
+                    </span>
+                  </div>
                 </div>
-                <div
-                  className="text-[11px] text-zinc-500 truncate inline-flex items-center gap-1"
-                  title={proj.workspace_root}
-                >
-                  <FolderOpen size={11} className="shrink-0 text-zinc-500" />
-                  <span className="truncate">{leafDir || proj.workspace_root}</span>
-                </div>
+                <ChevronDown size={13} className="text-zinc-400 shrink-0" />
               </button>
-            )
-          })
+
+              {projectSwitcherOpen && (
+                <div className="absolute left-0 top-full mt-1.5 w-full rounded-[12px] bg-[#222630] border border-white/[0.1] shadow-2xl p-1.5 z-50 flex flex-col gap-0.5">
+                  <div className="px-2 py-1 text-[10.5px] text-zinc-500 flex items-center justify-between">
+                    <span>切换工程项目</span>
+                    <button
+                      type="button"
+                      onClick={() => { void loadStudioProjects() }}
+                      className="p-0.5 text-zinc-400 hover:text-[#8CC8FF] cursor-pointer"
+                      title="刷新项目"
+                    >
+                      <RefreshCw size={11} className={studioProjectsLoading ? 'animate-spin' : ''} />
+                    </button>
+                  </div>
+                  <div className="max-h-52 overflow-y-auto flex flex-col gap-0.5">
+                    {studioProjects.map(proj => {
+                      const active = selectedProject?.project_id === proj.project_id
+                      return (
+                        <button
+                          key={proj.project_id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedStudioProjectId(proj.project_id)
+                            setProjectSwitcherOpen(false)
+                          }}
+                          className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center gap-2 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#8CC8FF]/[0.14] text-[#8CC8FF]'
+                              : 'text-zinc-200 hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <FolderGit2 size={12.5} className="shrink-0" />
+                          <div className="flex-1 min-w-0">
+                            <div className="text-[12px] font-medium truncate">{proj.name}</div>
+                            <div className="text-[10px] text-zinc-500 font-mono truncate">
+                              {extractLeafFolderName(proj.workspace_root) || proj.workspace_root}
+                            </div>
+                          </div>
+                          {active && <Check size={12} className="shrink-0" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="my-1 border-t border-white/[0.08]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectSwitcherOpen(false)
+                      openCreateProjectModal()
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[11.5px] text-[#8CC8FF] hover:bg-[#8CC8FF]/10 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus size={12.5} />
+                    <span>新建工程项目…</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedProject) {
+                  setCreateBotErr(null)
+                  setCreateBotModalOpen(true)
+                } else {
+                  openCreateProjectModal()
+                }
+              }}
+              title="新建工程会话"
+              aria-label="新建工程会话"
+              className="h-[38px] px-2.5 rounded-[10px] bg-[#8CC8FF]/[0.14] hover:bg-[#8CC8FF]/[0.22] border border-[#8CC8FF]/35 text-[#8CC8FF] text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+            >
+              <Plus size={13} />
+              <span>新建</span>
+            </button>
+          </div>
+
+          <RubberSearchInput
+            value={studioSearchQuery}
+            onChange={setStudioSearchQuery}
+            workspaceMode="studio"
+            placeholder="搜索工程群聊或 Bot 线程…"
+          />
+        </div>
+
+        {!storageError && studioError && (
+          <div className="mx-2.5 mt-2 px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[11.5px] text-rose-200 leading-relaxed shrink-0">
+            {studioError}
+          </div>
         )}
-      </P1SidebarShell>
+
+        {studioProjectFailures.length > 0 && (
+          <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F4A261]/12 border border-[#F4A261]/35 text-[11px] text-[#F6BA88] flex items-start gap-1.5 shrink-0">
+            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+            <span>部分项目读取异常，其余已正常加载。</span>
+          </div>
+        )}
+
+        {/* 列表分区：项目主群聊 + 项目专属 Bot 线程（彻底移除目录树） */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-3">
+          {!selectedProject ? (
+            <P1EmptyState
+              compact
+              icon={<FolderPlus size={18} className="text-[#8CC8FF]" />}
+              title={studioProjectsLoading ? '正在加载项目…' : '暂无工程项目'}
+              description="点击上方切换器或「新建」一步创建项目与工程大管家。"
+            />
+          ) : (
+            <>
+              {/* 分区 1：项目主群聊 */}
+              <section className="flex flex-col gap-1">
+                <div className="px-2 py-0.5 text-[10.5px] font-medium text-zinc-500 flex items-center justify-between">
+                  <span>项目主群聊</span>
+                  <button
+                    type="button"
+                    onClick={() => { setDrawerTab('groups'); setDrawerOpen(true) }}
+                    className="text-[10px] text-zinc-500 hover:text-[#8CC8FF] cursor-pointer"
+                  >
+                    管理
+                  </button>
+                </div>
+
+                {/* 默认项目大管家主频道 */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedStudioBotId(selectedProject.project_id, null)}
+                  className={`w-full px-2.5 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                    chatSelectedBotId === null
+                      ? 'bg-[#8CC8FF]/[0.14] border-[#8CC8FF]/35 text-[#E8ECF4]'
+                      : 'bg-transparent border-transparent hover:bg-white/[0.05] text-zinc-300'
+                  }`}
+                >
+                  <span className="w-7 h-7 rounded-lg bg-[#8CC8FF]/[0.16] text-[#8CC8FF] flex items-center justify-center shrink-0">
+                    <Crown size={13.5} />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[12.5px] font-medium truncate">
+                      {defaultManagerBotObj?.name || '工程大管家'} · 主频道
+                    </div>
+                    <div className="text-[10.5px] text-zinc-500 truncate">
+                      项目统筹与任务分发
+                    </div>
+                  </div>
+                </button>
+
+                {filteredProjectGroups.map(grp => (
+                  <button
+                    key={grp.group_id}
+                    type="button"
+                    onClick={() => { setDrawerTab('groups'); setDrawerOpen(true) }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-transparent hover:bg-white/[0.05] text-left flex items-center gap-2.5 text-zinc-300 transition-colors cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-white/[0.06] text-[#8CC8FF] flex items-center justify-center shrink-0">
+                      <Users size={13.5} />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[12.5px] font-medium truncate">{grp.name}</div>
+                      <div className="text-[10.5px] text-zinc-500 truncate">
+                        {grp.bot_ids.length} 位成员协作中
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </section>
+
+              {/* 分区 2：项目专属 Bot 线程 */}
+              <section className="flex flex-col gap-1">
+                <div className="px-2 py-0.5 text-[10.5px] font-medium text-zinc-500 flex items-center justify-between">
+                  <span>项目专属 Bot 线程</span>
+                  <span className="tabular-nums text-[10px]">{filteredProjectBots.length}</span>
+                </div>
+
+                {filteredProjectBots.length === 0 ? (
+                  <div className="px-2.5 py-3 text-[11.5px] text-zinc-500">
+                    {studioSearchQuery.trim() ? '无匹配成员线程' : '点击上方「新建」添加专项研发助手'}
+                  </div>
+                ) : (
+                  filteredProjectBots.map(bot => {
+                    const meta = deriveBotDisplayMeta(bot.id, bot.name)
+                    const active = chatSelectedBotId === bot.id
+                    return (
+                      <button
+                        key={bot.id}
+                        type="button"
+                        onClick={() => setSelectedStudioBotId(selectedProject.project_id, bot.id)}
+                        className={`w-full px-2.5 py-2 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#8CC8FF]/[0.14] border-[#8CC8FF]/35 text-[#E8ECF4]'
+                            : 'bg-transparent border-transparent hover:bg-white/[0.05] text-zinc-300'
+                        }`}
+                      >
+                        <div
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0"
+                          style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
+                        >
+                          {meta.initials}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[12.5px] font-medium truncate">{bot.name}</div>
+                          <div className="text-[10.5px] text-zinc-500 truncate">
+                            {bot.role || '项目专属研发线程'}
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </aside>
 
       {/* Main project workspace */}
-      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#0A0A0A]">
+      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#121418] pt-9">
         {!selectedProject ? (
           <P1EmptyState
             icon={<FolderGit2 size={22} className="text-cyan-400" />}

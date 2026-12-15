@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Bot,
   FileText,
+  Hash,
   Plus,
   Settings,
   Sparkles,
 } from 'lucide-react'
 import { deriveBotDisplayMeta, getFlowBotSoul } from '../../api/p1Api'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
+import { useShellStore } from '../../stores/shellStore'
+import { FlowTwinSparkIcon } from '../shell/SkybotIcons'
+import { RubberSearchInput } from '../shell/RubberSearchInput'
 import { P1BotConfigForm } from './P1BotConfigForm'
 import { P1BotDocsPanel } from './P1BotDocsPanel'
 import { P1ChatPane } from './P1ChatPane'
@@ -27,9 +31,16 @@ import {
 } from './P1SharedUI'
 
 type FlowDrawerTab = 'docs' | 'config'
+type FlowFilterTab = 'all' | 'assistant' | 'topic'
 
 const DEFAULT_FLOW_BOT_ID = 'skybot-flow'
 const DEFAULT_FLOW_BOT_NAME = '随行助手'
+
+const FLOW_FILTER_OPTIONS: ReadonlyArray<{ id: FlowFilterTab; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'assistant', label: '助手' },
+  { id: 'topic', label: '话题' },
+]
 
 export function P1FlowWorkspace() {
   const storageError = useP1WorkspaceStore(s => s.storageError)
@@ -44,6 +55,7 @@ export function P1FlowWorkspace() {
   const initFlowBot = useP1WorkspaceStore(s => s.initFlowBot)
   const updateFlowBot = useP1WorkspaceStore(s => s.updateFlowBot)
   const saveBotSoul = useP1WorkspaceStore(s => s.saveBotSoul)
+  const setLastSpaceConvId = useShellStore(s => s.setLastSpaceConvId)
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerTab, setDrawerTab] = useState<FlowDrawerTab>('docs')
@@ -51,6 +63,8 @@ export function P1FlowWorkspace() {
   const [creating, setCreating] = useState(false)
   const [createErr, setCreateErr] = useState<string | null>(null)
   const [autoBootstrapping, setAutoBootstrapping] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterTab, setFilterTab] = useState<FlowFilterTab>('all')
 
   const autoInitAttemptedRef = useRef(false)
 
@@ -100,6 +114,26 @@ export function P1FlowWorkspace() {
   }, [flowLoaded, flowLoading, storageError, flowError, flowBots.length, initFlowBot, saveBotSoul])
 
   const selectedBot = flowBots.find(b => b.id === selectedFlowBotId) ?? flowBots[0] ?? null
+
+  useEffect(() => {
+    if (selectedBot?.id) {
+      setLastSpaceConvId('flow', selectedBot.id)
+    }
+  }, [selectedBot?.id, setLastSpaceConvId])
+
+  const filteredBots = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return flowBots.filter(bot => {
+      const isTopic = /话题|群聊|讨论|频道/.test(`${bot.name} ${bot.role || ''}`)
+      if (filterTab === 'assistant' && isTopic) return false
+      if (filterTab === 'topic' && !isTopic) return false
+      if (!q) return true
+      return (
+        bot.name.toLowerCase().includes(q)
+        || (bot.role || '').toLowerCase().includes(q)
+      )
+    })
+  }, [flowBots, searchQuery, filterTab])
 
   async function handleCreateBot(data: {
     name: string
@@ -160,45 +194,87 @@ export function P1FlowWorkspace() {
   }
 
   return (
-    <div data-p1-flow-workspace="true" className="flex flex-1 min-h-0 overflow-hidden bg-[#0A0A0A]">
-      {/* Left column: Shared P1SidebarShell */}
+    <div data-p1-flow-workspace="true" className="flex flex-1 min-h-0 overflow-hidden bg-[#121418]">
+      {/* Left column: Flow 随行空间（对齐 Mira：消息 • 本机 + 橡皮搜索 + 全部/助手/话题） */}
       <P1SidebarShell
-        icon={<Bot size={15} className="text-[#10B981] shrink-0" />}
-        title="随行助手"
+        icon={<FlowTwinSparkIcon size={15} className="text-[#8CE0C3] shrink-0" />}
+        title="消息 • 本机"
         count={flowBots.length}
         accent="emerald"
         loading={flowLoading || autoBootstrapping}
         onRefresh={() => { void loadFlowBots() }}
-        refreshTitle="刷新助手列表"
+        refreshTitle="刷新随行列表"
         onCreateClick={() => { setCreateErr(null); setCreateModalOpen(true) }}
-        createLabel="新建"
-        createTitle="新建个人助手"
+        createLabel="新建对话"
+        createTitle="新建随行助手或话题对话"
         error={flowError}
         globalStorageError={storageError}
+        headerExtra={
+          <div className="px-2.5 pt-2.5 pb-2 border-b border-white/[0.06] flex flex-col gap-2 shrink-0">
+            <RubberSearchInput
+              value={searchQuery}
+              onChange={setSearchQuery}
+              workspaceMode="flow"
+              placeholder="搜索随行助手或话题…"
+            />
+            <div className="flex items-center gap-1" role="tablist" aria-label="Flow 会话过滤">
+              {FLOW_FILTER_OPTIONS.map(tab => {
+                const active = filterTab === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilterTab(tab.id)}
+                    className={`flex-1 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#8CE0C3]/[0.16] text-[#8CE0C3] border border-[#8CE0C3]/35'
+                        : 'text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        }
         warningBanner={
           flowBotFailures.length > 0 ? (
-            <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/35 text-[11px] text-[#FCD34D] flex items-start gap-1.5 shrink-0">
+            <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-xl bg-[#F4A261]/12 border border-[#F4A261]/35 text-[11px] text-[#F6BA88] flex items-start gap-1.5 shrink-0">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" />
               <span>部分助手读取异常，其余已正常加载。</span>
             </div>
           ) : null
         }
       >
-        {flowBots.length === 0 ? (
+        {filteredBots.length === 0 ? (
           <P1EmptyState
             compact
-            icon={<Sparkles size={18} className="text-[#10B981]" />}
-            title={flowLoading || autoBootstrapping ? '正在准备随行助手…' : '暂无个人助手'}
+            icon={<Sparkles size={18} className="text-[#8CE0C3]" />}
+            title={
+              searchQuery.trim()
+                ? '没有匹配的随行会话'
+                : flowLoading || autoBootstrapping
+                  ? '正在准备随行助手…'
+                  : filterTab === 'topic'
+                    ? '暂无日常话题'
+                    : '暂无个人助手'
+            }
             description={
-              flowLoading || autoBootstrapping
-                ? '正在初始化默认随行助手，马上即可开聊。'
-                : '点击上方「新建」创建你的专属随行助手。'
+              searchQuery.trim()
+                ? '试试更换关键词或清空搜索框。'
+                : flowLoading || autoBootstrapping
+                  ? '正在初始化默认随行助手，马上即可开聊。'
+                  : '点击上方「新建对话」创建你的专属随行助手或话题。'
             }
           />
         ) : (
-          flowBots.map(bot => {
+          filteredBots.map(bot => {
             const meta = deriveBotDisplayMeta(bot.id, bot.name)
             const active = selectedBot?.id === bot.id
+            const isTopic = /话题|群聊|讨论|频道/.test(`${bot.name} ${bot.role || ''}`)
             return (
               <button
                 key={bot.id}
@@ -206,15 +282,15 @@ export function P1FlowWorkspace() {
                 onClick={() => setSelectedFlowBotId(bot.id)}
                 className={`w-full px-2.5 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#262626] border-[#10B981]/40 text-zinc-100'
-                    : 'bg-transparent border-transparent hover:bg-[#262626]/60 text-zinc-300'
+                    ? 'bg-[#8CE0C3]/[0.14] border-[#8CE0C3]/35 text-[#E8ECF4]'
+                    : 'bg-transparent border-transparent hover:bg-white/[0.05] text-zinc-300'
                 }`}
               >
                 <div
                   className="w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-bold shrink-0"
                   style={{ backgroundColor: meta.avatar_bg, color: meta.avatar_text }}
                 >
-                  {meta.initials}
+                  {isTopic ? <Hash size={13} /> : meta.initials}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[12.5px] font-medium truncate">{bot.name}</div>
@@ -229,7 +305,7 @@ export function P1FlowWorkspace() {
       </P1SidebarShell>
 
       {/* Main chat-first area */}
-      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#0A0A0A]">
+      <main className="flex-1 min-w-0 flex flex-col min-h-0 bg-[#121418] pt-9">
         {!selectedBot ? (
           <P1EmptyState
             icon={<Bot size={20} className="text-[#10B981]" />}

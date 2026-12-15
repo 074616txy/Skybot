@@ -1,35 +1,23 @@
-import { useState } from 'react'
-import { type ActiveView, useStore, useShallow } from '../store'
+import { useEffect, useRef, useState } from 'react'
+import { Settings } from 'lucide-react'
+import { useStore, useShallow } from '../store'
 import { useInboxStore } from '../stores/inboxStore'
 import {
-  MessageSquare, Inbox, Search, BookOpen, Blocks, Map,
-  Terminal, FileCode, Sparkles, Database, Globe, Workflow,
-  Plus, Settings,
-} from 'lucide-react'
-import ipImg from '../assets/ip.png'
-
-const CORE_NAV: { view: ActiveView; icon: React.ReactNode; label: string }[] = [
-  { view: 'chat',   icon: <MessageSquare size={18} strokeWidth={1.75} />, label: '消息' },
-  { view: 'inbox',  icon: <Inbox         size={18} strokeWidth={1.75} />, label: '收件箱' },
-  { view: 'search', icon: <Search        size={18} strokeWidth={1.75} />, label: '全局搜索' },
-  { view: 'book',   icon: <BookOpen      size={18} strokeWidth={1.75} />, label: '知识库' },
-  { view: 'idea',   icon: <Blocks        size={18} strokeWidth={1.75} />, label: 'MCP 工具' },
-  { view: 'map',    icon: <Map           size={18} strokeWidth={1.75} />, label: '团队地图' },
-]
-
-const WHEEL_ITEMS: { view?: ActiveView; icon: React.ReactNode; label: string }[] = [
-  { icon: <Terminal size={16} strokeWidth={1.75} />, label: '终端' },
-  { icon: <FileCode size={16} strokeWidth={1.75} />, label: '代码片段' },
-  { icon: <Sparkles size={16} strokeWidth={1.75} />, label: '提示词库' },
-  { icon: <Database size={16} strokeWidth={1.75} />, label: '数据源' },
-  { icon: <Globe    size={16} strokeWidth={1.75} />, label: '网页收藏' },
-  { view: 'note', icon: <Workflow size={16} strokeWidth={1.75} />, label: '自动化' },
-]
+  NAV_ITEM_REGISTRY,
+  type NavItemId,
+  useShellStore,
+} from '../stores/shellStore'
+import { MoreFoldIcon } from './shell/SkybotIcons'
+import { VerticalMorphingToggle } from './shell/VerticalMorphingToggle'
+import { MoreNavPopover, NavItemGlyph } from './shell/MoreNavPopover'
+import { AccountStatusPopover, ShortcutsQuickModal } from './shell/AccountStatusPopover'
 
 type TooltipState = { label: string; y: number } | null
 
-const ICON_BASE = 'relative w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#222222] transition-colors shrink-0'
-const ICON_ACTIVE = 'relative w-9 h-9 rounded-xl flex items-center justify-center bg-[#161616] text-[#10B981] border border-[#262626] before:content-[""] before:absolute before:-left-[10px] before:w-[2px] before:h-4 before:bg-[#10B981] before:rounded-r'
+const RAIL_BTN_BASE =
+  'relative w-9 h-9 rounded-[10px] flex items-center justify-center text-[#8B93A7] hover:text-[#E8ECF4] hover:bg-white/[0.06] transition-all duration-150 shrink-0 cursor-pointer'
+const RAIL_BTN_ACTIVE =
+  'relative w-9 h-9 rounded-[10px] flex items-center justify-center bg-[#DCE4F2]/[0.12] text-[#DCE4F2] border border-[#DCE4F2]/25 shadow-[0_0_12px_rgba(220,228,242,0.12)] shrink-0 cursor-pointer'
 
 export function PlacesRail({
   sidebarCollapsed = false,
@@ -38,7 +26,14 @@ export function PlacesRail({
   sidebarCollapsed?: boolean
   onExpandSidebar?: () => void
 }) {
-  const { activeView, setActiveView, commandPaletteOpen, setCommandPaletteOpen, settingsModalOpen, openSettings } = useStore(useShallow(s => ({
+  const {
+    activeView,
+    setActiveView,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    settingsModalOpen,
+    openSettings,
+  } = useStore(useShallow(s => ({
     activeView: s.activeView,
     setActiveView: s.setActiveView,
     commandPaletteOpen: s.commandPaletteOpen,
@@ -46,9 +41,29 @@ export function PlacesRail({
     settingsModalOpen: s.settingsModalOpen,
     openSettings: s.openSettings,
   })))
+
+  const pinnedNavIds = useShellStore(s => s.pinnedNavIds)
+  const showNotifications = useShellStore(s => s.showNotifications)
+  const hydrateShellState = useShellStore(s => s.hydrateShellState)
   const inboxCounts = useInboxStore(s => s.counts)
 
   const [tooltip, setTooltip] = useState<TooltipState>(null)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [moreAnchorTop, setMoreAnchorTop] = useState(260)
+
+  // Account card hover (150ms delay) & click pin
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [accountPinned, setAccountPinned] = useState(false)
+  const hoverOpenTimerRef = useRef<number | null>(null)
+  const hoverCloseTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    void hydrateShellState()
+    return () => {
+      if (hoverOpenTimerRef.current) window.clearTimeout(hoverOpenTimerRef.current)
+      if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current)
+    }
+  }, [hydrateShellState])
 
   function showTooltip(e: React.MouseEvent, label: string) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -59,118 +74,137 @@ export function PlacesRail({
     setTooltip(null)
   }
 
+  function handleNavAction(id: NavItemId) {
+    if (id === 'search') {
+      setCommandPaletteOpen(true)
+      return
+    }
+    const def = NAV_ITEM_REGISTRY[id]
+    if (!def?.view) return
+    if (def.view === 'chat' && activeView === 'chat' && sidebarCollapsed) {
+      onExpandSidebar?.()
+      return
+    }
+    setActiveView(def.view)
+  }
+
+  function isNavItemActive(id: NavItemId): boolean {
+    if (id === 'search') return commandPaletteOpen
+    if (id === 'tasks') return activeView === 'tasks' || activeView === 'inbox'
+    if (id === 'library') return activeView === 'library' || activeView === 'book' || activeView === 'files'
+    const def = NAV_ITEM_REGISTRY[id]
+    return Boolean(def?.view && activeView === def.view)
+  }
+
+  function handleAccountMouseEnter() {
+    if (hoverCloseTimerRef.current) {
+      window.clearTimeout(hoverCloseTimerRef.current)
+      hoverCloseTimerRef.current = null
+    }
+    if (accountOpen) return
+    hoverOpenTimerRef.current = window.setTimeout(() => {
+      setAccountOpen(true)
+    }, 150)
+  }
+
+  function handleAccountMouseLeave() {
+    if (hoverOpenTimerRef.current) {
+      window.clearTimeout(hoverOpenTimerRef.current)
+      hoverOpenTimerRef.current = null
+    }
+    if (accountPinned) return
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setAccountOpen(false)
+    }, 180)
+  }
+
+  function handleAccountClick() {
+    if (hoverOpenTimerRef.current) window.clearTimeout(hoverOpenTimerRef.current)
+    if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current)
+    if (accountOpen && accountPinned) {
+      setAccountPinned(false)
+      setAccountOpen(false)
+    } else {
+      setAccountOpen(true)
+      setAccountPinned(true)
+    }
+  }
+
   return (
     <>
       <aside
-        className="w-[56px] h-full bg-[#0A0A0A] border-r border-[#262626] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden"
-        aria-label="导航"
+        data-nav-rail="true"
+        className="w-[56px] h-full bg-[#121418] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 select-none shrink-0 overflow-x-hidden z-40"
+        aria-label="全局导航轨"
       >
-        {/* 顶部 IP 形象 */}
-        <div className="flex-shrink-0 flex items-center justify-center">
-          <img
-            src={ipImg}
-            alt="Skybot"
-            width={34}
-            height={34}
-            className="object-contain"
-            draggable={false}
-          />
+        {/* 1. 顶部：双空间竖向流体拉伸开关 */}
+        <div className="shrink-0 pt-0.5">
+          <VerticalMorphingToggle />
         </div>
 
-        {/* 中间导航区 */}
-        <div className="flex flex-col items-center my-auto">
-          {/* 核心导航 */}
-          <nav className="flex flex-col items-center gap-1.5" aria-label="页面导航">
-            {CORE_NAV.map(({ view, icon, label }) => {
-              const showNeedsYouBadge = view === 'inbox' && inboxCounts.needs_you > 0
-              const showInProgressDot = view === 'inbox' && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0
-              return (
-                <button
-                  key={view}
-                  type="button"
-                  aria-label={label}
-                  onClick={() => {
-                    if (view === 'search') {
-                      setCommandPaletteOpen(true)
-                    } else if (view === 'chat' && activeView === 'chat' && sidebarCollapsed) {
-                      onExpandSidebar?.()
-                    } else {
-                      setActiveView(view)
-                    }
-                  }}
-                  onMouseEnter={e => showTooltip(e, view === 'search' ? '全局搜索 (Ctrl+K)' : label)}
-                  onMouseLeave={hideTooltip}
-                  className={(activeView === view || (view === 'search' && commandPaletteOpen)) ? ICON_ACTIVE : ICON_BASE}
-                >
-                  {icon}
-                  {showNeedsYouBadge && (
-                    <span
-                      data-rail-inbox-badge="needs_you"
-                      className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F59E0B] text-[#0A0A0A] text-[9.5px] font-semibold leading-none flex items-center justify-center ring-2 ring-[#0A0A0A]"
-                    >
-                      {inboxCounts.needs_you > 99 ? '99+' : inboxCounts.needs_you}
-                    </span>
-                  )}
-                  {showInProgressDot && (
-                    <span
-                      data-rail-inbox-badge="in_progress"
-                      className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#10B981] ring-2 ring-[#0A0A0A]"
-                    />
-                  )}
-                </button>
-              )
-            })}
-          </nav>
+        {/* 2. 中部核心功能区：已钉住项 + 折角「更多」按钮 */}
+        <nav className="flex flex-col items-center gap-1.5 my-auto" aria-label="核心功能">
+          {pinnedNavIds.map(id => {
+            const def = NAV_ITEM_REGISTRY[id]
+            const active = isNavItemActive(id)
+            const showTasksCount = showNotifications && id === 'tasks' && inboxCounts.needs_you > 0
+            const showTasksDot = showNotifications && id === 'tasks' && inboxCounts.needs_you === 0 && inboxCounts.in_progress > 0
 
-          {/* 分割线 */}
-          <div className="w-5 border-t border-[#262626] my-3" />
+            return (
+              <button
+                key={id}
+                type="button"
+                data-rail-item={id}
+                aria-label={def.label}
+                onClick={() => handleNavAction(id)}
+                onMouseEnter={e => showTooltip(e, def.shortcut ? `${def.label} (${def.shortcut})` : def.label)}
+                onMouseLeave={hideTooltip}
+                className={active ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE}
+              >
+                {active && (
+                  <span className="absolute -left-[9px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r bg-[#DCE4F2]" />
+                )}
+                <NavItemGlyph id={id} size={17} />
 
-          {/* 自定义轮盘 */}
-          <div className="w-10 h-[132px] rounded-full bg-[#161616] border border-[#262626] overflow-hidden relative">
-            <div
-              className="h-full overflow-y-auto py-2 flex flex-col items-center gap-1 snap-y snap-mandatory [&::-webkit-scrollbar]:hidden"
-              style={{
-                scrollbarWidth: 'none',
-                maskImage: 'linear-gradient(to bottom, transparent, black 14%, black 86%, transparent)',
-                WebkitMaskImage: 'linear-gradient(to bottom, transparent, black 14%, black 86%, transparent)',
-              }}
-            >
-              {WHEEL_ITEMS.map((item, i) => {
-                const isWheelActive = Boolean(item.view && activeView === item.view)
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    aria-label={item.label}
-                    onClick={() => { if (item.view) setActiveView(item.view) }}
-                    onMouseEnter={e => showTooltip(e, item.label)}
-                    onMouseLeave={hideTooltip}
-                    className={`w-9 h-9 flex-shrink-0 snap-start flex items-center justify-center rounded-full transition-colors ${
-                      isWheelActive
-                        ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/40'
-                        : 'text-zinc-500 hover:text-zinc-100 hover:bg-[#222222]'
-                    }`}
+                {showTasksCount && (
+                  <span
+                    data-rail-inbox-badge="needs_you"
+                    className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F4A261] text-[#121418] text-[9.5px] font-bold leading-none flex items-center justify-center ring-2 ring-[#121418]"
                   >
-                    {item.icon}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+                    {inboxCounts.needs_you > 99 ? '99+' : inboxCounts.needs_you}
+                  </span>
+                )}
+                {showTasksDot && (
+                  <span
+                    data-rail-inbox-badge="in_progress"
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#8CE0C3] ring-2 ring-[#121418]"
+                  />
+                )}
+              </button>
+            )
+          })}
 
-          {/* 添加按钮 */}
+          {/* 折角「更多」入口 */}
           <button
             type="button"
-            aria-label="添加自定义功能"
-            onMouseEnter={e => showTooltip(e, '添加自定义功能')}
+            data-more-nav-trigger="true"
+            aria-label="更多功能"
+            aria-expanded={moreOpen}
+            onClick={e => {
+              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+              setMoreAnchorTop(rect.top)
+              setMoreOpen(v => !v)
+              hideTooltip()
+            }}
+            onMouseEnter={e => { if (!moreOpen) showTooltip(e, '更多与钉选管理') }}
             onMouseLeave={hideTooltip}
-            className="mt-2 w-8 h-8 rounded-full border border-dashed border-[#262626] text-zinc-500 hover:text-zinc-200 hover:border-zinc-500 flex items-center justify-center transition-colors"
+            className={moreOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE}
           >
-            <Plus size={15} strokeWidth={1.75} />
+            <MoreFoldIcon open={moreOpen} size={18} />
           </button>
-        </div>
+        </nav>
 
-        {/* 底部设置按钮 + 用户头像 */}
+        {/* 3. 底部：设置齿轮 + 个人账号头像 */}
         <div className="flex flex-col items-center gap-2 shrink-0">
           <button
             type="button"
@@ -178,33 +212,63 @@ export function PlacesRail({
             onClick={() => openSettings()}
             onMouseEnter={e => showTooltip(e, '设置 (Ctrl+,)')}
             onMouseLeave={hideTooltip}
-            className={settingsModalOpen ? ICON_ACTIVE : ICON_BASE}
+            className={settingsModalOpen ? RAIL_BTN_ACTIVE : RAIL_BTN_BASE}
           >
             <Settings size={17} strokeWidth={1.75} />
           </button>
+
           <button
             type="button"
-            aria-label="账号与设置"
-            onClick={() => openSettings('account')}
-            onMouseEnter={e => showTooltip(e, '账号与设置')}
-            onMouseLeave={hideTooltip}
-            className="w-7 h-7 rounded-full bg-[#22222c] bg-cover bg-center border-2 border-[#2e2e3a] cursor-pointer hover:border-[#10B981] transition-colors duration-[180ms] flex-shrink-0"
+            data-account-avatar-trigger="true"
+            aria-label="个人状态与算力速览"
+            aria-expanded={accountOpen}
+            onClick={handleAccountClick}
+            onMouseEnter={handleAccountMouseEnter}
+            onMouseLeave={handleAccountMouseLeave}
+            className={`w-8 h-8 rounded-full bg-[#1A1D24] bg-cover bg-center border-2 cursor-pointer transition-all duration-150 shrink-0 ${
+              accountOpen
+                ? 'border-[#DCE4F2] shadow-[0_0_12px_rgba(220,228,242,0.3)]'
+                : 'border-white/[0.15] hover:border-[#DCE4F2]/70'
+            }`}
             style={{ backgroundImage: "url('/ui/static/dog-avatar.png')" }}
           />
         </div>
       </aside>
 
-      {/* Tooltip：fixed 定位，逃出 overflow-hidden */}
-      {tooltip && (
+      {/* Fixed tooltip */}
+      {tooltip && !moreOpen && (
         <div
           className="fixed z-[9999] pointer-events-none"
           style={{ left: 64, top: tooltip.y, transform: 'translateY(-50%)' }}
         >
-          <span className="bg-[#161616] border border-[#262626] text-zinc-100 text-xs px-2.5 py-1 rounded-md shadow-lg whitespace-nowrap block">
+          <span className="bg-[#222630] border border-white/[0.1] text-[#E8ECF4] text-[11.5px] px-2.5 py-1 rounded-md shadow-xl whitespace-nowrap block">
             {tooltip.label}
           </span>
         </div>
       )}
+
+      {/* 「更多」三段式浮层 */}
+      <MoreNavPopover
+        open={moreOpen}
+        anchorTop={moreAnchorTop}
+        onClose={() => setMoreOpen(false)}
+        onSelectNavItem={handleNavAction}
+      />
+
+      {/* 账号「状态与算力速览卡」 */}
+      <AccountStatusPopover
+        open={accountOpen}
+        pinned={accountPinned}
+        onMouseEnter={handleAccountMouseEnter}
+        onMouseLeave={handleAccountMouseLeave}
+        onClose={() => {
+          setAccountPinned(false)
+          setAccountOpen(false)
+        }}
+      />
+
+      {/* 快捷键速查弹窗 */}
+      <ShortcutsQuickModal />
     </>
   )
 }

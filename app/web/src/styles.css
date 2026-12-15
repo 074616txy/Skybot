@@ -1,28 +1,55 @@
 @import "tailwindcss";
 
 @theme {
-  --color-base:    #0e0e11;
-  --color-panel:   #14141a;
-  --color-raised:  #1a1a22;
-  --color-hover:   #22222c;
-  --color-active:  #2e2e3a;
-  --color-border:  #22222c;
-  --color-border-sub: #1a1a22;
+  --color-base:    #121418;
+  --color-panel:   #1A1D24;
+  --color-raised:  #222630;
+  --color-hover:   #282D3A;
+  --color-active:  #2F3545;
+  --color-border:  rgba(255, 255, 255, 0.08);
+  --color-border-sub: rgba(255, 255, 255, 0.06);
 
-  --color-ink:           #e8e8f0;
-  --color-ink-secondary: #c8c8d8;
-  --color-ink-muted:     #5a5a70;
-  --color-ink-dim:       #3e3e4e;
+  --color-ink:           #E8ECF4;
+  --color-ink-secondary: #B8C0D0;
+  --color-ink-muted:     #7C8599;
+  --color-ink-dim:       #525B6E;
 
-  --color-accent:     #7c9ef8;
-  --color-accent-dim: #3a4e7a;
+  /* 三原境柔光色彩体系 */
+  --color-mist:        #DCE4F2;
+  --color-mist-glow:   #B6C6E2;
+  --color-flow:        #8CE0C3;
+  --color-flow-glow:   #B8F2DE;
+  --color-studio:      #8CC8FF;
+  --color-studio-glow: #BCE0FF;
 
-  --color-s-online:  #4ade80;
-  --color-s-busy:    #fb923c;
-  --color-s-coding:  #60a5fa;
-  --color-s-standby: #a78bfa;
-  --color-s-idle:    #94a3b8;
+  --color-accent:     #DCE4F2;
+  --color-accent-dim: #3A4458;
+
+  --color-s-online:  #8CE0C3;
+  --color-s-busy:    #F4A261;
+  --color-s-coding:  #8CC8FF;
+  --color-s-standby: #9D8CFF;
+  --color-s-idle:    #94A3B8;
   --color-s-off:     #374151;
+}
+
+:root {
+  --sky-bg-canvas: #121418;
+  --sky-bg-sidebar: #1A1D24;
+  --sky-bg-popover: #222630;
+  --sky-border: rgba(255, 255, 255, 0.08);
+
+  --sky-mist: #DCE4F2;
+  --sky-mist-sub: #B6C6E2;
+  --sky-mist-tint: rgba(220, 228, 242, 0.12);
+
+  --sky-flow: #8CE0C3;
+  --sky-flow-sub: #B8F2DE;
+  --sky-flow-tint: rgba(140, 224, 195, 0.14);
+
+  --sky-studio: #8CC8FF;
+  --sky-studio-sub: #BCE0FF;
+  --sky-studio-tint: rgba(140, 200, 255, 0.14);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -34,20 +61,68 @@ html, body, #root {
 }
 
 body {
-  background: var(--color-base);
+  background: var(--sky-bg-canvas);
   color: var(--color-ink);
   font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   line-height: 1.6;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Scrollbar */
+/* Global subtle scrollbar */
 ::-webkit-scrollbar { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #2e2e3a; border-radius: 2px; }
-::-webkit-scrollbar-thumb:hover { background: #3e3e4e; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.22); }
 
+/* 3px ultra-thin scrollbar for account quota area */
+.skybot-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.skybot-thin-scroll::-webkit-scrollbar { width: 3px; height: 3px; }
+.skybot-thin-scroll::-webkit-scrollbar-track { background: transparent; }
+.skybot-thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+.skybot-thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+/* ── Page & Space vertical micro-shift (220ms, GPU transform only, no 3D preserve) ── */
+@keyframes skybot-space-enter-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes skybot-space-enter-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-space-enter-down {
+  animation: skybot-space-enter-down 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-space-enter-up {
+  animation: skybot-space-enter-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Legacy horizontal page enter animations */
 @keyframes skybot-page-enter-right {
   from {
     opacity: 0;
@@ -76,6 +151,78 @@ body {
 
 .animate-page-enter-left {
   animation: skybot-page-enter-left 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Rubber Search jelly bounce (320ms) ──────────────────────────────────── */
+@keyframes skybot-rubber-bounce {
+  0%   { transform: scaleY(1); }
+  32%  { transform: scaleY(0.92); }
+  68%  { transform: scaleY(1.04); }
+  100% { transform: scaleY(1); }
+}
+
+.animate-rubber-bounce {
+  animation: skybot-rubber-bounce 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* ── More Popover unfold from fold corner (200ms) ────────────────────────── */
+@keyframes skybot-more-unfold {
+  from {
+    opacity: 0;
+    transform: scaleX(0.92) translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1) translateX(0);
+  }
+}
+
+.animate-more-unfold {
+  transform-origin: left center;
+  animation: skybot-more-unfold 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Quota energy bar GPU micro-particle drift ───────────────────────────── */
+@keyframes skybot-particle-drift {
+  0%   { background-position: 0% 0%, 0% 0%; }
+  100% { background-position: 120px 0%, 84px 0%; }
+}
+
+.skybot-energy-particles {
+  animation: skybot-particle-drift 4.6s linear infinite;
+  will-change: background-position;
+}
+
+/* ── Cross-space breathing indicator dot ─────────────────────────────────── */
+@keyframes skybot-breath-dot {
+  0%, 100% { opacity: 0.45; transform: scale(0.88); }
+  50%      { opacity: 1; transform: scale(1.15); }
+}
+
+.animate-breath-dot {
+  animation: skybot-breath-dot 2.2s ease-in-out infinite;
+}
+
+/* ── Dynamic Island starfield / rainstorm keyframes ──────────────────────── */
+@keyframes starDrift1 {
+  from { background-position: 0 0, 20px 15px; }
+  to   { background-position: 37px 29px, 81px 68px; }
+}
+
+@keyframes starDrift2 {
+  from { background-position: 10px 8px; }
+  to   { background-position: 63px 49px; }
+}
+
+@keyframes meteorSlide {
+  from { opacity: 0; transform: translate3d(0, 0, 0) rotate(-25deg); }
+  25%  { opacity: 0.4; }
+  to   { opacity: 0; transform: translate3d(38px, 18px, 0) rotate(-25deg); }
+}
+
+@keyframes rainFall {
+  from { background-position: 0 0; }
+  to   { background-position: 36px 48px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

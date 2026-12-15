@@ -1,12 +1,15 @@
 import { AlertOctagon, ArrowRightLeft, RefreshCw } from 'lucide-react'
 import { useStore } from '../../store'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
+import { useShellStore } from '../../stores/shellStore'
 import { P1FlowWorkspace } from './P1FlowWorkspace'
 import { P1StudioWorkspace } from './P1StudioWorkspace'
 
 export function P1DualWorkspaceShell() {
   const workspaceMode = useStore(s => s.workspaceMode)
   const setP1WorkspaceEnabled = useStore(s => s.setP1WorkspaceEnabled)
+  const spaceTransitionDir = useShellStore(s => s.spaceTransitionDir)
+  const spaceTransitionSeq = useShellStore(s => s.spaceTransitionSeq)
   const storageError = useP1WorkspaceStore(s => s.storageError)
   const clearStorageError = useP1WorkspaceStore(s => s.clearStorageError)
   const loadFlowBots = useP1WorkspaceStore(s => s.loadFlowBots)
@@ -21,8 +24,14 @@ export function P1DualWorkspaceShell() {
     }
   }
 
+  const transitionClass = spaceTransitionDir === 'down'
+    ? 'animate-space-enter-down'
+    : spaceTransitionDir === 'up'
+      ? 'animate-space-enter-up'
+      : ''
+
   return (
-    <div data-p1-dual-workspace-shell="true" className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden bg-[#0A0A0A]">
+    <div data-p1-dual-workspace-shell="true" className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden bg-[#121418]">
       {storageError && (
         <div
           role="alert"
@@ -39,7 +48,7 @@ export function P1DualWorkspaceShell() {
             <button
               type="button"
               onClick={handleRetryCheck}
-              className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-rose-500/40 text-[11.5px] text-rose-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-[#1A1D24] hover:bg-[#222630] border border-rose-500/40 text-[11.5px] text-rose-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <RefreshCw size={11} />
               <span>重新检测</span>
@@ -47,7 +56,7 @@ export function P1DualWorkspaceShell() {
             <button
               type="button"
               onClick={() => setP1WorkspaceEnabled(false)}
-              className="px-2.5 py-1 rounded-lg bg-[#161616] hover:bg-[#262626] border border-[#262626] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-[#1A1D24] hover:bg-[#222630] border border-white/[0.1] text-[11.5px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <ArrowRightLeft size={11} />
               <span>切换到 P0 经典聊天</span>
@@ -56,7 +65,12 @@ export function P1DualWorkspaceShell() {
         </div>
       )}
 
-      {workspaceMode === 'flow' ? <P1FlowWorkspace /> : <P1StudioWorkspace />}
+      <div
+        key={`${workspaceMode}-${spaceTransitionSeq}`}
+        className={`flex flex-1 min-w-0 min-h-0 overflow-hidden ${transitionClass}`}
+      >
+        {workspaceMode === 'flow' ? <P1FlowWorkspace /> : <P1StudioWorkspace />}
+      </div>
     </div>
   )
 }

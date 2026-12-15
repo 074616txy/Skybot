@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowRightLeft, Plus, RefreshCw, Sparkles, X } from 'lucide-react'
-import { useStore } from '../../store'
+import { Plus, RefreshCw, Sparkles, X } from 'lucide-react'
 import type { BotRolePreset } from './p1Helpers'
 
 // ── Shared Sidebar Container (Flow & Studio) ────────────────────────────────
@@ -20,6 +19,7 @@ export interface P1SidebarShellProps {
   error?: string | null
   globalStorageError?: string | null
   warningBanner?: ReactNode
+  headerExtra?: ReactNode
   children: ReactNode
   widthClassName?: string
 }
@@ -38,27 +38,24 @@ export function P1SidebarShell({
   error,
   globalStorageError,
   warningBanner,
+  headerExtra,
   children,
   widthClassName = 'w-[268px]',
 }: P1SidebarShellProps) {
-  const p1WorkspaceEnabled = useStore(s => s.p1WorkspaceEnabled)
-  const setP1WorkspaceEnabled = useStore(s => s.setP1WorkspaceEnabled)
-  const setActiveView = useStore(s => s.setActiveView)
-
   const accentBtn = accent === 'emerald'
-    ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/40 text-[#6EE7B7]'
-    : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-200'
-  const spinColor = accent === 'emerald' ? 'text-[#10B981]' : 'text-cyan-400'
+    ? 'bg-[#8CE0C3]/[0.14] hover:bg-[#8CE0C3]/[0.22] border-[#8CE0C3]/35 text-[#8CE0C3]'
+    : 'bg-[#8CC8FF]/[0.14] hover:bg-[#8CC8FF]/[0.22] border-[#8CC8FF]/35 text-[#8CC8FF]'
+  const spinColor = accent === 'emerald' ? 'text-[#8CE0C3]' : 'text-[#8CC8FF]'
 
   return (
     <aside
-      className={`${widthClassName} shrink-0 border-r border-[#262626] bg-[#161616] flex flex-col min-h-0`}
+      className={`${widthClassName} shrink-0 border-r border-white/[0.08] bg-[#1A1D24] flex flex-col min-h-0`}
     >
       {/* Header */}
-      <div className="px-3.5 h-11 border-b border-[#262626] flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 h-11 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           {icon}
-          <span className="text-[13px] font-semibold text-zinc-100 truncate">{title}</span>
+          <span className="text-[13px] font-semibold text-[#E8ECF4] truncate">{title}</span>
           <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">{count}</span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -67,7 +64,7 @@ export function P1SidebarShell({
             onClick={onRefresh}
             title={refreshTitle}
             aria-label={refreshTitle}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#262626] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <RefreshCw size={12.5} className={loading ? `animate-spin ${spinColor}` : ''} />
           </button>
@@ -83,6 +80,9 @@ export function P1SidebarShell({
         </div>
       </div>
 
+      {/* Optional top search & filter bar */}
+      {headerExtra}
+
       {/* Deduplicated local error: hidden when global 503 storage banner is already visible */}
       {!globalStorageError && error && (
         <div className="mx-2.5 mt-2.5 px-3 py-2 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/35 text-[11.5px] text-rose-200 leading-relaxed shrink-0">
@@ -95,50 +95,6 @@ export function P1SidebarShell({
       {/* Scrollable list */}
       <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1">
         {children}
-      </div>
-
-      {/* Bottom settings footer: houses [ P1 双空间 | P0 经典 ] switch */}
-      <div className="px-3 py-2.5 border-t border-[#262626] bg-[#121214] shrink-0">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <span className="text-[10.5px] text-zinc-500 inline-flex items-center gap-1">
-            <ArrowRightLeft size={10.5} />
-            <span>工作区引擎</span>
-          </span>
-          <span className="text-[10px] text-zinc-600">默认双空间</span>
-        </div>
-        <div
-          data-p1-engine-switcher="true"
-          role="group"
-          aria-label="聊天入口切换"
-          className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0A0A0A] border border-[#262626]"
-        >
-          <button
-            type="button"
-            data-engine-btn="p1"
-            aria-pressed={p1WorkspaceEnabled}
-            onClick={() => { setP1WorkspaceEnabled(true); setActiveView('chat') }}
-            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-              p1WorkspaceEnabled
-                ? 'bg-[#262626] text-[#6EE7B7] border border-[#10B981]/30'
-                : 'text-zinc-500 hover:text-zinc-200 border border-transparent'
-            }`}
-          >
-            P1 双空间
-          </button>
-          <button
-            type="button"
-            data-engine-btn="p0"
-            aria-pressed={!p1WorkspaceEnabled}
-            onClick={() => { setP1WorkspaceEnabled(false); setActiveView('chat') }}
-            className={`py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-              !p1WorkspaceEnabled
-                ? 'bg-[#262626] text-zinc-100 border border-[#3A3A44]'
-                : 'text-zinc-500 hover:text-zinc-200 border border-transparent'
-            }`}
-          >
-            P0 经典
-          </button>
-        </div>
       </div>
     </aside>
   )

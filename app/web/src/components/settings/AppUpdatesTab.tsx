@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Activity, Info, Keyboard, Monitor } from 'lucide-react'
+import { useStore } from '../../store'
 import { useSettingsStore } from '../../stores/settingsStore'
 import {
   MiraButton,
@@ -20,6 +21,8 @@ export function AppUpdatesTab() {
   const resumeOnInterrupt = useSettingsStore(s => s.resumeOnInterrupt)
   const syncGroupsToSpace = useSettingsStore(s => s.syncGroupsToSpace)
   const updateSettings = useSettingsStore(s => s.updateSettings)
+  const p1WorkspaceEnabled = useStore(s => s.p1WorkspaceEnabled)
+  const setP1WorkspaceEnabled = useStore(s => s.setP1WorkspaceEnabled)
 
   const [checkMsg, setCheckMsg] = useState<string | null>(null)
 
@@ -203,6 +206,17 @@ export function AppUpdatesTab() {
               checked={syncGroupsToSpace}
               onChange={v => updateSettings({ syncGroupsToSpace: v })}
               ariaLabel="分组保存到空间"
+            />
+          </MiraSettingRow>
+
+          <MiraSettingRow
+            title="使用 P0 经典兼容模式"
+            description="仅作历史兼容兜底；默认关闭以使用 Flow / Studio 双空间 P1 架构"
+          >
+            <MiraToggle
+              checked={!p1WorkspaceEnabled}
+              onChange={v => setP1WorkspaceEnabled(!v)}
+              ariaLabel="使用 P0 经典兼容模式"
             />
           </MiraSettingRow>
         </MiraCard>
