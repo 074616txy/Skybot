@@ -88,7 +88,15 @@ def test_failed_save_keeps_original(client, monkeypatch):
 
 def test_combined_routes(client):
     paths = client.app.openapi()["paths"]
-    assert sum(len(ops) for ops in paths.values()) == 38
+    new_routes = {
+        "shell-state": {"get", "put"}, "search": {"get"}, "tasks": {"get", "post"},
+        "tasks/from-message": {"post"}, "tasks/{task_id}": {"patch"},
+        "library": {"get"}, "library/mounts": {"post"},
+        "library/mounts/{mount_id}/reindex": {"post"}, "library/upload": {"post"},
+    }
+    for path, methods in new_routes.items():
+        assert set(paths["/api/p1/" + path]) == methods
+    assert sum(len(ops) for ops in paths.values()) == 38 + sum(map(len, new_routes.values()))
     assert set(paths[ROOT]) == {"get", "put"}
     assert set(paths[PROVIDERS + "/{provider_id}"]) == {"put", "delete"}
 

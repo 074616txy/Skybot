@@ -223,7 +223,17 @@ def test_api_isolation_permissions_and_fences() -> None:
             tamper_path.write_text(json.dumps(tamper_data, ensure_ascii=False), encoding="utf-8")
             r_tamper = client.patch(f"/projects/{pid}/bots/studio-pm", json={"role": "篡改测试"})
             check("assert_bot_owns_home 拦截跨空间作用域不一致写入 (409)", r_tamper.status_code == 409, r_tamper.text)
+            tamper_data.update(scope="project", project_id=pid)
+            tamper_path.write_text(json.dumps(tamper_data, ensure_ascii=False), encoding="utf-8")
 
+            # Explicit mode selects managed P1, which rejects write_scope before
+            # loading legacy projects. Also exercise DS-1's inferred-mode fences.
+            managed = client.post("/chat/stream", json={
+                "question": "越界写目录测试", "session_id": "s-studio-fence",
+                "bot_id": "studio-pm", "project_id": pid, "workspace_mode": "studio",
+                "write_scope": str(outside_ws),
+            })
+            assert managed.status_code == 400 and managed.json()["code"] == "invalid_value"
             # Studio workspace_root 目录围栏校验
             r_fence = client.post(
                 "/chat/stream",
@@ -232,7 +242,6 @@ def test_api_isolation_permissions_and_fences() -> None:
                     "session_id": "s-studio-fence",
                     "bot_id": "studio-pm",
                     "project_id": pid,
-                    "workspace_mode": "studio",
                     "write_scope": str(outside_ws),
                 },
             )
@@ -253,7 +262,6 @@ def test_api_isolation_permissions_and_fences() -> None:
                         "question": "在 Flow 模式尝试写文件",
                         "session_id": "s-flow-cap-w",
                         "bot_id": "flow-alice",
-                        "workspace_mode": "flow",
                         "permission_mode": "full_access",
                         "write_scope": str(proj_ws),
                     },
@@ -269,7 +277,6 @@ def test_api_isolation_permissions_and_fences() -> None:
                         "question": "在 Flow 模式尝试执行终端",
                         "session_id": "s-flow-cap-e",
                         "bot_id": "flow-alice",
-                        "workspace_mode": "flow",
                         "permission_mode": "full_access",
                         "write_scope": str(proj_ws),
                     },
@@ -299,7 +306,6 @@ def test_api_isolation_permissions_and_fences() -> None:
                         "session_id": "s-studio-ok",
                         "bot_id": "flow-alice",
                         "project_id": pid,
-                        "workspace_mode": "studio",
                     },
                 )
             check(
