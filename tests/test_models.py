@@ -18,6 +18,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.core.config as config
@@ -134,6 +136,30 @@ def install_mocks():
     import app.agents.skybot as skybot_module
 
     skybot_module.aihot_mcp.get_tools_definition = lambda: []
+
+
+@pytest.fixture(autouse=True)
+def mock_models(monkeypatch, tmp_path):
+    from app import main
+    import app.agents.skybot as skybot_module
+    from app.memory.session_store import SessionStore
+
+    monkeypatch.setattr(main, "sessions", main.SessionManager(store=SessionStore(tmp_path / "sessions")))
+    monkeypatch.setattr(config, "LLM_MODELS", None)
+    monkeypatch.setattr(llm_registry, "create_client", llm_registry.create_client)
+    monkeypatch.setattr(skybot_module.aihot_mcp, "get_tools_definition", lambda: [])
+    install_mocks()
+    try:
+        yield
+    finally:
+        reset_providers()
+        models.reset_registry()
+
+
+@pytest.fixture
+def client():
+    from app.main import app
+    return TestClient(app)
 
 
 def parse_sse(raw: str):

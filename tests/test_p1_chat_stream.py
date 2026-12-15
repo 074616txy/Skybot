@@ -253,6 +253,18 @@ def test_managed_messages_and_execution(env, body, monkeypatch):
         assert call.kwargs["permission_mode"] == ("auto_approve" if pid else "own")
         assert call.kwargs["workspace_mode"] == body["workspace_mode"]
 
+def test_library_reference_is_scoped_to_current_turn_and_space(env):
+    from app.library import deposit
+
+    doc = deposit(env.store, "flow", "note", b"reference-only", ".txt", "upload")
+    question = f"read @library:{doc.id}"
+    for body in (dict(FLOW, question=question), FLOW, dict(STUDIO, question=question)):
+        events(env.client.post(URL, json=body))
+    first, second, other = [req.messages for req, _ in env.provider.calls]
+    assert first[-1]["role"] == "user" and "reference-only" in first[-1]["content"]
+    assert "reference-only" not in str(first[:-1] + second + other)
+
+
 @pytest.mark.parametrize("project,bot,requested,effective", [
     ("own", "full_access", "auto", "own"), ("ask", "same_as_chat", None, "ask"),
     ("accept-edits", "full_access", "auto", "accept_edits"),

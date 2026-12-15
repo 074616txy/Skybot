@@ -2,23 +2,33 @@
 import asyncio
 import json
 import os
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
 
 from . import p1_router as api
+from .local_json import save
 from .p1_router import P1Route, Store, error
 from .schemas.projects import StudioPermissionLevel
-from .space_paths import checked_path, directory
+from .schemas.workstation import Shell, ShellOptions
 from .settings_usage import usage_router
+from .space_paths import checked_path, directory
+from .workstation import workstation
 
 router = APIRouter()
 router.include_router(api.router)
 router.include_router(usage_router)
+router.include_router(workstation)
 settings = APIRouter(prefix="/api/p1/settings", route_class=P1Route)
 Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 
@@ -35,7 +45,8 @@ class Agent(Strict):
 
 
 class Agents(Strict):
-    default_agent: Name = "skybot"
+    default_agent: Name = "skylo"
+    default_model: Name = "gemini-4"
     auto_update: bool = True
     strict_selected_model: bool = False
     items: list[Agent] = []
@@ -69,6 +80,7 @@ class Spaces(Strict):
 
 
 class Preferences(Strict):
+    shell: ShellOptions = ShellOptions()
     agents: Agents = Agents()
     plugins: Plugins = Plugins()
     appearance: Appearance = Appearance()
@@ -86,20 +98,6 @@ def merge(old, changes):
 def settings_file(store, name):
     folder = directory(checked_path(store.data_root, ("settings",)), create=True)
     return checked_path(folder, (name,))
-
-
-def save(path: Path, data):
-    raw = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
-    tmp = NamedTemporaryFile(dir=path.parent, delete=False)
-    temp = Path(tmp.name)
-    try:
-        with tmp:
-            tmp.write(raw)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 def preferences(store, changes=None):
@@ -256,4 +254,28 @@ async def scan(endpoint: Endpoint):
         return error(502, "scan_failed", "Check endpoint, credentials and model list format.")
 
 
+def shell_view(value: Preferences) -> Shell:
+    return Shell(**value.shell.model_dump(), default_agent_id=value.agents.default_agent,
+                 default_model=value.agents.default_model)
+
+
+shell = APIRouter(prefix="/api/p1", route_class=P1Route)
+
+
+@shell.get("/shell-state")
+def read_shell(store: Store) -> Shell:
+    return shell_view(preferences(store))
+
+
+@shell.put("/shell-state")
+def update_shell(body: Shell, store: Store) -> Shell:
+    changes = body.model_dump(exclude_unset=True)
+    agents = {}
+    for key, target in (("default_agent_id", "default_agent"), ("default_model", "default_model")):
+        if key in changes:
+            agents[target] = changes.pop(key)
+    return shell_view(preferences(store, {"shell": changes, "agents": agents}))
+
+
+router.include_router(shell)
 router.include_router(settings)

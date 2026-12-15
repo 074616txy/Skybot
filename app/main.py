@@ -4890,6 +4890,12 @@ def chat_stream(request: ChatRequest):
 
 from app.stream_context import install_stream
 from app.settings_router import router as p1_router
+from app.workstation import Runtime
+
+app.state.workstation = lambda: Runtime(
+    sessions.store, inbox_store, goal_store, bot_store.list_all_bots,
+    _dispatch_task_to_bot, resolve_inbox_item,
+)
 
 install_stream(app, app.post("/chat/stream"), sessions, chat_stream, _sse)
 app.include_router(p1_router)
