@@ -347,6 +347,12 @@ interface ChatStreamState {
     projectId?: string | null
     botId?: string | null
   }) => string
+  selectP1SessionId: (params: {
+    workspaceMode: P1WorkspaceMode
+    projectId?: string | null
+    botId?: string | null
+    sessionId: string
+  }) => void
 
   sendMessage: (
     question: string,
@@ -1200,6 +1206,16 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
       messages: { ...s.messages, [nextId]: [] },
     }))
     return nextId
+  },
+
+  selectP1SessionId: (params) => {
+    const cleanSessionId = params.sessionId.trim()
+    if (!cleanSessionId) return
+    const scopeKey = buildP1SessionScopeKey(params)
+    const nextMap = { ...get().p1SessionsByScope, [scopeKey]: cleanSessionId }
+    persistP1Sessions(nextMap)
+    set({ p1SessionsByScope: nextMap })
+    void get().loadSessionMessages(cleanSessionId, params.botId ?? undefined)
   },
 
   loadSessionQueue: async (sessionId) => {

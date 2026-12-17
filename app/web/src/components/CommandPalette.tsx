@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
   BookMarked,
   CheckSquare,
   Clock,
@@ -8,10 +9,19 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { getP1ErrorMessage, searchP1 } from '../api/p1Api'
 import { useStore } from '../store'
+import { useChatStreamStore } from '../stores/chatStreamStore'
 import { useP1WorkspaceStore } from '../stores/p1WorkspaceStore'
-import { useInboxStore } from '../stores/inboxStore'
 import { useShellStore } from '../stores/shellStore'
+import type {
+  P1SearchHitBase,
+  P1SearchHitType,
+  P1SearchMatch,
+  P1SearchScope,
+  P1SearchVisit,
+  P1WorkspaceMode,
+} from '../types/p1Api'
 import { FlowTwinSparkIcon, StudioPrecisionCubeIcon } from './shell/SkybotIcons'
 
 const SOFT_EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1]
@@ -24,17 +34,20 @@ const FLUID_HIGHLIGHT_SPRING = {
   mass: 0.68,
 }
 
-type SearchScope = 'all' | 'flow' | 'studio' | 'tasks' | 'library'
+type SearchScope = P1SearchScope
 
 interface SearchResultItem {
   id: string
-  space: 'flow' | 'studio'
-  kind: 'chat' | 'task' | 'library'
+  space: P1WorkspaceMode
+  workspaceMode: P1WorkspaceMode | null
+  type: P1SearchHitType
   title: string
   summary: string
+  highlight?: string
   relativeTime: string
-  targetBotId?: string
-  targetProjectId?: string
+  botId: string | null
+  projectId: string | null
+  sessionId: string | null
 }
 
 const SCOPE_TABS: ReadonlyArray<{ id: SearchScope; label: string }> = [
@@ -45,41 +58,29 @@ const SCOPE_TABS: ReadonlyArray<{ id: SearchScope; label: string }> = [
   { id: 'library', label: '资料' },
 ]
 
-const FALLBACK_RECENT_ITEMS: SearchResultItem[] = [
-  {
-    id: 'recent-flow-main',
-    space: 'flow',
-    kind: 'chat',
-    title: '随行助手 · 日常灵感与调研',
-    summary: '已整理今日阅读摘录与待办拆解草案，随时继续追问',
-    relativeTime: '13分钟前',
-    targetBotId: 'skybot-flow',
-  },
-  {
-    id: 'recent-studio-skybot',
-    space: 'studio',
-    kind: 'chat',
-    title: 'Skybot 双空间前端重构 · 工程大管家',
-    summary: '完成三原境柔光配色、NavRail 流体拉伸开关与右侧停靠栏对齐',
-    relativeTime: '28分钟前',
-  },
-  {
-    id: 'recent-task-review',
-    space: 'studio',
-    kind: 'task',
-    title: '核对 /api/p1/ 接口联调与构建验收',
-    summary: '待处理 · 包含 2 项自动化检测与前端构建产物自检',
-    relativeTime: '1小时前',
-  },
-  {
-    id: 'recent-lib-arch',
-    space: 'flow',
-    kind: 'library',
-    title: 'skybot 左侧侧边栏架构规范.md',
-    summary: '已挂载本地资料目录 · 支持对话内 @ 引用检索',
-    relativeTime: '2小时前',
-  },
-]
+function renderSafeHighlight(text: string): React.ReactNode {
+  if (!text) return null
+  const parts = text.split(/(<mark>[\s\S]*?<\/mark>)/gi)
+  if (parts.length === 1) return text
+  return (
+    <>
+      {parts.map((part, idx) => {
+        const match = /^<mark>([\s\S]*?)<\/mark>$/i.exec(part)
+        if (match) {
+          return (
+            <mark
+              key={idx}
+              className="bg-[#DCE4F2]/25 text-[#DCE4F2] rounded px-0.5 font-medium"
+            >
+              {match[1]}
+            </mark>
+          )
+        }
+        return <span key={idx}>{part}</span>
+      })}
+    </>
+  )
+}
 
 function highlightText(text: string, query: string): React.ReactNode {
   const q = query.trim()
@@ -95,6 +96,30 @@ function highlightText(text: string, query: string): React.ReactNode {
       {text.slice(idx + q.length)}
     </>
   )
+}
+
+function mapSearchHit(
+  raw: P1SearchMatch | P1SearchVisit,
+): SearchResultItem {
+  const base = raw as P1SearchHitBase
+  const highlight = 'highlight' in raw && typeof raw.highlight === 'string' ? raw.highlight : undefined
+  const snippet = 'snippet' in raw && typeof raw.snippet === 'string' ? raw.snippet : ''
+  const cleanSummary = highlight ? highlight.replace(/<\/?mark>/gi, '') : snippet
+  return {
+    id: String(base.id ?? ''),
+    space: base.space === 'studio' ? 'studio' : 'flow',
+    workspaceMode: base.workspace_mode === 'studio' || base.workspace_mode === 'flow'
+      ? base.workspace_mode
+      : null,
+    type: base.type === 'task' || base.type === 'library' ? base.type : 'session',
+    title: String(base.title ?? '未命名结果'),
+    summary: cleanSummary,
+    highlight,
+    relativeTime: formatRelativeTime(typeof base.updated_at === 'string' ? base.updated_at : undefined),
+    botId: typeof base.bot_id === 'string' && base.bot_id.trim() ? base.bot_id.trim() : null,
+    projectId: typeof base.project_id === 'string' && base.project_id.trim() ? base.project_id.trim() : null,
+    sessionId: typeof base.session_id === 'string' && base.session_id.trim() ? base.session_id.trim() : null,
+  }
 }
 
 function formatRelativeTime(iso?: string): string {
@@ -123,18 +148,40 @@ export const CommandPalette = memo(function CommandPalette() {
   const setActiveView = useStore(s => s.setActiveView)
   const setSpaceTransition = useShellStore(s => s.setSpaceTransition)
 
-  const flowBots = useP1WorkspaceStore(s => s.flowBots)
-  const studioProjects = useP1WorkspaceStore(s => s.studioProjects)
   const setSelectedFlowBotId = useP1WorkspaceStore(s => s.setSelectedFlowBotId)
   const setSelectedStudioProjectId = useP1WorkspaceStore(s => s.setSelectedStudioProjectId)
-  const inboxItems = useInboxStore(s => s.items)
+  const setSelectedStudioBotId = useP1WorkspaceStore(s => s.setSelectedStudioBotId)
+  const selectP1SessionId = useChatStreamStore(s => s.selectP1SessionId)
 
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<SearchScope>('all')
   const [cursor, setCursor] = useState(0)
   const [remoteItems, setRemoteItems] = useState<SearchResultItem[]>([])
+  const [recentItems, setRecentItems] = useState<SearchResultItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [navNotice, setNavNotice] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const noticeTimerRef = useRef<number | null>(null)
+
+  function flashNavNotice(msg: string) {
+    setNavNotice(msg)
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current)
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNavNotice(prev => (prev === msg ? null : prev))
+      noticeTimerRef.current = null
+    }, 3200)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current)
+      }
+    }
+  }, [])
 
   // Ctrl+K / Cmd+K 全局唤醒与 Esc 关闭
   useEffect(() => {
@@ -157,144 +204,129 @@ export const CommandPalette = memo(function CommandPalette() {
     setScope('all')
     setCursor(0)
     setRemoteItems([])
+    setSearchError(null)
     const t = window.setTimeout(() => inputRef.current?.focus(), 30)
     return () => window.clearTimeout(t)
   }, [open])
 
-  // 输入检索态：防抖请求 GET /api/p1/search
+  // 空输入默认态与输入检索态统一对接 GET /api/p1/search
   useEffect(() => {
     if (!open) return
     const q = query.trim()
-    if (!q) {
-      setRemoteItems([])
-      setLoading(false)
-      return
-    }
     const ctrl = new AbortController()
+    const delay = q ? 180 : 0
     const timer = window.setTimeout(() => {
       setLoading(true)
-      const params = new URLSearchParams({ q, scope })
-      void fetch(`/api/p1/search?${params.toString()}`, { signal: ctrl.signal })
-        .then(async res => {
-          if (!res.ok) return []
-          const data = (await res.json()) as { items?: Array<Record<string, unknown>> }
-          const list = Array.isArray(data?.items) ? data.items : []
-          return list.map((raw, idx): SearchResultItem => ({
-            id: String(raw.id ?? `remote-${idx}`),
-            space: raw.space === 'studio' ? 'studio' : 'flow',
-            kind: raw.kind === 'task' ? 'task' : raw.kind === 'library' ? 'library' : 'chat',
-            title: String(raw.title ?? '未命名结果'),
-            summary: String(raw.snippet ?? raw.summary ?? ''),
-            relativeTime: formatRelativeTime(typeof raw.updated_at === 'string' ? raw.updated_at : undefined),
-            targetBotId: typeof raw.bot_id === 'string' ? raw.bot_id : undefined,
-            targetProjectId: typeof raw.project_id === 'string' ? raw.project_id : undefined,
-          }))
+      setSearchError(null)
+      void searchP1({ q: q || undefined, scope: q ? scope : undefined, signal: ctrl.signal })
+        .then(data => {
+          if (ctrl.signal.aborted) return
+          if ('results' in data && Array.isArray(data.results)) {
+            setRemoteItems(data.results.map(mapSearchHit))
+          } else if ('recent_visits' in data && Array.isArray(data.recent_visits)) {
+            setRecentItems(data.recent_visits.map(mapSearchHit))
+          } else {
+            if (q) setRemoteItems([])
+            else setRecentItems([])
+          }
         })
-        .then(mapped => {
-          if (!ctrl.signal.aborted) setRemoteItems(mapped)
-        })
-        .catch(() => {
-          if (!ctrl.signal.aborted) setRemoteItems([])
+        .catch(err => {
+          if (ctrl.signal.aborted) return
+          if (q) setRemoteItems([])
+          else setRecentItems([])
+          setSearchError(getP1ErrorMessage(err, '搜索服务暂不可用'))
         })
         .finally(() => {
           if (!ctrl.signal.aborted) setLoading(false)
         })
-    }, 180)
+    }, delay)
     return () => {
       window.clearTimeout(timer)
       ctrl.abort()
     }
   }, [open, query, scope])
 
-  // 本地构造的最近访问 & 兜底索引
-  const localCorpus = useMemo<SearchResultItem[]>(() => {
-    const out: SearchResultItem[] = []
-    for (const bot of flowBots) {
-      out.push({
-        id: `flow-bot:${bot.id}`,
-        space: 'flow',
-        kind: 'chat',
-        title: bot.name,
-        summary: bot.role || 'Flow 随行助手 · 独立长期记忆',
-        relativeTime: '刚刚',
-        targetBotId: bot.id,
-      })
-    }
-    for (const proj of studioProjects) {
-      out.push({
-        id: `studio-proj:${proj.project_id}`,
-        space: 'studio',
-        kind: 'chat',
-        title: proj.name,
-        summary: `工程目录 · ${proj.workspace_root}`,
-        relativeTime: '15分钟前',
-        targetProjectId: proj.project_id,
-      })
-    }
-    for (const item of inboxItems.slice(0, 6)) {
-      out.push({
-        id: `task:${item.id}`,
-        space: item.project_id ? 'studio' : 'flow',
-        kind: 'task',
-        title: item.title,
-        summary: item.body || '异步任务与待办事项',
-        relativeTime: formatRelativeTime(item.updated_at),
-        targetProjectId: item.project_id ?? undefined,
-      })
-    }
-    if (out.length === 0) return FALLBACK_RECENT_ITEMS
-    return out
-  }, [flowBots, studioProjects, inboxItems])
-
   const displayItems = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = query.trim()
     if (!q) {
-      return localCorpus.slice(0, 7)
+      return recentItems
     }
 
-    const merged = [...remoteItems]
-    const existingIds = new Set(merged.map(m => m.id))
-    for (const item of localCorpus) {
-      if (existingIds.has(item.id)) continue
-      if (
-        item.title.toLowerCase().includes(q)
-        || item.summary.toLowerCase().includes(q)
-      ) {
-        merged.push(item)
-      }
-    }
-
-    return merged.filter(item => {
+    return remoteItems.filter(item => {
+      const targetSpace = item.workspaceMode ?? item.space
       if (scope === 'all') return true
-      if (scope === 'flow') return item.space === 'flow'
-      if (scope === 'studio') return item.space === 'studio'
-      if (scope === 'tasks') return item.kind === 'task'
-      if (scope === 'library') return item.kind === 'library'
+      if (scope === 'flow') return targetSpace === 'flow'
+      if (scope === 'studio') return targetSpace === 'studio'
+      if (scope === 'tasks') return item.type === 'task'
+      if (scope === 'library') return item.type === 'library'
       return true
     })
-  }, [query, scope, remoteItems, localCorpus])
+  }, [query, scope, remoteItems, recentItems])
 
   useEffect(() => {
     setCursor(c => Math.min(Math.max(0, c), Math.max(0, displayItems.length - 1)))
   }, [displayItems.length])
 
   function handleSelect(item: SearchResultItem) {
-    if (item.space !== workspaceMode) {
-      setSpaceTransition(item.space === 'studio' ? 'down' : 'up')
-      setWorkspaceMode(item.space)
+    const targetSpace: P1WorkspaceMode = item.workspaceMode ?? item.space
+    if (targetSpace !== workspaceMode) {
+      setSpaceTransition(targetSpace === 'studio' ? 'down' : 'up')
+      setWorkspaceMode(targetSpace)
     }
-    if (item.kind === 'task') {
-      setActiveView('tasks')
-    } else if (item.kind === 'library') {
-      setActiveView('library')
-    } else {
-      if (item.space === 'flow' && item.targetBotId) {
-        setSelectedFlowBotId(item.targetBotId)
+
+    if (item.type === 'task') {
+      if (targetSpace === 'studio' && item.projectId) {
+        setSelectedStudioProjectId(item.projectId)
       }
-      if (item.space === 'studio' && item.targetProjectId) {
-        setSelectedStudioProjectId(item.targetProjectId)
+      setActiveView('tasks')
+      if (!item.id) {
+        flashNavNotice('该事项缺少定位标识，已切换到事项列表页')
+      }
+    } else if (item.type === 'library') {
+      if (targetSpace === 'studio' && item.projectId) {
+        setSelectedStudioProjectId(item.projectId)
+      }
+      setActiveView('library')
+      if (!item.id) {
+        flashNavNotice('该资料缺少定位标识，已切换到资料库列表页')
+      }
+    } else {
+      let hasLocator = false
+      if (targetSpace === 'flow') {
+        if (item.botId) {
+          setSelectedFlowBotId(item.botId)
+          hasLocator = true
+        }
+        if (item.sessionId) {
+          selectP1SessionId({
+            workspaceMode: 'flow',
+            botId: item.botId,
+            sessionId: item.sessionId,
+          })
+          hasLocator = true
+        }
+      } else {
+        if (item.projectId) {
+          setSelectedStudioProjectId(item.projectId)
+          hasLocator = true
+          if (item.botId) {
+            setSelectedStudioBotId(item.projectId, item.botId)
+          }
+        }
+        if (item.sessionId) {
+          selectP1SessionId({
+            workspaceMode: 'studio',
+            projectId: item.projectId,
+            botId: item.botId,
+            sessionId: item.sessionId,
+          })
+          hasLocator = true
+        }
       }
       setActiveView('chat')
+      if (!hasLocator) {
+        flashNavNotice(`该会话缺少具体定位信息，已切换到 ${targetSpace === 'studio' ? 'Studio' : 'Flow'} 对话列表`)
+      }
     }
     setOpen(false)
   }
@@ -497,26 +529,35 @@ export const CommandPalette = memo(function CommandPalette() {
                   <span className="tabular-nums text-[10.5px]">{displayItems.length} 条</span>
                 </div>
 
-                {displayItems.length === 0 ? (
+                {searchError ? (
+                  <div className="px-4 py-8 text-center text-[12.5px] text-rose-300 flex flex-col items-center gap-1.5">
+                    <AlertCircle size={16} className="text-rose-400" />
+                    <span>{searchError}</span>
+                  </div>
+                ) : displayItems.length === 0 ? (
                   <motion.div
                     initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.2, ease: SOFT_EASE_OUT }}
                     className="px-4 py-10 text-center text-[12.5px] text-zinc-400"
                   >
-                    未找到与「{query}」匹配的对话、事项或资料
+                    {loading
+                      ? '检索中…'
+                      : hasQuery
+                        ? `未找到与「${query}」匹配的对话、事项或资料`
+                        : '暂无最近访问记录'}
                   </motion.div>
                 ) : (
                   <ul role="listbox" className="px-2 flex flex-col gap-0.5">
                     {displayItems.map((item, idx) => {
                       const selected = idx === cursor
-                      const isStudio = item.space === 'studio'
+                      const isStudio = (item.workspaceMode ?? item.space) === 'studio'
                       const badgeColor = isStudio ? '#8CC8FF' : '#8CE0C3'
                       const badgeBg = isStudio ? 'rgba(140, 200, 255, 0.14)' : 'rgba(140, 224, 195, 0.14)'
 
                       return (
                         <motion.li
-                          key={item.id}
+                          key={`${item.type}-${item.id}-${idx}`}
                           role="option"
                           aria-selected={selected}
                           initial={{ opacity: 0, y: 5 }}
@@ -549,9 +590,9 @@ export const CommandPalette = memo(function CommandPalette() {
                             }`}
                             title={isStudio ? 'Studio 工程舱' : 'Flow 随行空间'}
                           >
-                            {item.kind === 'task' ? (
+                            {item.type === 'task' ? (
                               <CheckSquare size={13.5} />
-                            ) : item.kind === 'library' ? (
+                            ) : item.type === 'library' ? (
                               <BookMarked size={13.5} />
                             ) : isStudio ? (
                               <StudioPrecisionCubeIcon size={14} />
@@ -573,8 +614,12 @@ export const CommandPalette = memo(function CommandPalette() {
                               </span>
                             </div>
                             <div className="text-[11.5px] text-zinc-400 truncate mt-0.5 flex items-center gap-1">
-                              {item.kind === 'chat' && <MessageSquare size={10.5} className="shrink-0 text-zinc-400" />}
-                              <span className="truncate">{highlightText(item.summary, query)}</span>
+                              {item.type === 'session' && <MessageSquare size={10.5} className="shrink-0 text-zinc-400" />}
+                              <span className="truncate">
+                                {hasQuery && item.highlight
+                                  ? renderSafeHighlight(item.highlight)
+                                  : item.summary || '—'}
+                              </span>
                             </div>
                           </div>
 
@@ -601,6 +646,14 @@ export const CommandPalette = memo(function CommandPalette() {
           </motion.div>
         )}
       </AnimatePresence>
+      {navNotice && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[105] px-3.5 py-2 rounded-[10px] bg-[#222630]/95 border border-white/[0.12] text-[12px] text-[#DCE4F2] shadow-lg"
+        >
+          {navNotice}
+        </div>
+      )}
     </MotionConfig>
   )
 })

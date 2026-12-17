@@ -17,66 +17,19 @@ import { useStore } from '../../store'
 import { useShellStore } from '../../stores/shellStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 
-interface AgentQuotaCardRow {
+interface AgentQuotaPlaceholderRow {
   id: string
   name: string
   glyph: string
-  resetHint: string
   billingType: 'subscription' | 'api_balance'
-  /** Subscription mode: 5h & weekly remaining % */
-  fiveHourPct?: number
-  weekPct?: number
-  /** API balance mode: remaining % & display balance text */
-  balancePct?: number
-  balanceText?: string
 }
 
-const DEFAULT_AGENT_QUOTAS: AgentQuotaCardRow[] = [
-  {
-    id: 'codex',
-    name: 'GPT / Codex',
-    glyph: 'G',
-    resetHint: '2h 18m 后重置',
-    billingType: 'subscription',
-    fiveHourPct: 78,
-    weekPct: 64,
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini / Antigravity',
-    glyph: '✦',
-    resetHint: '3h 40m 后重置',
-    billingType: 'subscription',
-    fiveHourPct: 86,
-    weekPct: 71,
-  },
-  {
-    id: 'claude',
-    name: 'Claude',
-    glyph: 'C',
-    resetHint: '4h 05m 后重置',
-    billingType: 'subscription',
-    fiveHourPct: 54,
-    weekPct: 82,
-  },
-  {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    glyph: 'D',
-    resetHint: '按量 API',
-    billingType: 'api_balance',
-    balancePct: 44,
-    balanceText: '¥8.86',
-  },
-  {
-    id: 'cursor',
-    name: 'Cursor / 扩展',
-    glyph: 'A',
-    resetHint: '每周一重置',
-    billingType: 'subscription',
-    fiveHourPct: 92,
-    weekPct: 88,
-  },
+const AGENT_QUOTA_PROVIDERS: ReadonlyArray<AgentQuotaPlaceholderRow> = [
+  { id: 'codex', name: 'GPT / Codex', glyph: 'G', billingType: 'subscription' },
+  { id: 'gemini', name: 'Gemini / Antigravity', glyph: '✦', billingType: 'subscription' },
+  { id: 'claude', name: 'Claude', glyph: 'C', billingType: 'subscription' },
+  { id: 'deepseek', name: 'DeepSeek', glyph: 'D', billingType: 'api_balance' },
+  { id: 'cursor', name: 'Cursor / 扩展', glyph: 'A', billingType: 'subscription' },
 ]
 
 const SOFT_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1]
@@ -86,24 +39,6 @@ const ROW_SPRING = {
   stiffness: 480,
   damping: 34,
   mass: 0.65,
-}
-
-/** 极简单色细线进度条：正常态统一雾白 #DCE4F2，仅低于 20% 才亮柔和琥珀预警 */
-function MonochromeQuotaBar({ pct }: { pct: number }) {
-  const safePct = Math.max(4, Math.min(100, pct))
-  const isLow = pct < 20
-  return (
-    <div className="relative h-[3.5px] w-full rounded-full bg-white/[0.08] overflow-hidden">
-      <div
-        className="h-full rounded-full transition-[width] duration-300"
-        style={{
-          width: `${safePct}%`,
-          backgroundColor: isLow ? '#F4A261' : '#DCE4F2',
-          opacity: isLow ? 0.95 : 0.85,
-        }}
-      />
-    </div>
-  )
 }
 
 interface AccountStatusPopoverProps {
@@ -135,7 +70,6 @@ export function AccountStatusPopover({
 
   const [view, setView] = useState<'main' | 'quota'>('main')
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
-  const [refreshSpin, setRefreshSpin] = useState(0)
   const cardRef = useRef<HTMLDivElement>(null)
 
   // 每次关闭后复位回主菜单视图
@@ -176,9 +110,6 @@ export function AccountStatusPopover({
       window.removeEventListener('keydown', onKey)
     }
   }, [open, pinned, view, onClose])
-
-  // 主菜单摘要：展示核心订阅模型当前 5h 余量概览
-  const primarySummaryPct = DEFAULT_AGENT_QUOTAS[1]?.fiveHourPct ?? 86
 
   return (
     <MotionConfig reducedMotion="user">
@@ -288,14 +219,8 @@ export function AccountStatusPopover({
                         算力与用量
                       </span>
                       <span className="relative z-10 inline-flex items-center gap-1.5 shrink-0">
-                        <span className="w-6 h-[3.5px] rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                          <span
-                            className="block h-full rounded-full bg-[#DCE4F2]/85"
-                            style={{ width: `${primarySummaryPct}%` }}
-                          />
-                        </span>
-                        <span className="text-[11px] font-mono tabular-nums text-zinc-400">
-                          {primarySummaryPct}%
+                        <span className="text-[11px] font-mono text-zinc-500">
+                          —
                         </span>
                         <ChevronRight size={13.5} className="text-zinc-500 group-hover:text-zinc-300 transition-colors" />
                       </span>
@@ -466,27 +391,24 @@ export function AccountStatusPopover({
 
                     <button
                       type="button"
-                      aria-label="刷新额度"
-                      title="刷新额度"
-                      onClick={() => setRefreshSpin(c => c + 1)}
-                      className="w-6 h-6 rounded-[7px] flex items-center justify-center text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      disabled
+                      aria-label="用量接入中"
+                      title="实时用量接口接入中，暂不支持刷新"
+                      className="w-6 h-6 rounded-[7px] flex items-center justify-center text-zinc-500 opacity-50 cursor-not-allowed"
                     >
-                      <motion.span
-                        animate={{ rotate: refreshSpin * 360 }}
-                        transition={{ duration: 0.45, ease: SOFT_EASE }}
-                        className="inline-flex items-center justify-center"
-                      >
-                        <RefreshCw size={12.5} />
-                      </motion.span>
+                      <RefreshCw size={12.5} />
                     </button>
                   </div>
 
-                  {/* 去赛博化单色极简额度列表 */}
+                  {/* 诚实用量占位列表（无静态假配额数字） */}
                   <div
                     data-account-quota-scroll="true"
                     className="max-h-[256px] overflow-y-auto px-3 py-2.5 skybot-thin-scroll flex flex-col gap-3"
                   >
-                    {DEFAULT_AGENT_QUOTAS.map(row => (
+                    <div className="px-2.5 py-1.5 rounded-[8px] bg-white/[0.04] border border-white/[0.06] text-[11px] text-zinc-400">
+                      实时用量接入中，当前暂未上报各模型剩余额度。
+                    </div>
+                    {AGENT_QUOTA_PROVIDERS.map(row => (
                       <div key={row.id} className="flex flex-col gap-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -497,36 +419,26 @@ export function AccountStatusPopover({
                               {row.name}
                             </span>
                           </div>
-                          <span className="text-[10.5px] text-zinc-500 shrink-0 tabular-nums">
-                            {row.resetHint}
+                          <span className="text-[10.5px] text-zinc-500 shrink-0">
+                            用量接入中
                           </span>
                         </div>
 
                         {row.billingType === 'subscription' ? (
                           <div className="grid grid-cols-2 gap-2.5 pl-[28px]">
-                            <div className="flex flex-col gap-1">
-                              <div className="flex items-center justify-between text-[10.5px] text-zinc-400 tabular-nums">
-                                <span>5h</span>
-                                <span className="font-mono text-zinc-300">{row.fiveHourPct ?? 0}%</span>
-                              </div>
-                              <MonochromeQuotaBar pct={row.fiveHourPct ?? 0} />
+                            <div className="flex items-center justify-between text-[10.5px] text-zinc-500">
+                              <span>5h</span>
+                              <span className="font-mono">—</span>
                             </div>
-                            <div className="flex flex-col gap-1">
-                              <div className="flex items-center justify-between text-[10.5px] text-zinc-400 tabular-nums">
-                                <span>周</span>
-                                <span className="font-mono text-zinc-300">{row.weekPct ?? 0}%</span>
-                              </div>
-                              <MonochromeQuotaBar pct={row.weekPct ?? 0} />
+                            <div className="flex items-center justify-between text-[10.5px] text-zinc-500">
+                              <span>周</span>
+                              <span className="font-mono">—</span>
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-2.5 pl-[28px]">
-                            <div className="flex-1 min-w-0">
-                              <MonochromeQuotaBar pct={row.balancePct ?? 0} />
-                            </div>
-                            <span className="text-[11.5px] font-medium font-mono text-[#DCE4F2] shrink-0 tabular-nums">
-                              {row.balanceText}
-                            </span>
+                          <div className="flex items-center justify-between pl-[28px] text-[10.5px] text-zinc-500">
+                            <span>按量余额</span>
+                            <span className="font-mono">—</span>
                           </div>
                         )}
                       </div>

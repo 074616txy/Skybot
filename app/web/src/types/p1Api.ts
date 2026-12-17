@@ -205,3 +205,117 @@ export interface P1StudioChatStreamRequest extends P1ChatStreamRequestBase {
 }
 
 export type P1ChatStreamRequest = P1FlowChatStreamRequest | P1StudioChatStreamRequest
+
+// ── Workstation APIs: Search / Tasks / Library (P3-00) ──────────────────────
+
+export type P1SearchScope = 'all' | 'flow' | 'studio' | 'tasks' | 'library'
+export type P1SearchHitType = 'session' | 'task' | 'library'
+
+export interface P1SearchHitBase {
+  workspace_mode: P1WorkspaceMode | null
+  bot_id: string | null
+  project_id: string | null
+  session_id: string | null
+  id: string
+  type: P1SearchHitType
+  space: P1WorkspaceMode
+  title: string
+  updated_at: string
+}
+
+export interface P1SearchMatch extends P1SearchHitBase {
+  highlight: string
+}
+
+export interface P1SearchVisit extends P1SearchHitBase {
+  snippet: string
+}
+
+export interface P1SearchResultsResponse {
+  results: P1SearchMatch[]
+}
+
+export interface P1SearchRecentResponse {
+  recent_visits: P1SearchVisit[]
+}
+
+export type P1SearchResponse = P1SearchResultsResponse | P1SearchRecentResponse
+
+export type P1TaskStatus = 'pending' | 'running' | 'info' | 'done'
+export type P1TaskCategory = 'goal' | 'task' | 'approval' | 'report'
+
+export interface P1TaskStep {
+  step_id: string
+  title: string
+  agent_id: string
+  agent_name: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+}
+
+export interface P1TaskRecord {
+  bot_id?: string | null
+  project_id?: string | null
+  id: string
+  title: string
+  description: string
+  space: P1WorkspaceMode
+  status: P1TaskStatus
+  category: P1TaskCategory
+  cron_expr?: string | null
+  source_session_id?: string | null
+  source_message_id?: string | null
+  created_at: string
+  updated_at: string
+  subtasks?: P1TaskStep[]
+  reply_text?: string | null
+  decision?: 'approved' | 'rejected' | null
+}
+
+export interface P1TaskCounts {
+  pending: number
+  running: number
+  info: number
+}
+
+export interface P1TasksResponse {
+  items: P1TaskRecord[]
+  counts: P1TaskCounts
+}
+
+export interface P1TaskCreateRequest {
+  space: P1WorkspaceMode
+  title: string
+  description?: string
+  project_id?: string | null
+  auto_dispatch?: boolean
+  cron_expr?: string | null
+}
+
+export type P1LibraryCategory = 'mount' | 'upload' | 'artifact'
+
+export interface P1LibraryMount {
+  id: string
+  space: P1WorkspaceMode
+  path: string
+}
+
+export interface P1LibraryDocument {
+  id: string
+  title: string
+  category: P1LibraryCategory
+  file_path: string
+  file_ext: string
+  size_bytes: number
+  updated_at: string
+  agent_id?: string | null
+}
+
+export interface P1LibraryResponse {
+  mounts: P1LibraryMount[]
+  items: P1LibraryDocument[]
+}
+
+export interface P1LibraryMountCreateRequest {
+  space: P1WorkspaceMode
+  path: string
+}

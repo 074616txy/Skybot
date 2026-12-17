@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
   FileText,
   FolderPlus,
   FolderSync,
@@ -8,9 +9,17 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import {
+  createP1LibraryMount,
+  getP1ErrorMessage,
+  getP1Library,
+  reindexP1LibraryMount,
+  uploadP1LibraryFile,
+} from '../../api/p1Api'
 import { pickLocalFolderApi } from '../../api/skybotApi'
 import { useStore } from '../../store'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
+import type { P1LibraryDocument } from '../../types/p1Api'
 import { FlowTwinSparkIcon, StudioPrecisionCubeIcon } from './SkybotIcons'
 
 type LibraryTab = 'mounts' | 'materials' | 'artifacts'
@@ -45,28 +54,6 @@ interface AiArtifactItem {
   content: string
 }
 
-interface ApiMountRecord {
-  id: string
-  space: 'flow' | 'studio'
-  path: string
-}
-
-interface ApiDocumentRecord {
-  id: string
-  title: string
-  category: 'mount' | 'upload' | 'artifact'
-  file_path: string
-  file_ext: string
-  size_bytes: number
-  updated_at: string
-  agent_id?: string | null
-}
-
-interface ApiLibraryResponse {
-  mounts?: ApiMountRecord[]
-  items?: ApiDocumentRecord[]
-}
-
 function formatBytes(sizeBytes: number): string {
   const kb = Math.max(1, Math.round(sizeBytes / 1024))
   return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`
@@ -88,7 +75,7 @@ function extractLeafName(pathStr: string): string {
   return pathStr.split(/[\\/]/).filter(Boolean).pop() || pathStr
 }
 
-function mapUploadDoc(doc: ApiDocumentRecord, space: 'flow' | 'studio'): MaterialDoc {
+function mapUploadDoc(doc: P1LibraryDocument, space: 'flow' | 'studio'): MaterialDoc {
   const ext = (doc.file_ext || doc.title.split('.').pop() || 'FILE').replace(/^\./, '').toUpperCase()
   return {
     id: doc.id,
@@ -101,7 +88,7 @@ function mapUploadDoc(doc: ApiDocumentRecord, space: 'flow' | 'studio'): Materia
   }
 }
 
-function mapArtifactDoc(doc: ApiDocumentRecord, space: 'flow' | 'studio'): AiArtifactItem {
+function mapArtifactDoc(doc: P1LibraryDocument, space: 'flow' | 'studio'): AiArtifactItem {
   return {
     id: doc.id,
     space,
@@ -112,67 +99,6 @@ function mapArtifactDoc(doc: ApiDocumentRecord, space: 'flow' | 'studio'): AiArt
     content: `文件路径：${doc.file_path}\n\n（该产物已持久化在本地资料库，可在对话中直接 @ 引用。）`,
   }
 }
-
-const INITIAL_MOUNTS: MountItem[] = [
-  {
-    id: 'm-flow-1',
-    space: 'flow',
-    name: '个人学习与读书笔记',
-    path: 'D:\\Notes\\Personal',
-    filesCount: 42,
-    lastIndexed: '10分钟前',
-  },
-  {
-    id: 'm-studio-1',
-    space: 'studio',
-    name: 'Skybot 架构与开发文档 (docs/)',
-    path: 'D:\\Develop\\UnSky-Agent\\skybot-agent\\docs',
-    filesCount: 18,
-    lastIndexed: '刚刚',
-  },
-]
-
-const INITIAL_MATERIALS: MaterialDoc[] = [
-  {
-    id: 'doc-flow-1',
-    space: 'flow',
-    name: 'LLM-Agent-设计模式精读.pdf',
-    ext: 'PDF',
-    sizeLabel: '2.4 MB',
-    uploadedAt: '昨天',
-    preview: '收录多 Agent 协作架构、Tool Use 与长期记忆分层策略的核心摘要，支持在 Flow 对话中使用 @资料 直接引用。',
-  },
-  {
-    id: 'doc-studio-1',
-    space: 'studio',
-    name: 'skybot左侧侧边栏架构规范.md',
-    ext: 'MD',
-    sizeLabel: '48 KB',
-    uploadedAt: '1小时前',
-    preview: '定义三原境柔光色彩体系（柔雾月白 / 浅溪薄荷青 / 晴空冰雾蓝）、最左侧 56px NavRail 与双空间竖向流体拉伸开关参数。',
-  },
-]
-
-const INITIAL_ARTIFACTS: AiArtifactItem[] = [
-  {
-    id: 'art-flow-1',
-    space: 'flow',
-    title: '2026 Q4 个人前端进阶路线与实战复盘',
-    authorBot: '随行助手',
-    updatedAt: '今天 14:20',
-    summary: '结合 React 19、Tailwind CSS 4 与微交互动画实践整理的阶段总结。',
-    content: '# 2026 Q4 个人前端进阶路线\n\n1. 组件状态分层：Zustand 持久化与服务端乐观同步。\n2. 动效克制原则：优先 GPU transform/opacity，避免主容器 3D 透视破坏 fixed 浮层。\n3. 暗色护眼体系：深炭灰底阶搭配同明度低饱和柔光点缀。',
-  },
-  {
-    id: 'art-studio-1',
-    space: 'studio',
-    title: 'Skybot P1 双空间接口契约与联调清单',
-    authorBot: '紫璃',
-    updatedAt: '今天 18:45',
-    summary: '梳理 /api/p1/settings、/api/p1/shell-state、/api/p1/search 与 /api/p1/tasks 的前后端对齐方案。',
-    content: '# Skybot P1 接口契约清单\n\n- `GET/PUT /api/p1/settings`：全局设置中心持久化\n- `GET/PUT /api/p1/shell-state`：导航栏钉选顺序、免打扰与默认主控快切\n- `GET /api/p1/search`：跨 Flow / Studio 全局搜索\n- `POST /api/p1/library/mounts`：本地目录增量索引刷新',
-  },
-]
 
 /**
  * 资料库（Library · 轻量化素材与成果中心）
@@ -187,11 +113,12 @@ export function LibraryPage() {
   const selectedStudioProjectId = useP1WorkspaceStore(s => s.selectedStudioProjectId)
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('mounts')
-  const [mounts, setMounts] = useState<MountItem[]>(INITIAL_MOUNTS)
-  const [materials, setMaterials] = useState<MaterialDoc[]>(INITIAL_MATERIALS)
-  const [artifacts, setArtifacts] = useState<AiArtifactItem[]>(INITIAL_ARTIFACTS)
+  const [mounts, setMounts] = useState<MountItem[]>([])
+  const [materials, setMaterials] = useState<MaterialDoc[]>([])
+  const [artifacts, setArtifacts] = useState<AiArtifactItem[]>([])
   const [manualPath, setManualPath] = useState('')
   const [dragOver, setDragOver] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [previewItem, setPreviewItem] = useState<{ title: string; subtitle: string; body: string } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -202,9 +129,7 @@ export function LibraryPage() {
 
   const fetchLibrary = useCallback(async (space: 'flow' | 'studio') => {
     try {
-      const res = await fetch(`/api/p1/library?space=${encodeURIComponent(space)}`)
-      if (!res.ok) return
-      const data = (await res.json()) as ApiLibraryResponse
+      const data = await getP1Library(space)
       const apiMounts = Array.isArray(data.mounts) ? data.mounts : []
       const apiItems = Array.isArray(data.items) ? data.items : []
 
@@ -237,8 +162,9 @@ export function LibraryPage() {
       setMounts(prev => [...mappedMounts, ...prev.filter(m => m.space !== space)])
       setMaterials(prev => [...mappedMaterials, ...prev.filter(d => d.space !== space)])
       setArtifacts(prev => [...mappedArtifacts, ...prev.filter(a => a.space !== space)])
-    } catch {
-      // 接口异常时保留当前本地兜底态
+      setErrorMsg(null)
+    } catch (err) {
+      setErrorMsg(getP1ErrorMessage(err, '加载资料库失败'))
     }
   }, [])
 
@@ -253,6 +179,7 @@ export function LibraryPage() {
   async function mountDirectory(pathStr: string, customName?: string) {
     const cleanPath = pathStr.trim()
     if (!cleanPath) return
+    setErrorMsg(null)
     const leaf = customName || extractLeafName(cleanPath)
     const tempId = `m-${Date.now()}`
     setMounts(prev => [
@@ -270,35 +197,23 @@ export function LibraryPage() {
     setManualPath('')
 
     try {
-      const res = await fetch('/api/p1/library/mounts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          space: workspaceMode,
-          path: cleanPath,
-        }),
+      const created = await createP1LibraryMount({
+        space: workspaceMode,
+        path: cleanPath,
       })
-      if (res.ok) {
-        const created = (await res.json()) as ApiMountRecord
-        setMounts(prev => {
-          const withoutDup = prev.filter(m => m.id !== created.id)
-          return withoutDup.map(m =>
-            m.id === tempId
-              ? { ...m, id: created.id, path: created.path, name: customName || extractLeafName(created.path), syncing: false, lastIndexed: '刚刚' }
-              : m,
-          )
-        })
-        await fetchLibrary(workspaceMode)
-        return
-      }
-      // 后端返回非 2xx（例如目录不存在或重叠私有目录）时停止 loading 状态
-      setMounts(prev => prev.map(m =>
-        m.id === tempId ? { ...m, syncing: false, lastIndexed: '挂载未生效' } : m,
-      ))
-    } catch {
-      setMounts(prev => prev.map(m =>
-        m.id === tempId ? { ...m, syncing: false, lastIndexed: '本地暂存' } : m,
-      ))
+      setMounts(prev => {
+        const withoutDup = prev.filter(m => m.id !== created.id)
+        return withoutDup.map(m =>
+          m.id === tempId
+            ? { ...m, id: created.id, path: created.path, name: customName || extractLeafName(created.path), syncing: false, lastIndexed: '刚刚' }
+            : m,
+        )
+      })
+      await fetchLibrary(workspaceMode)
+    } catch (err) {
+      setMounts(prev => prev.filter(m => m.id !== tempId))
+      setManualPath(cleanPath)
+      setErrorMsg(getP1ErrorMessage(err, '挂载目录失败，请检查路径是否存在且在允许范围内'))
     }
   }
 
@@ -314,59 +229,33 @@ export function LibraryPage() {
   }
 
   async function handleReindex(id: string) {
+    setErrorMsg(null)
     setMounts(prev => prev.map(m => (m.id === id ? { ...m, syncing: true } : m)))
     try {
-      const res = await fetch(
-        `/api/p1/library/mounts/${encodeURIComponent(id)}/reindex?space=${encodeURIComponent(workspaceMode)}`,
-        { method: 'POST' },
-      )
-      if (res.ok) {
-        await fetchLibrary(workspaceMode)
-        return
-      }
-    } catch {
-      // graceful fallback
+      await reindexP1LibraryMount(id, workspaceMode)
+      await fetchLibrary(workspaceMode)
+    } catch (err) {
+      setMounts(prev => prev.map(m => (m.id === id ? { ...m, syncing: false } : m)))
+      setErrorMsg(getP1ErrorMessage(err, '重新索引失败，请检查挂载目录状态'))
     }
-    setMounts(prev => prev.map(m => (m.id === id ? { ...m, syncing: false, lastIndexed: '刚刚' } : m)))
   }
 
   async function ingestFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return
+    setErrorMsg(null)
     const files = Array.from(fileList)
+    const errors: string[] = []
     for (const file of files) {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('space', workspaceMode)
-
-      let uploadedDoc: MaterialDoc | null = null
       try {
-        const res = await fetch('/api/p1/library/upload', {
-          method: 'POST',
-          body: formData,
-        })
-        if (res.ok) {
-          const saved = (await res.json()) as ApiDocumentRecord
-          uploadedDoc = mapUploadDoc(saved, workspaceMode)
-        }
-      } catch {
-        // graceful fallback
+        const saved = await uploadP1LibraryFile(file, workspaceMode)
+        const finalDoc = mapUploadDoc(saved, workspaceMode)
+        setMaterials(prev => [finalDoc, ...prev.filter(d => d.id !== finalDoc.id)])
+      } catch (err) {
+        errors.push(`${file.name}：${getP1ErrorMessage(err, '上传失败')}`)
       }
-
-      if (!uploadedDoc) {
-        const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE'
-        uploadedDoc = {
-          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          space: workspaceMode,
-          name: file.name,
-          ext,
-          sizeLabel: formatBytes(file.size),
-          uploadedAt: '刚刚',
-          preview: `已导入本地参考素材「${file.name}」，支持在当前空间对话中通过 @资料 引用。`,
-        }
-      }
-
-      const finalDoc = uploadedDoc
-      setMaterials(prev => [finalDoc, ...prev.filter(d => d.id !== finalDoc.id)])
+    }
+    if (errors.length > 0) {
+      setErrorMsg(`文件上传失败：${errors.join('；')}`)
     }
   }
 
@@ -423,6 +312,26 @@ export function LibraryPage() {
       {/* 内容 + 右侧清爽预览分栏 */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5 flex flex-col gap-4">
+          {errorMsg && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-rose-500/10 border border-rose-500/30 text-[12px] text-rose-200"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle size={14} className="text-rose-300 shrink-0" />
+                <span className="truncate">{errorMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                aria-label="关闭错误提示"
+                className="p-0.5 rounded text-rose-300 hover:text-rose-100 cursor-pointer shrink-0"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
           {activeTab === 'mounts' && (
             <>
               <div className="flex items-center gap-2 flex-wrap">
@@ -458,36 +367,42 @@ export function LibraryPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {spaceMounts.map(m => (
-                  <div
-                    key={m.id}
-                    className="p-4 rounded-[14px] bg-[#1A1D24] border border-white/[0.08] flex flex-col gap-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <FolderSync size={16} style={{ color: accentColor }} className="shrink-0" />
-                        <span className="text-[13.5px] font-medium truncate">{m.name}</span>
+              {spaceMounts.length === 0 ? (
+                <div className="py-12 text-center text-[12.5px] text-zinc-400">
+                  当前空间暂无本地挂载目录
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {spaceMounts.map(m => (
+                    <div
+                      key={m.id}
+                      className="p-4 rounded-[14px] bg-[#1A1D24] border border-white/[0.08] flex flex-col gap-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FolderSync size={16} style={{ color: accentColor }} className="shrink-0" />
+                          <span className="text-[13.5px] font-medium truncate">{m.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { void handleReindex(m.id) }}
+                          className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] text-zinc-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <RefreshCw size={11} className={m.syncing ? 'animate-spin' : ''} />
+                          <span>{m.syncing ? '索引中…' : '增量刷新'}</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => { void handleReindex(m.id) }}
-                        className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] text-zinc-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <RefreshCw size={11} className={m.syncing ? 'animate-spin' : ''} />
-                        <span>{m.syncing ? '索引中…' : '增量刷新'}</span>
-                      </button>
+                      <div className="text-[11.5px] font-mono text-zinc-400 truncate" title={m.path}>
+                        {m.path}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 flex items-center justify-between pt-1 border-t border-white/[0.06]">
+                        <span>已索引 {m.filesCount} 个文档 · 支持 @ 引用</span>
+                        <span>更新于 {m.lastIndexed}</span>
+                      </div>
                     </div>
-                    <div className="text-[11.5px] font-mono text-zinc-400 truncate" title={m.path}>
-                      {m.path}
-                    </div>
-                    <div className="text-[11px] text-zinc-400 flex items-center justify-between pt-1 border-t border-white/[0.06]">
-                      <span>已索引 {m.filesCount} 个文档 · 支持 @ 引用</span>
-                      <span>更新于 {m.lastIndexed}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
@@ -528,59 +443,71 @@ export function LibraryPage() {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                {spaceMaterials.map(doc => (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => setPreviewItem({
-                      title: doc.name,
-                      subtitle: `${doc.ext} · ${doc.sizeLabel} · ${doc.uploadedAt}`,
-                      body: doc.preview,
-                    })}
-                    className="w-full p-3.5 rounded-[12px] bg-[#1A1D24] hover:bg-[#222630] border border-white/[0.08] text-left flex items-center justify-between gap-3 cursor-pointer transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-white/[0.06] text-[#DCE4F2] text-[10px] font-mono font-semibold flex items-center justify-center shrink-0">
-                        {doc.ext}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-medium truncate">{doc.name}</div>
-                        <div className="text-[11.5px] text-zinc-400 truncate mt-0.5">{doc.preview}</div>
+              {spaceMaterials.length === 0 ? (
+                <div className="py-10 text-center text-[12.5px] text-zinc-400">
+                  当前空间暂无已上传参考素材
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {spaceMaterials.map(doc => (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => setPreviewItem({
+                        title: doc.name,
+                        subtitle: `${doc.ext} · ${doc.sizeLabel} · ${doc.uploadedAt}`,
+                        body: doc.preview,
+                      })}
+                      className="w-full p-3.5 rounded-[12px] bg-[#1A1D24] hover:bg-[#222630] border border-white/[0.08] text-left flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-white/[0.06] text-[#DCE4F2] text-[10px] font-mono font-semibold flex items-center justify-center shrink-0">
+                          {doc.ext}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium truncate">{doc.name}</div>
+                          <div className="text-[11.5px] text-zinc-400 truncate mt-0.5">{doc.preview}</div>
+                        </div>
                       </div>
-                    </div>
-                    <span className="text-[11px] text-zinc-400 shrink-0">{doc.sizeLabel}</span>
-                  </button>
-                ))}
-              </div>
+                      <span className="text-[11px] text-zinc-400 shrink-0">{doc.sizeLabel}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
           {activeTab === 'artifacts' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {spaceArtifacts.map(art => (
-                <button
-                  key={art.id}
-                  type="button"
-                  onClick={() => setPreviewItem({
-                    title: art.title,
-                    subtitle: `由 ${art.authorBot} 生成 · ${art.updatedAt}`,
-                    body: art.content,
-                  })}
-                  className="p-4 rounded-[14px] bg-[#1A1D24] hover:bg-[#222630] border border-white/[0.08] text-left flex flex-col gap-2 cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-[#DCE4F2]">
-                      <Sparkles size={12} style={{ color: accentColor }} />
-                      <span>{art.authorBot}</span>
-                    </span>
-                    <span className="text-[10.5px] text-zinc-400">{art.updatedAt}</span>
-                  </div>
-                  <div className="text-[13.5px] font-semibold text-[#E8ECF4]">{art.title}</div>
-                  <p className="text-[12px] text-zinc-400 line-clamp-2">{art.summary}</p>
-                </button>
-              ))}
-            </div>
+            spaceArtifacts.length === 0 ? (
+              <div className="py-12 text-center text-[12.5px] text-zinc-400">
+                当前空间暂无 AI 归档产物
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {spaceArtifacts.map(art => (
+                  <button
+                    key={art.id}
+                    type="button"
+                    onClick={() => setPreviewItem({
+                      title: art.title,
+                      subtitle: `由 ${art.authorBot} 生成 · ${art.updatedAt}`,
+                      body: art.content,
+                    })}
+                    className="p-4 rounded-[14px] bg-[#1A1D24] hover:bg-[#222630] border border-white/[0.08] text-left flex flex-col gap-2 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-[#DCE4F2]">
+                        <Sparkles size={12} style={{ color: accentColor }} />
+                        <span>{art.authorBot}</span>
+                      </span>
+                      <span className="text-[10.5px] text-zinc-400">{art.updatedAt}</span>
+                    </div>
+                    <div className="text-[13.5px] font-semibold text-[#E8ECF4]">{art.title}</div>
+                    <p className="text-[12px] text-zinc-400 line-clamp-2">{art.summary}</p>
+                  </button>
+                ))}
+              </div>
+            )
           )}
         </div>
 

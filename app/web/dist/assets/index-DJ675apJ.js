@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/layout-fetched--SD5vXfb.js","assets/measure-BEecpK6u.js","assets/drag-measure-DL-90CvT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/layout-fetched-Ce-Dwj8B.js","assets/measure-DyeEVUvv.js","assets/drag-measure-BOAvsHFF.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -17159,6 +17159,15 @@ async function parseP1ErrorResponse(res) {
       serverMessage = obj.message.trim();
     } else if (typeof obj.detail === "string" && obj.detail.trim()) {
       serverMessage = obj.detail.trim();
+    } else if (Array.isArray(obj.detail)) {
+      const parts = obj.detail.map((item) => {
+        if (typeof item === "string") return item.trim();
+        if (item && typeof item === "object" && "msg" in item) {
+          return String(item.msg ?? "").trim();
+        }
+        return "";
+      }).filter(Boolean);
+      if (parts.length > 0) serverMessage = parts.join("；");
     } else if (obj.detail && typeof obj.detail === "object" && "message" in obj.detail) {
       serverMessage = String(obj.detail.message ?? "");
     }
@@ -17180,15 +17189,44 @@ async function parseP1ErrorResponse(res) {
     rawBody
   });
 }
+function getP1ErrorMessage(err, fallback = "请求失败，请稍后重试") {
+  if (isP1ApiError(err)) {
+    return err.serverMessage || err.userHint || err.message || fallback;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim();
+  }
+  const text = typeof err === "string" ? err.trim() : "";
+  return text || fallback;
+}
 async function p1Request(path, init) {
   const headers = new Headers(init == null ? void 0 : init.headers);
-  if ((init == null ? void 0 : init.body) !== void 0 && !headers.has("Content-Type")) {
+  const isFormData = typeof FormData !== "undefined" && (init == null ? void 0 : init.body) instanceof FormData;
+  if ((init == null ? void 0 : init.body) !== void 0 && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const res = await fetch(`${P1_BASE}${path}`, {
-    ...init,
-    headers
-  });
+  let res;
+  try {
+    res = await fetch(`${P1_BASE}${path}`, {
+      ...init,
+      headers
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      throw err;
+    }
+    const rawMsg = err instanceof Error && err.message.trim() ? err.message.trim() : "网络连接异常，无法连接服务端";
+    throw new P1ApiError({
+      status: 0,
+      code: "network_error",
+      serverMessage: rawMsg,
+      userHint: rawMsg,
+      retryable: true
+    });
+  }
   if (!res.ok) {
     throw await parseP1ErrorResponse(res);
   }
@@ -17560,6 +17598,74 @@ function sanitizeP1ChatStreamRequest(req) {
     studioReq.bot_id = null;
   }
   return studioReq;
+}
+function searchP1(params) {
+  var _a;
+  const qs = new URLSearchParams();
+  const q = ((_a = params == null ? void 0 : params.q) == null ? void 0 : _a.trim()) ?? "";
+  if (q) {
+    qs.set("q", q);
+    if ((params == null ? void 0 : params.scope) && params.scope !== "all") {
+      qs.set("scope", params.scope);
+    }
+  }
+  const suffix2 = qs.toString() ? `?${qs.toString()}` : "";
+  return p1Request(`/search${suffix2}`, {
+    method: "GET",
+    signal: params == null ? void 0 : params.signal
+  });
+}
+function listP1Tasks(space, signal) {
+  const qs = new URLSearchParams({ space });
+  return p1Request(`/tasks?${qs.toString()}`, {
+    method: "GET",
+    signal
+  });
+}
+function createP1Task(payload) {
+  const body = {
+    space: payload.space,
+    title: payload.title
+  };
+  if (payload.description !== void 0) body.description = payload.description;
+  if (payload.project_id !== void 0) body.project_id = payload.project_id;
+  if (payload.auto_dispatch !== void 0) body.auto_dispatch = payload.auto_dispatch;
+  if (payload.cron_expr !== void 0) body.cron_expr = payload.cron_expr;
+  return p1Request("/tasks", {
+    method: "POST",
+    body: JSON.stringify(body)
+  });
+}
+function getP1Library(space, signal) {
+  const qs = new URLSearchParams({ space });
+  return p1Request(`/library?${qs.toString()}`, {
+    method: "GET",
+    signal
+  });
+}
+function createP1LibraryMount(payload) {
+  return p1Request("/library/mounts", {
+    method: "POST",
+    body: JSON.stringify({
+      space: payload.space,
+      path: payload.path
+    })
+  });
+}
+function reindexP1LibraryMount(mountId, space) {
+  const qs = new URLSearchParams({ space });
+  return p1Request(`/library/mounts/${seg(mountId)}/reindex?${qs.toString()}`, {
+    method: "POST"
+  });
+}
+function uploadP1LibraryFile(file, space) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("space", space);
+  return p1Request("/library/upload", {
+    method: "POST",
+    body: formData
+  });
 }
 const USE_MOCK = false;
 class ApiError extends Error {
@@ -20330,6 +20436,15 @@ const useChatStreamStore = create((set, get) => ({
       messages: { ...s.messages, [nextId]: [] }
     }));
     return nextId;
+  },
+  selectP1SessionId: (params) => {
+    const cleanSessionId = params.sessionId.trim();
+    if (!cleanSessionId) return;
+    const scopeKey = buildP1SessionScopeKey(params);
+    const nextMap = { ...get().p1SessionsByScope, [scopeKey]: cleanSessionId };
+    persistP1Sessions(nextMap);
+    set({ p1SessionsByScope: nextMap });
+    void get().loadSessionMessages(cleanSessionId, params.botId ?? void 0);
   },
   loadSessionQueue: async (sessionId) => {
     try {
@@ -28577,7 +28692,7 @@ const __vitePreload = function preload2(baseModule, deps, importerUrl) {
 const featureLoaders = {
   layout: {
     keys: ["layout"],
-    load: () => __vitePreload(() => import("./layout-fetched--SD5vXfb.js"), true ? __vite__mapDeps([0,1]) : void 0).then((m) => m.layout)
+    load: () => __vitePreload(() => import("./layout-fetched-Ce-Dwj8B.js"), true ? __vite__mapDeps([0,1]) : void 0).then((m) => m.layout)
   },
   drag: {
     keys: ["drag", "pan"],
@@ -28585,7 +28700,7 @@ const featureLoaders = {
      * A press made before the code arrives starts a drag once it does.
      */
     whileLoading: watchEarlyPresses,
-    load: () => __vitePreload(() => import("./drag-measure-DL-90CvT.js"), true ? __vite__mapDeps([2,1]) : void 0).then((m) => m.dragMeasure)
+    load: () => __vitePreload(() => import("./drag-measure-BOAvsHFF.js"), true ? __vite__mapDeps([2,1]) : void 0).then((m) => m.dragMeasure)
   }
 };
 const motion = /* @__PURE__ */ createMotionProxy(
@@ -29824,52 +29939,12 @@ const useSettingsStore = create((set, get) => ({
     }
   }
 }));
-const DEFAULT_AGENT_QUOTAS = [
-  {
-    id: "codex",
-    name: "GPT / Codex",
-    glyph: "G",
-    resetHint: "2h 18m 后重置",
-    billingType: "subscription",
-    fiveHourPct: 78,
-    weekPct: 64
-  },
-  {
-    id: "gemini",
-    name: "Gemini / Antigravity",
-    glyph: "✦",
-    resetHint: "3h 40m 后重置",
-    billingType: "subscription",
-    fiveHourPct: 86,
-    weekPct: 71
-  },
-  {
-    id: "claude",
-    name: "Claude",
-    glyph: "C",
-    resetHint: "4h 05m 后重置",
-    billingType: "subscription",
-    fiveHourPct: 54,
-    weekPct: 82
-  },
-  {
-    id: "deepseek",
-    name: "DeepSeek",
-    glyph: "D",
-    resetHint: "按量 API",
-    billingType: "api_balance",
-    balancePct: 44,
-    balanceText: "¥8.86"
-  },
-  {
-    id: "cursor",
-    name: "Cursor / 扩展",
-    glyph: "A",
-    resetHint: "每周一重置",
-    billingType: "subscription",
-    fiveHourPct: 92,
-    weekPct: 88
-  }
+const AGENT_QUOTA_PROVIDERS = [
+  { id: "codex", name: "GPT / Codex", glyph: "G", billingType: "subscription" },
+  { id: "gemini", name: "Gemini / Antigravity", glyph: "✦", billingType: "subscription" },
+  { id: "claude", name: "Claude", glyph: "C", billingType: "subscription" },
+  { id: "deepseek", name: "DeepSeek", glyph: "D", billingType: "api_balance" },
+  { id: "cursor", name: "Cursor / 扩展", glyph: "A", billingType: "subscription" }
 ];
 const SOFT_EASE = [0.16, 1, 0.3, 1];
 const SOFT_EXIT = [0.4, 0, 0.2, 1];
@@ -29879,21 +29954,6 @@ const ROW_SPRING = {
   damping: 34,
   mass: 0.65
 };
-function MonochromeQuotaBar({ pct }) {
-  const safePct = Math.max(4, Math.min(100, pct));
-  const isLow = pct < 20;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative h-[3.5px] w-full rounded-full bg-white/[0.08] overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-    "div",
-    {
-      className: "h-full rounded-full transition-[width] duration-300",
-      style: {
-        width: `${safePct}%`,
-        backgroundColor: isLow ? "#F4A261" : "#DCE4F2",
-        opacity: isLow ? 0.95 : 0.85
-      }
-    }
-  ) });
-}
 function AccountStatusPopover({
   open,
   pinned,
@@ -29901,7 +29961,6 @@ function AccountStatusPopover({
   onMouseLeave,
   onClose
 }) {
-  var _a;
   const openSettings = useStore((s) => s.openSettings);
   const setActiveView = useStore((s) => s.setActiveView);
   const profileName = useSettingsStore((s) => s.profileName);
@@ -29910,7 +29969,6 @@ function AccountStatusPopover({
   const setShortcutsModalOpen = useShellStore((s) => s.setShortcutsModalOpen);
   const [view, setView] = reactExports.useState("main");
   const [hoveredKey, setHoveredKey] = reactExports.useState(null);
-  const [refreshSpin, setRefreshSpin] = reactExports.useState(0);
   const cardRef = reactExports.useRef(null);
   reactExports.useEffect(() => {
     if (!open) {
@@ -29948,7 +30006,6 @@ function AccountStatusPopover({
       window.removeEventListener("keydown", onKey);
     };
   }, [open, pinned, view, onClose]);
-  const primarySummaryPct = ((_a = DEFAULT_AGENT_QUOTAS[1]) == null ? void 0 : _a.fiveHourPct) ?? 86;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(MotionConfig, { reducedMotion: "user", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: open && /* @__PURE__ */ jsxRuntimeExports.jsx(
     motion.div,
     {
@@ -30057,17 +30114,7 @@ function AccountStatusPopover({
                     /* @__PURE__ */ jsxRuntimeExports.jsx(ChartNoAxesColumn, { size: 14.5, strokeWidth: 1.75, className: "relative z-10 text-zinc-400 group-hover:text-[#DCE4F2] transition-colors shrink-0" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10 flex-1 text-[12.5px] text-zinc-200 group-hover:text-white transition-colors", children: "算力与用量" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative z-10 inline-flex items-center gap-1.5 shrink-0", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-6 h-[3.5px] rounded-full bg-white/[0.1] overflow-hidden inline-block", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                        "span",
-                        {
-                          className: "block h-full rounded-full bg-[#DCE4F2]/85",
-                          style: { width: `${primarySummaryPct}%` }
-                        }
-                      ) }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono tabular-nums text-zinc-400", children: [
-                        primarySummaryPct,
-                        "%"
-                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono text-zinc-500", children: "—" }),
                       /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { size: 13.5, className: "text-zinc-500 group-hover:text-zinc-300 transition-colors" })
                     ] })
                   ]
@@ -30249,61 +30296,44 @@ function AccountStatusPopover({
                 "button",
                 {
                   type: "button",
-                  "aria-label": "刷新额度",
-                  title: "刷新额度",
-                  onClick: () => setRefreshSpin((c) => c + 1),
-                  className: "w-6 h-6 rounded-[7px] flex items-center justify-center text-zinc-400 hover:text-[#DCE4F2] hover:bg-white/[0.06] transition-colors cursor-pointer",
-                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    motion.span,
-                    {
-                      animate: { rotate: refreshSpin * 360 },
-                      transition: { duration: 0.45, ease: SOFT_EASE },
-                      className: "inline-flex items-center justify-center",
-                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5 })
-                    }
-                  )
+                  disabled: true,
+                  "aria-label": "用量接入中",
+                  title: "实时用量接口接入中，暂不支持刷新",
+                  className: "w-6 h-6 rounded-[7px] flex items-center justify-center text-zinc-500 opacity-50 cursor-not-allowed",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(RefreshCw, { size: 12.5 })
                 }
               )
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "div",
               {
                 "data-account-quota-scroll": "true",
                 className: "max-h-[256px] overflow-y-auto px-3 py-2.5 skybot-thin-scroll flex flex-col gap-3",
-                children: DEFAULT_AGENT_QUOTAS.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-5 h-5 rounded-[6px] bg-white/[0.06] border border-white/[0.08] text-[#B8C0D0] text-[10px] font-semibold inline-flex items-center justify-center shrink-0 select-none", children: row.glyph }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-[#E8ECF4] truncate", children: row.name })
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-2.5 py-1.5 rounded-[8px] bg-white/[0.04] border border-white/[0.06] text-[11px] text-zinc-400", children: "实时用量接入中，当前暂未上报各模型剩余额度。" }),
+                  AGENT_QUOTA_PROVIDERS.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1.5", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-5 h-5 rounded-[6px] bg-white/[0.06] border border-white/[0.08] text-[#B8C0D0] text-[10px] font-semibold inline-flex items-center justify-center shrink-0 select-none", children: row.glyph }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] font-medium text-[#E8ECF4] truncate", children: row.name })
+                      ] }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-zinc-500 shrink-0", children: "用量接入中" })
                     ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-zinc-500 shrink-0 tabular-nums", children: row.resetHint })
-                  ] }),
-                  row.billingType === "subscription" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-2 gap-2.5 pl-[28px]", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-400 tabular-nums", children: [
+                    row.billingType === "subscription" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-2 gap-2.5 pl-[28px]", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-500", children: [
                         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "5h" }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-zinc-300", children: [
-                          row.fiveHourPct ?? 0,
-                          "%"
-                        ] })
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: "—" })
                       ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(MonochromeQuotaBar, { pct: row.fiveHourPct ?? 0 })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-400 tabular-nums", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-[10.5px] text-zinc-500", children: [
                         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "周" }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-zinc-300", children: [
-                          row.weekPct ?? 0,
-                          "%"
-                        ] })
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(MonochromeQuotaBar, { pct: row.weekPct ?? 0 })
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: "—" })
+                      ] })
+                    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between pl-[28px] text-[10.5px] text-zinc-500", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "按量余额" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: "—" })
                     ] })
-                  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5 pl-[28px]", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-w-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(MonochromeQuotaBar, { pct: row.balancePct ?? 0 }) }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] font-medium font-mono text-[#DCE4F2] shrink-0 tabular-nums", children: row.balanceText })
-                  ] })
-                ] }, row.id))
+                  ] }, row.id))
+                ]
               }
             ),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-1.5 py-1.5 border-t border-white/[0.07] bg-[#171B23]/70 flex flex-col gap-0.5", children: [
@@ -46409,41 +46439,25 @@ const SCOPE_TABS = [
   { id: "tasks", label: "事项" },
   { id: "library", label: "资料" }
 ];
-const FALLBACK_RECENT_ITEMS = [
-  {
-    id: "recent-flow-main",
-    space: "flow",
-    kind: "chat",
-    title: "随行助手 · 日常灵感与调研",
-    summary: "已整理今日阅读摘录与待办拆解草案，随时继续追问",
-    relativeTime: "13分钟前",
-    targetBotId: "skybot-flow"
-  },
-  {
-    id: "recent-studio-skybot",
-    space: "studio",
-    kind: "chat",
-    title: "Skybot 双空间前端重构 · 工程大管家",
-    summary: "完成三原境柔光配色、NavRail 流体拉伸开关与右侧停靠栏对齐",
-    relativeTime: "28分钟前"
-  },
-  {
-    id: "recent-task-review",
-    space: "studio",
-    kind: "task",
-    title: "核对 /api/p1/ 接口联调与构建验收",
-    summary: "待处理 · 包含 2 项自动化检测与前端构建产物自检",
-    relativeTime: "1小时前"
-  },
-  {
-    id: "recent-lib-arch",
-    space: "flow",
-    kind: "library",
-    title: "skybot 左侧侧边栏架构规范.md",
-    summary: "已挂载本地资料目录 · 支持对话内 @ 引用检索",
-    relativeTime: "2小时前"
-  }
-];
+function renderSafeHighlight(text) {
+  if (!text) return null;
+  const parts = text.split(/(<mark>[\s\S]*?<\/mark>)/gi);
+  if (parts.length === 1) return text;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: parts.map((part, idx) => {
+    const match = /^<mark>([\s\S]*?)<\/mark>$/i.exec(part);
+    if (match) {
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "mark",
+        {
+          className: "bg-[#DCE4F2]/25 text-[#DCE4F2] rounded px-0.5 font-medium",
+          children: match[1]
+        },
+        idx
+      );
+    }
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: part }, idx);
+  }) });
+}
 function highlightText(text, query) {
   const q = query.trim();
   if (!q) return text;
@@ -46454,6 +46468,25 @@ function highlightText(text, query) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("mark", { className: "bg-[#DCE4F2]/25 text-[#DCE4F2] rounded px-0.5 font-medium", children: text.slice(idx, idx + q.length) }),
     text.slice(idx + q.length)
   ] });
+}
+function mapSearchHit(raw) {
+  const base = raw;
+  const highlight = "highlight" in raw && typeof raw.highlight === "string" ? raw.highlight : void 0;
+  const snippet = "snippet" in raw && typeof raw.snippet === "string" ? raw.snippet : "";
+  const cleanSummary = highlight ? highlight.replace(/<\/?mark>/gi, "") : snippet;
+  return {
+    id: String(base.id ?? ""),
+    space: base.space === "studio" ? "studio" : "flow",
+    workspaceMode: base.workspace_mode === "studio" || base.workspace_mode === "flow" ? base.workspace_mode : null,
+    type: base.type === "task" || base.type === "library" ? base.type : "session",
+    title: String(base.title ?? "未命名结果"),
+    summary: cleanSummary,
+    highlight,
+    relativeTime: formatRelativeTime$1(typeof base.updated_at === "string" ? base.updated_at : void 0),
+    botId: typeof base.bot_id === "string" && base.bot_id.trim() ? base.bot_id.trim() : null,
+    projectId: typeof base.project_id === "string" && base.project_id.trim() ? base.project_id.trim() : null,
+    sessionId: typeof base.session_id === "string" && base.session_id.trim() ? base.session_id.trim() : null
+  };
 }
 function formatRelativeTime$1(iso) {
   if (!iso) return "刚刚";
@@ -46472,17 +46505,37 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
   const setWorkspaceMode = useStore((s) => s.setWorkspaceMode);
   const setActiveView = useStore((s) => s.setActiveView);
   const setSpaceTransition = useShellStore((s) => s.setSpaceTransition);
-  const flowBots = useP1WorkspaceStore((s) => s.flowBots);
-  const studioProjects = useP1WorkspaceStore((s) => s.studioProjects);
   const setSelectedFlowBotId = useP1WorkspaceStore((s) => s.setSelectedFlowBotId);
   const setSelectedStudioProjectId = useP1WorkspaceStore((s) => s.setSelectedStudioProjectId);
-  const inboxItems = useInboxStore((s) => s.items);
+  const setSelectedStudioBotId = useP1WorkspaceStore((s) => s.setSelectedStudioBotId);
+  const selectP1SessionId = useChatStreamStore((s) => s.selectP1SessionId);
   const [query, setQuery] = reactExports.useState("");
   const [scope, setScope] = reactExports.useState("all");
   const [cursor, setCursor] = reactExports.useState(0);
   const [remoteItems, setRemoteItems] = reactExports.useState([]);
+  const [recentItems, setRecentItems] = reactExports.useState([]);
   const [loading, setLoading] = reactExports.useState(false);
+  const [searchError, setSearchError] = reactExports.useState(null);
+  const [navNotice, setNavNotice] = reactExports.useState(null);
   const inputRef = reactExports.useRef(null);
+  const noticeTimerRef = reactExports.useRef(null);
+  function flashNavNotice(msg) {
+    setNavNotice(msg);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNavNotice((prev) => prev === msg ? null : prev);
+      noticeTimerRef.current = null;
+    }, 3200);
+  }
+  reactExports.useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
   reactExports.useEffect(() => {
     function onKey(e) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !e.shiftKey && !e.altKey) {
@@ -46502,6 +46555,7 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
     setScope("all");
     setCursor(0);
     setRemoteItems([]);
+    setSearchError(null);
     const t = window.setTimeout(() => {
       var _a;
       return (_a = inputRef.current) == null ? void 0 : _a.focus();
@@ -46511,122 +46565,112 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
   reactExports.useEffect(() => {
     if (!open) return;
     const q = query.trim();
-    if (!q) {
-      setRemoteItems([]);
-      setLoading(false);
-      return;
-    }
     const ctrl = new AbortController();
+    const delay = q ? 180 : 0;
     const timer = window.setTimeout(() => {
       setLoading(true);
-      const params = new URLSearchParams({ q, scope });
-      void fetch(`/api/p1/search?${params.toString()}`, { signal: ctrl.signal }).then(async (res) => {
-        if (!res.ok) return [];
-        const data = await res.json();
-        const list = Array.isArray(data == null ? void 0 : data.items) ? data.items : [];
-        return list.map((raw, idx) => ({
-          id: String(raw.id ?? `remote-${idx}`),
-          space: raw.space === "studio" ? "studio" : "flow",
-          kind: raw.kind === "task" ? "task" : raw.kind === "library" ? "library" : "chat",
-          title: String(raw.title ?? "未命名结果"),
-          summary: String(raw.snippet ?? raw.summary ?? ""),
-          relativeTime: formatRelativeTime$1(typeof raw.updated_at === "string" ? raw.updated_at : void 0),
-          targetBotId: typeof raw.bot_id === "string" ? raw.bot_id : void 0,
-          targetProjectId: typeof raw.project_id === "string" ? raw.project_id : void 0
-        }));
-      }).then((mapped) => {
-        if (!ctrl.signal.aborted) setRemoteItems(mapped);
-      }).catch(() => {
-        if (!ctrl.signal.aborted) setRemoteItems([]);
+      setSearchError(null);
+      void searchP1({ q: q || void 0, scope: q ? scope : void 0, signal: ctrl.signal }).then((data) => {
+        if (ctrl.signal.aborted) return;
+        if ("results" in data && Array.isArray(data.results)) {
+          setRemoteItems(data.results.map(mapSearchHit));
+        } else if ("recent_visits" in data && Array.isArray(data.recent_visits)) {
+          setRecentItems(data.recent_visits.map(mapSearchHit));
+        } else {
+          if (q) setRemoteItems([]);
+          else setRecentItems([]);
+        }
+      }).catch((err) => {
+        if (ctrl.signal.aborted) return;
+        if (q) setRemoteItems([]);
+        else setRecentItems([]);
+        setSearchError(getP1ErrorMessage(err, "搜索服务暂不可用"));
       }).finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
-    }, 180);
+    }, delay);
     return () => {
       window.clearTimeout(timer);
       ctrl.abort();
     };
   }, [open, query, scope]);
-  const localCorpus = reactExports.useMemo(() => {
-    const out = [];
-    for (const bot of flowBots) {
-      out.push({
-        id: `flow-bot:${bot.id}`,
-        space: "flow",
-        kind: "chat",
-        title: bot.name,
-        summary: bot.role || "Flow 随行助手 · 独立长期记忆",
-        relativeTime: "刚刚",
-        targetBotId: bot.id
-      });
-    }
-    for (const proj of studioProjects) {
-      out.push({
-        id: `studio-proj:${proj.project_id}`,
-        space: "studio",
-        kind: "chat",
-        title: proj.name,
-        summary: `工程目录 · ${proj.workspace_root}`,
-        relativeTime: "15分钟前",
-        targetProjectId: proj.project_id
-      });
-    }
-    for (const item of inboxItems.slice(0, 6)) {
-      out.push({
-        id: `task:${item.id}`,
-        space: item.project_id ? "studio" : "flow",
-        kind: "task",
-        title: item.title,
-        summary: item.body || "异步任务与待办事项",
-        relativeTime: formatRelativeTime$1(item.updated_at),
-        targetProjectId: item.project_id ?? void 0
-      });
-    }
-    if (out.length === 0) return FALLBACK_RECENT_ITEMS;
-    return out;
-  }, [flowBots, studioProjects, inboxItems]);
   const displayItems = reactExports.useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) {
-      return localCorpus.slice(0, 7);
+      return recentItems;
     }
-    const merged = [...remoteItems];
-    const existingIds = new Set(merged.map((m) => m.id));
-    for (const item of localCorpus) {
-      if (existingIds.has(item.id)) continue;
-      if (item.title.toLowerCase().includes(q) || item.summary.toLowerCase().includes(q)) {
-        merged.push(item);
-      }
-    }
-    return merged.filter((item) => {
+    return remoteItems.filter((item) => {
+      const targetSpace = item.workspaceMode ?? item.space;
       if (scope === "all") return true;
-      if (scope === "flow") return item.space === "flow";
-      if (scope === "studio") return item.space === "studio";
-      if (scope === "tasks") return item.kind === "task";
-      if (scope === "library") return item.kind === "library";
+      if (scope === "flow") return targetSpace === "flow";
+      if (scope === "studio") return targetSpace === "studio";
+      if (scope === "tasks") return item.type === "task";
+      if (scope === "library") return item.type === "library";
       return true;
     });
-  }, [query, scope, remoteItems, localCorpus]);
+  }, [query, scope, remoteItems, recentItems]);
   reactExports.useEffect(() => {
     setCursor((c) => Math.min(Math.max(0, c), Math.max(0, displayItems.length - 1)));
   }, [displayItems.length]);
   function handleSelect(item) {
-    if (item.space !== workspaceMode) {
-      setSpaceTransition(item.space === "studio" ? "down" : "up");
-      setWorkspaceMode(item.space);
+    const targetSpace = item.workspaceMode ?? item.space;
+    if (targetSpace !== workspaceMode) {
+      setSpaceTransition(targetSpace === "studio" ? "down" : "up");
+      setWorkspaceMode(targetSpace);
     }
-    if (item.kind === "task") {
-      setActiveView("tasks");
-    } else if (item.kind === "library") {
-      setActiveView("library");
-    } else {
-      if (item.space === "flow" && item.targetBotId) {
-        setSelectedFlowBotId(item.targetBotId);
+    if (item.type === "task") {
+      if (targetSpace === "studio" && item.projectId) {
+        setSelectedStudioProjectId(item.projectId);
       }
-      if (item.space === "studio" && item.targetProjectId) {
-        setSelectedStudioProjectId(item.targetProjectId);
+      setActiveView("tasks");
+      if (!item.id) {
+        flashNavNotice("该事项缺少定位标识，已切换到事项列表页");
+      }
+    } else if (item.type === "library") {
+      if (targetSpace === "studio" && item.projectId) {
+        setSelectedStudioProjectId(item.projectId);
+      }
+      setActiveView("library");
+      if (!item.id) {
+        flashNavNotice("该资料缺少定位标识，已切换到资料库列表页");
+      }
+    } else {
+      let hasLocator = false;
+      if (targetSpace === "flow") {
+        if (item.botId) {
+          setSelectedFlowBotId(item.botId);
+          hasLocator = true;
+        }
+        if (item.sessionId) {
+          selectP1SessionId({
+            workspaceMode: "flow",
+            botId: item.botId,
+            sessionId: item.sessionId
+          });
+          hasLocator = true;
+        }
+      } else {
+        if (item.projectId) {
+          setSelectedStudioProjectId(item.projectId);
+          hasLocator = true;
+          if (item.botId) {
+            setSelectedStudioBotId(item.projectId, item.botId);
+          }
+        }
+        if (item.sessionId) {
+          selectP1SessionId({
+            workspaceMode: "studio",
+            projectId: item.projectId,
+            botId: item.botId,
+            sessionId: item.sessionId
+          });
+          hasLocator = true;
+        }
       }
       setActiveView("chat");
+      if (!hasLocator) {
+        flashNavNotice(`该会话缺少具体定位信息，已切换到 ${targetSpace === "studio" ? "Studio" : "Flow"} 对话列表`);
+      }
     }
     setOpen(false);
   }
@@ -46643,286 +46687,295 @@ const CommandPalette = reactExports.memo(function CommandPalette2() {
     }
   }
   const hasQuery = query.trim().length > 0;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(MotionConfig, { reducedMotion: "user", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: open && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    motion.div,
-    {
-      "data-command-palette": "true",
-      initial: { opacity: 0 },
-      animate: { opacity: 1 },
-      exit: { opacity: 0 },
-      transition: { duration: 0.22, ease: SOFT_EASE_EXIT },
-      className: "fixed inset-0 z-[100] flex items-start justify-center pt-[12vh]",
-      onMouseDown: (e) => {
-        if (e.target === e.currentTarget) setOpen(false);
-      },
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          motion.div,
-          {
-            initial: { opacity: 0 },
-            animate: { opacity: 1 },
-            exit: { opacity: 0 },
-            transition: { duration: 0.24, ease: SOFT_EASE_OUT },
-            className: "absolute inset-0 bg-black/45 backdrop-blur-[5px]",
-            "aria-hidden": "true",
-            onMouseDown: () => setOpen(false)
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          motion.div,
-          {
-            role: "dialog",
-            "aria-modal": "true",
-            "aria-label": "全局搜索",
-            initial: { opacity: 0, y: -14, scale: 0.965, filter: "blur(6px)" },
-            animate: {
-              opacity: 1,
-              y: 0,
-              scale: 1,
-              filter: "blur(0px)",
-              transition: {
-                duration: 0.27,
-                ease: SOFT_EASE_OUT
-              }
-            },
-            exit: {
-              opacity: 0,
-              y: -8,
-              scale: 0.975,
-              filter: "blur(4px)",
-              transition: {
-                duration: 0.19,
-                ease: SOFT_EASE_EXIT
-              }
-            },
-            style: {
-              width: "100%",
-              maxWidth: 560,
-              boxShadow: "0 26px 70px rgba(0,0,0,0.72), 0 0 0 1px rgba(255,255,255,0.04), inset 0 1px 0 rgba(255,255,255,0.1)"
-            },
-            className: "relative mx-4 rounded-[16px] bg-[#222630]/95 backdrop-blur-2xl border border-white/[0.11] overflow-hidden text-[#E8ECF4]",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.08]", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  motion.span,
-                  {
-                    animate: loading ? { opacity: [0.55, 1, 0.55], scale: [1, 1.06, 1] } : { opacity: 1, scale: 1 },
-                    transition: loading ? { duration: 1.1, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 },
-                    className: "text-[#DCE4F2] shrink-0 flex items-center justify-center",
-                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size: 16 })
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "input",
-                  {
-                    ref: inputRef,
-                    type: "text",
-                    value: query,
-                    onChange: (e) => {
-                      setQuery(e.target.value);
-                      setCursor(0);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(MotionConfig, { reducedMotion: "user", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: open && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      motion.div,
+      {
+        "data-command-palette": "true",
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { duration: 0.22, ease: SOFT_EASE_EXIT },
+        className: "fixed inset-0 z-[100] flex items-start justify-center pt-[12vh]",
+        onMouseDown: (e) => {
+          if (e.target === e.currentTarget) setOpen(false);
+        },
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            motion.div,
+            {
+              initial: { opacity: 0 },
+              animate: { opacity: 1 },
+              exit: { opacity: 0 },
+              transition: { duration: 0.24, ease: SOFT_EASE_OUT },
+              className: "absolute inset-0 bg-black/45 backdrop-blur-[5px]",
+              "aria-hidden": "true",
+              onMouseDown: () => setOpen(false)
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            motion.div,
+            {
+              role: "dialog",
+              "aria-modal": "true",
+              "aria-label": "全局搜索",
+              initial: { opacity: 0, y: -14, scale: 0.965, filter: "blur(6px)" },
+              animate: {
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                filter: "blur(0px)",
+                transition: {
+                  duration: 0.27,
+                  ease: SOFT_EASE_OUT
+                }
+              },
+              exit: {
+                opacity: 0,
+                y: -8,
+                scale: 0.975,
+                filter: "blur(4px)",
+                transition: {
+                  duration: 0.19,
+                  ease: SOFT_EASE_EXIT
+                }
+              },
+              style: {
+                width: "100%",
+                maxWidth: 560,
+                boxShadow: "0 26px 70px rgba(0,0,0,0.72), 0 0 0 1px rgba(255,255,255,0.04), inset 0 1px 0 rgba(255,255,255,0.1)"
+              },
+              className: "relative mx-4 rounded-[16px] bg-[#222630]/95 backdrop-blur-2xl border border-white/[0.11] overflow-hidden text-[#E8ECF4]",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.08]", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.span,
+                    {
+                      animate: loading ? { opacity: [0.55, 1, 0.55], scale: [1, 1.06, 1] } : { opacity: 1, scale: 1 },
+                      transition: loading ? { duration: 1.1, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 },
+                      className: "text-[#DCE4F2] shrink-0 flex items-center justify-center",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Search, { size: 16 })
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "input",
+                    {
+                      ref: inputRef,
+                      type: "text",
+                      value: query,
+                      onChange: (e) => {
+                        setQuery(e.target.value);
+                        setCursor(0);
+                      },
+                      onKeyDown: handleKeyDown,
+                      placeholder: "跨 Flow 与 Studio 检索对话、事项与资料…",
+                      className: "flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: query && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.button,
+                    {
+                      initial: { opacity: 0, scale: 0.78, rotate: -25 },
+                      animate: { opacity: 1, scale: 1, rotate: 0 },
+                      exit: { opacity: 0, scale: 0.78, rotate: 25 },
+                      whileHover: { scale: 1.08 },
+                      whileTap: { scale: 0.9 },
+                      transition: { duration: 0.16, ease: SOFT_EASE_OUT },
+                      type: "button",
+                      onClick: () => {
+                        var _a;
+                        setQuery("");
+                        (_a = inputRef.current) == null ? void 0 : _a.focus();
+                      },
+                      className: "p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer",
+                      "aria-label": "清空输入",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 14 })
                     },
-                    onKeyDown: handleKeyDown,
-                    placeholder: "跨 Flow 与 Studio 检索对话、事项与资料…",
-                    className: "flex-1 bg-transparent text-[13.5px] text-[#E8ECF4] placeholder:text-zinc-400 outline-none"
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: query && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  motion.button,
-                  {
-                    initial: { opacity: 0, scale: 0.78, rotate: -25 },
-                    animate: { opacity: 1, scale: 1, rotate: 0 },
-                    exit: { opacity: 0, scale: 0.78, rotate: 25 },
-                    whileHover: { scale: 1.08 },
-                    whileTap: { scale: 0.9 },
-                    transition: { duration: 0.16, ease: SOFT_EASE_OUT },
-                    type: "button",
-                    onClick: () => {
-                      var _a;
-                      setQuery("");
-                      (_a = inputRef.current) == null ? void 0 : _a.focus();
-                    },
-                    className: "p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors cursor-pointer",
-                    "aria-label": "清空输入",
-                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 14 })
-                  },
-                  "clear-query"
-                ) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  motion.button,
-                  {
-                    whileHover: { scale: 1.04 },
-                    whileTap: { scale: 0.93 },
-                    transition: { duration: 0.14 },
-                    type: "button",
-                    onClick: () => setOpen(false),
-                    "aria-label": "关闭全局搜索",
-                    title: "关闭 (Esc)",
-                    className: "px-1.5 py-0.5 rounded bg-[#1A1D24] border border-white/[0.1] hover:border-white/[0.2] hover:text-zinc-200 text-[10.5px] font-mono text-zinc-400 transition-colors cursor-pointer",
-                    children: "Esc"
-                  }
-                )
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { initial: false, children: hasQuery && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                motion.div,
-                {
-                  initial: { height: 0, opacity: 0 },
-                  animate: { height: "auto", opacity: 1 },
-                  exit: { height: 0, opacity: 0 },
-                  transition: { duration: 0.2, ease: SOFT_EASE_OUT },
-                  className: "overflow-hidden border-b border-white/[0.07] bg-[#1A1D24]/70",
-                  children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 flex items-center gap-1.5 overflow-x-auto", children: [
-                    SCOPE_TABS.map((tab) => {
-                      const active = scope === tab.id;
-                      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                        motion.button,
-                        {
-                          whileTap: { scale: 0.95 },
-                          type: "button",
-                          onClick: () => {
-                            setScope(tab.id);
-                            setCursor(0);
-                          },
-                          className: `relative px-2.5 py-1 rounded-full text-[11.5px] transition-colors cursor-pointer shrink-0 ${active ? "text-[#DCE4F2] font-medium" : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"}`,
-                          children: [
-                            active && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                              motion.span,
-                              {
-                                layoutId: "cmd-scope-active-pill",
-                                transition: FLUID_HIGHLIGHT_SPRING,
-                                "aria-hidden": "true",
-                                className: "pointer-events-none absolute inset-0 rounded-full bg-[#DCE4F2]/[0.15] border border-[#DCE4F2]/35"
-                              }
-                            ),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10", children: tab.label })
-                          ]
-                        },
-                        tab.id
-                      );
-                    }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: loading && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      motion.span,
-                      {
-                        initial: { opacity: 0 },
-                        animate: { opacity: 1 },
-                        exit: { opacity: 0 },
-                        transition: { duration: 0.16 },
-                        className: "ml-auto text-[11px] text-zinc-400",
-                        children: "检索中…"
-                      }
-                    ) })
-                  ] })
-                },
-                "scope-tabs-bar"
-              ) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-[400px] overflow-y-auto py-2 skybot-thin-scroll", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-1 text-[11px] font-medium text-zinc-400 flex items-center justify-between", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: hasQuery ? "匹配结果" : "最近访问" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tabular-nums text-[10.5px]", children: [
-                    displayItems.length,
-                    " 条"
-                  ] })
+                    "clear-query"
+                  ) }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.button,
+                    {
+                      whileHover: { scale: 1.04 },
+                      whileTap: { scale: 0.93 },
+                      transition: { duration: 0.14 },
+                      type: "button",
+                      onClick: () => setOpen(false),
+                      "aria-label": "关闭全局搜索",
+                      title: "关闭 (Esc)",
+                      className: "px-1.5 py-0.5 rounded bg-[#1A1D24] border border-white/[0.1] hover:border-white/[0.2] hover:text-zinc-200 text-[10.5px] font-mono text-zinc-400 transition-colors cursor-pointer",
+                      children: "Esc"
+                    }
+                  )
                 ] }),
-                displayItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { initial: false, children: hasQuery && /* @__PURE__ */ jsxRuntimeExports.jsx(
                   motion.div,
                   {
-                    initial: { opacity: 0, y: 4 },
-                    animate: { opacity: 1, y: 0 },
+                    initial: { height: 0, opacity: 0 },
+                    animate: { height: "auto", opacity: 1 },
+                    exit: { height: 0, opacity: 0 },
                     transition: { duration: 0.2, ease: SOFT_EASE_OUT },
-                    className: "px-4 py-10 text-center text-[12.5px] text-zinc-400",
-                    children: [
-                      "未找到与「",
-                      query,
-                      "」匹配的对话、事项或资料"
-                    ]
-                  }
-                ) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "listbox", className: "px-2 flex flex-col gap-0.5", children: displayItems.map((item, idx) => {
-                  const selected = idx === cursor;
-                  const isStudio = item.space === "studio";
-                  const badgeColor = isStudio ? "#8CC8FF" : "#8CE0C3";
-                  const badgeBg = isStudio ? "rgba(140, 200, 255, 0.14)" : "rgba(140, 224, 195, 0.14)";
-                  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    motion.li,
-                    {
-                      role: "option",
-                      "aria-selected": selected,
-                      initial: { opacity: 0, y: 5 },
-                      animate: { opacity: 1, y: 0 },
-                      transition: {
-                        duration: 0.22,
-                        ease: SOFT_EASE_OUT,
-                        delay: Math.min(idx * 0.018, 0.11)
-                      },
-                      whileTap: { scale: 0.988 },
-                      onMouseEnter: () => setCursor(idx),
-                      onClick: () => handleSelect(item),
-                      className: "relative flex items-center gap-3 px-2.5 py-2 rounded-[10px] cursor-pointer",
-                      children: [
-                        selected && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          motion.span,
+                    className: "overflow-hidden border-b border-white/[0.07] bg-[#1A1D24]/70",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 flex items-center gap-1.5 overflow-x-auto", children: [
+                      SCOPE_TABS.map((tab) => {
+                        const active = scope === tab.id;
+                        return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                          motion.button,
                           {
-                            layoutId: "cmd-result-active-bg",
-                            transition: FLUID_HIGHLIGHT_SPRING,
-                            "aria-hidden": "true",
-                            className: "pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.085] border border-white/[0.06]"
-                          }
-                        ),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          "span",
-                          {
-                            style: { color: badgeColor, backgroundColor: badgeBg, borderColor: `${badgeColor}40` },
-                            className: `relative z-10 w-7 h-7 rounded-[8px] border flex items-center justify-center shrink-0 transition-transform duration-150 ${selected ? "scale-[1.04]" : ""}`,
-                            title: isStudio ? "Studio 工程舱" : "Flow 随行空间",
-                            children: item.kind === "task" ? /* @__PURE__ */ jsxRuntimeExports.jsx(SquareCheckBig, { size: 13.5 }) : item.kind === "library" ? /* @__PURE__ */ jsxRuntimeExports.jsx(BookMarked, { size: 13.5 }) : isStudio ? /* @__PURE__ */ jsxRuntimeExports.jsx(StudioPrecisionCubeIcon, { size: 14 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FlowTwinSparkIcon, { size: 14 })
-                          }
-                        ),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-10 flex-1 min-w-0", children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium text-[#E8ECF4] truncate", children: highlightText(item.title, query) }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx(
-                              "span",
-                              {
-                                style: { color: badgeColor, backgroundColor: badgeBg },
-                                className: "px-1.5 py-0.2 rounded text-[9.5px] font-medium shrink-0",
-                                children: isStudio ? "Studio" : "Flow"
-                              }
-                            )
-                          ] }),
-                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11.5px] text-zinc-400 truncate mt-0.5 flex items-center gap-1", children: [
-                            item.kind === "chat" && /* @__PURE__ */ jsxRuntimeExports.jsx(MessageSquare, { size: 10.5, className: "shrink-0 text-zinc-400" }),
-                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: highlightText(item.summary, query) })
-                          ] })
-                        ] }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative z-10 text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums", children: [
-                          /* @__PURE__ */ jsxRuntimeExports.jsx(Clock, { size: 10.5 }),
-                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: item.relativeTime })
-                        ] })
-                      ]
-                    },
-                    item.id
-                  );
-                }) })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 border-t border-white/[0.08] bg-[#1A1D24]/80 flex items-center justify-between text-[11px] text-zinc-400", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "px-1 rounded bg-[#222630] border border-white/[0.1] font-mono", children: "↑↓" }),
-                    " 移动"
+                            whileTap: { scale: 0.95 },
+                            type: "button",
+                            onClick: () => {
+                              setScope(tab.id);
+                              setCursor(0);
+                            },
+                            className: `relative px-2.5 py-1 rounded-full text-[11.5px] transition-colors cursor-pointer shrink-0 ${active ? "text-[#DCE4F2] font-medium" : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"}`,
+                            children: [
+                              active && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                motion.span,
+                                {
+                                  layoutId: "cmd-scope-active-pill",
+                                  transition: FLUID_HIGHLIGHT_SPRING,
+                                  "aria-hidden": "true",
+                                  className: "pointer-events-none absolute inset-0 rounded-full bg-[#DCE4F2]/[0.15] border border-[#DCE4F2]/35"
+                                }
+                              ),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "relative z-10", children: tab.label })
+                            ]
+                          },
+                          tab.id
+                        );
+                      }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(AnimatePresence, { children: loading && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        motion.span,
+                        {
+                          initial: { opacity: 0 },
+                          animate: { opacity: 1 },
+                          exit: { opacity: 0 },
+                          transition: { duration: 0.16 },
+                          className: "ml-auto text-[11px] text-zinc-400",
+                          children: "检索中…"
+                        }
+                      ) })
+                    ] })
+                  },
+                  "scope-tabs-bar"
+                ) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-h-[400px] overflow-y-auto py-2 skybot-thin-scroll", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-1 text-[11px] font-medium text-zinc-400 flex items-center justify-between", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: hasQuery ? "匹配结果" : "最近访问" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "tabular-nums text-[10.5px]", children: [
+                      displayItems.length,
+                      " 条"
+                    ] })
                   ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "px-1 rounded bg-[#222630] border border-white/[0.1] font-mono", children: "Enter" }),
-                    " 直达目标"
-                  ] })
+                  searchError ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-8 text-center text-[12.5px] text-rose-300 flex flex-col items-center gap-1.5", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(CircleAlert, { size: 16, className: "text-rose-400" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: searchError })
+                  ] }) : displayItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    motion.div,
+                    {
+                      initial: { opacity: 0, y: 4 },
+                      animate: { opacity: 1, y: 0 },
+                      transition: { duration: 0.2, ease: SOFT_EASE_OUT },
+                      className: "px-4 py-10 text-center text-[12.5px] text-zinc-400",
+                      children: loading ? "检索中…" : hasQuery ? `未找到与「${query}」匹配的对话、事项或资料` : "暂无最近访问记录"
+                    }
+                  ) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "listbox", className: "px-2 flex flex-col gap-0.5", children: displayItems.map((item, idx) => {
+                    const selected = idx === cursor;
+                    const isStudio = (item.workspaceMode ?? item.space) === "studio";
+                    const badgeColor = isStudio ? "#8CC8FF" : "#8CE0C3";
+                    const badgeBg = isStudio ? "rgba(140, 200, 255, 0.14)" : "rgba(140, 224, 195, 0.14)";
+                    return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      motion.li,
+                      {
+                        role: "option",
+                        "aria-selected": selected,
+                        initial: { opacity: 0, y: 5 },
+                        animate: { opacity: 1, y: 0 },
+                        transition: {
+                          duration: 0.22,
+                          ease: SOFT_EASE_OUT,
+                          delay: Math.min(idx * 0.018, 0.11)
+                        },
+                        whileTap: { scale: 0.988 },
+                        onMouseEnter: () => setCursor(idx),
+                        onClick: () => handleSelect(item),
+                        className: "relative flex items-center gap-3 px-2.5 py-2 rounded-[10px] cursor-pointer",
+                        children: [
+                          selected && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            motion.span,
+                            {
+                              layoutId: "cmd-result-active-bg",
+                              transition: FLUID_HIGHLIGHT_SPRING,
+                              "aria-hidden": "true",
+                              className: "pointer-events-none absolute inset-0 rounded-[10px] bg-white/[0.085] border border-white/[0.06]"
+                            }
+                          ),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            "span",
+                            {
+                              style: { color: badgeColor, backgroundColor: badgeBg, borderColor: `${badgeColor}40` },
+                              className: `relative z-10 w-7 h-7 rounded-[8px] border flex items-center justify-center shrink-0 transition-transform duration-150 ${selected ? "scale-[1.04]" : ""}`,
+                              title: isStudio ? "Studio 工程舱" : "Flow 随行空间",
+                              children: item.type === "task" ? /* @__PURE__ */ jsxRuntimeExports.jsx(SquareCheckBig, { size: 13.5 }) : item.type === "library" ? /* @__PURE__ */ jsxRuntimeExports.jsx(BookMarked, { size: 13.5 }) : isStudio ? /* @__PURE__ */ jsxRuntimeExports.jsx(StudioPrecisionCubeIcon, { size: 14 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(FlowTwinSparkIcon, { size: 14 })
+                            }
+                          ),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-10 flex-1 min-w-0", children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 min-w-0", children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12.5px] font-medium text-[#E8ECF4] truncate", children: highlightText(item.title, query) }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                "span",
+                                {
+                                  style: { color: badgeColor, backgroundColor: badgeBg },
+                                  className: "px-1.5 py-0.2 rounded text-[9.5px] font-medium shrink-0",
+                                  children: isStudio ? "Studio" : "Flow"
+                                }
+                              )
+                            ] }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11.5px] text-zinc-400 truncate mt-0.5 flex items-center gap-1", children: [
+                              item.type === "session" && /* @__PURE__ */ jsxRuntimeExports.jsx(MessageSquare, { size: 10.5, className: "shrink-0 text-zinc-400" }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: hasQuery && item.highlight ? renderSafeHighlight(item.highlight) : item.summary || "—" })
+                            ] })
+                          ] }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative z-10 text-[10.5px] text-zinc-400 inline-flex items-center gap-1 shrink-0 tabular-nums", children: [
+                            /* @__PURE__ */ jsxRuntimeExports.jsx(Clock, { size: 10.5 }),
+                            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: item.relativeTime })
+                          ] })
+                        ]
+                      },
+                      `${item.type}-${item.id}-${idx}`
+                    );
+                  }) })
                 ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "自动切换所属空间" })
-              ] })
-            ]
-          }
-        )
-      ]
-    },
-    "command-palette-root"
-  ) }) });
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-2 border-t border-white/[0.08] bg-[#1A1D24]/80 flex items-center justify-between text-[11px] text-zinc-400", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "px-1 rounded bg-[#222630] border border-white/[0.1] font-mono", children: "↑↓" }),
+                      " 移动"
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "px-1 rounded bg-[#222630] border border-white/[0.1] font-mono", children: "Enter" }),
+                      " 直达目标"
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "自动切换所属空间" })
+                ] })
+              ]
+            }
+          )
+        ]
+      },
+      "command-palette-root"
+    ) }),
+    navNotice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "div",
+      {
+        role: "status",
+        className: "fixed bottom-5 left-1/2 -translate-x-1/2 z-[105] px-3.5 py-2 rounded-[10px] bg-[#222630]/95 border border-white/[0.12] text-[12px] text-[#DCE4F2] shadow-lg",
+        children: navNotice
+      }
+    )
+  ] });
 });
 function statusDot(status) {
   if (status === "online") return "bg-[#10B981]";
@@ -50531,6 +50584,15 @@ function P1AdaptiveComposer({
   const [pendingAttachments, setPendingAttachments] = reactExports.useState([]);
   const [uploading, setUploading] = reactExports.useState(false);
   const [uploadErr, setUploadErr] = reactExports.useState(null);
+  const [compactNotice, setCompactNotice] = reactExports.useState(null);
+  const compactTimerRef = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    return () => {
+      if (compactTimerRef.current !== null) {
+        window.clearTimeout(compactTimerRef.current);
+      }
+    };
+  }, []);
   const textareaRef = reactExports.useRef(null);
   const imageInputRef = reactExports.useRef(null);
   const fileInputRef = reactExports.useRef(null);
@@ -50549,51 +50611,81 @@ function P1AdaptiveComposer({
     const usedTokens = (contextMetrics == null ? void 0 : contextMetrics.usedTokens) ?? contextUsedTokens;
     const ctxUsed = Math.min(1, Math.max(0, usedTokens / limitTokens));
     const effectivePerm = permOverride || projectPermission || "accept-edits";
-    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-p1-composer": "true", "data-composer-mode": "studio", "data-studio-bf01cd7-composer": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ChatComposer,
-      {
-        studioTheme: true,
-        hideEmoji: true,
-        running,
-        disabled,
-        ctxUsed,
-        contextMetrics,
-        compacting: false,
-        onCompress: () => {
-          if (!running && !disabled) onSend("/compact");
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-p1-composer": "true", "data-composer-mode": "studio", "data-studio-bf01cd7-composer": "true", children: [
+      compactNotice && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          role: "status",
+          className: "mx-4 mb-1.5 px-3 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1] text-[11.5px] text-[#DCE4F2] flex items-center justify-between gap-2",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: compactNotice }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: () => setCompactNotice(null),
+                "aria-label": "关闭提示",
+                className: "text-zinc-400 hover:text-zinc-200 cursor-pointer",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 12 })
+              }
+            )
+          ]
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ChatComposer,
+        {
+          studioTheme: true,
+          hideEmoji: true,
+          running,
+          disabled,
+          ctxUsed,
+          contextMetrics,
+          compacting: false,
+          onCompress: () => {
+            const msg = "上下文压缩将在后续接入";
+            setCompactNotice(msg);
+            if (compactTimerRef.current !== null) {
+              window.clearTimeout(compactTimerRef.current);
+            }
+            compactTimerRef.current = window.setTimeout(() => {
+              setCompactNotice((prev) => prev === msg ? null : prev);
+              compactTimerRef.current = null;
+            }, 3e3);
+          },
+          onClear: onClearSession,
+          isSingleChat: true,
+          liveModels: models,
+          globalApiModels: globalApiModels ?? models,
+          botProvider,
+          selectedModel: modelOverride || null,
+          sessionOverride: {
+            channel: null,
+            cliAgent: null,
+            modelId: modelOverride || null,
+            reasoningEffort
+          },
+          onModelChange: (id2) => onModelChange(id2 ?? ""),
+          onSessionOverrideChange: (patch) => {
+            if (patch.modelId !== void 0) {
+              onModelChange(patch.modelId ?? "");
+            }
+            if (patch.reasoningEffort !== void 0 && patch.reasoningEffort !== null) {
+              onReasoningEffortChange(patch.reasoningEffort);
+            }
+          },
+          onResetSessionOverride: () => {
+            onModelChange("");
+            onReasoningEffortChange("medium");
+          },
+          permissionMode: toChatPermissionMode(effectivePerm),
+          onPermissionModeChange: (mode) => onPermChange(fromChatPermissionMode(mode)),
+          onSend,
+          onStop
         },
-        onClear: onClearSession,
-        isSingleChat: true,
-        liveModels: models,
-        globalApiModels: globalApiModels ?? models,
-        botProvider,
-        selectedModel: modelOverride || null,
-        sessionOverride: {
-          channel: null,
-          cliAgent: null,
-          modelId: modelOverride || null,
-          reasoningEffort
-        },
-        onModelChange: (id2) => onModelChange(id2 ?? ""),
-        onSessionOverrideChange: (patch) => {
-          if (patch.modelId !== void 0) {
-            onModelChange(patch.modelId ?? "");
-          }
-          if (patch.reasoningEffort !== void 0 && patch.reasoningEffort !== null) {
-            onReasoningEffortChange(patch.reasoningEffort);
-          }
-        },
-        onResetSessionOverride: () => {
-          onModelChange("");
-          onReasoningEffortChange("medium");
-        },
-        permissionMode: toChatPermissionMode(effectivePerm),
-        onPermissionModeChange: (mode) => onPermChange(fromChatPermissionMode(mode)),
-        onSend,
-        onStop
-      },
-      scopeKey
-    ) });
+        scopeKey
+      )
+    ] });
   }
   function insertTextAtCursor(snippet) {
     const el = textareaRef.current;
@@ -55848,13 +55940,19 @@ function AccountTab() {
   const profileName = useSettingsStore((s) => s.profileName);
   const profileEmail = useSettingsStore((s) => s.profileEmail);
   const accountId = useSettingsStore((s) => s.accountId);
-  const passkeysCount = useSettingsStore((s) => s.passkeysCount);
   const linkedAccounts = useSettingsStore((s) => s.linkedAccounts);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
-  const toggleLinkedAccount = useSettingsStore((s) => s.toggleLinkedAccount);
   const [editingName, setEditingName] = reactExports.useState(false);
   const [draftName, setDraftName] = reactExports.useState(profileName);
   const [copied, setCopied] = reactExports.useState(false);
+  const [unsupportedNotice, setUnsupportedNotice] = reactExports.useState(null);
+  function showUnsupportedNotice() {
+    const msg = "单机版暂未接入云账号与通行密钥";
+    setUnsupportedNotice(msg);
+    window.setTimeout(() => {
+      setUnsupportedNotice((prev) => prev === msg ? null : prev);
+    }, 3e3);
+  }
   function handleSaveName() {
     const trimmed = draftName.trim();
     if (trimmed) {
@@ -55951,40 +56049,41 @@ function AccountTab() {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Fingerprint, { size: 15, className: "text-[#9CA3AF]" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13.5px] font-medium text-[#F3F4F6]", children: "通行密钥" }),
-          passkeysCount > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] px-1.5 py-0.5 rounded bg-white/[0.08] text-[#D1D5DB]", children: [
-            "已添加 ",
-            passkeysCount,
-            " 个"
-          ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#8B92A0]", children: "暂未接入" })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-[#8B92A0] mt-1", children: "登录时按一下指纹或面容，确认是你本人。" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] text-[#8B92A0] mt-1", children: "单机版暂未接入云账号与通行密钥。" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         MiraButton,
         {
           variant: "primary",
-          onClick: () => updateSettings({ passkeysCount: passkeysCount + 1 }),
+          onClick: showUnsupportedNotice,
           children: "添加通行密钥"
         }
       )
     ] }),
+    unsupportedNotice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "div",
+      {
+        role: "status",
+        className: "px-4 py-2.5 rounded-[10px] bg-white/[0.05] border border-white/[0.1] text-[12px] text-[#DCE4F2]",
+        children: unsupportedNotice
+      }
+    ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(MiraSectionTitle, { title: "已关联的账户", subtitle: "用于后续跨工具通知与仓库联动（当前为本地占位状态）" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(MiraSectionTitle, { title: "已关联的账户", subtitle: "单机版暂未接入云账号与外部账户绑定" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(MiraCard, { className: "divide-y divide-white/[0.06] overflow-hidden", children: linkedAccounts.map((acc) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-3 px-5 py-3.5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#D1D5DB]", children: iconForAccount(acc.id) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] text-[#E5E7EB] font-medium", children: acc.name }),
-            acc.connected && acc.handle && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11.5px] text-[#8B92A0]", children: acc.handle })
-          ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] text-[#E5E7EB] font-medium", children: acc.name }) })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
-            onClick: () => toggleLinkedAccount(acc.id),
-            className: `text-[12px] px-2.5 py-1 rounded-[7px] border transition-colors cursor-pointer ${acc.connected ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-[#282C34] border-white/[0.08] text-[#9CA3AF] hover:text-[#F3F4F6]"}`,
-            children: acc.connected ? "已关联" : "未关联"
+            onClick: showUnsupportedNotice,
+            className: "text-[12px] px-2.5 py-1 rounded-[7px] border bg-[#282C34] border-white/[0.08] text-[#9CA3AF] hover:text-[#F3F4F6] transition-colors cursor-pointer",
+            children: "暂未接入"
           }
         )
       ] }, acc.id)) })
@@ -56197,11 +56296,11 @@ function AppearanceTab() {
                 {
                   type: "button",
                   disabled: true,
-                  title: "后续版本开放展示项定制",
+                  title: "暂未开放",
                   className: "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] bg-[#282C34] border border-white/[0.06] text-[11.5px] text-[#8B92A0] opacity-70 cursor-not-allowed",
                   children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx(SlidersHorizontal, { size: 12 }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "展示项定制 · 即将支持" })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "展示项定制 · 暂未开放" })
                   ]
                 }
               ),
@@ -57520,62 +57619,6 @@ function mapApiTaskToLocal(task) {
     steps
   };
 }
-const DEFAULT_LOCAL_TASKS = [
-  {
-    id: "task-flow-1",
-    space: "flow",
-    title: "每日早间 AI 产品与开源生态简报",
-    summary: "自动抓取重点关注频道与技术博客，汇总成 3 分钟精读卡片",
-    status: "in_progress",
-    dispatched: true,
-    assignee: "随行助手",
-    recurrence: "daily",
-    createdAt: "今天 08:30",
-    steps: [
-      { id: "s1", title: "采集订阅源与热榜", agentName: "情报员", agentInitials: "情", agentColor: "#8CE0C3", status: "done" },
-      { id: "s2", title: "提炼核心观点与对比", agentName: "随行助手", agentInitials: "随", agentColor: "#9D8CFF", status: "running" },
-      { id: "s3", title: "沉淀至资料库 AI 产物", agentName: "归档助手", agentInitials: "归", agentColor: "#DCE4F2", status: "pending" }
-    ]
-  },
-  {
-    id: "task-flow-2",
-    space: "flow",
-    title: "整理本月个人学习目标与里程碑复盘",
-    summary: "结合近两周聊天记录，输出可执行的下周学习清单",
-    status: "fyi",
-    dispatched: false,
-    assignee: "个人备忘",
-    recurrence: "weekly",
-    createdAt: "昨天"
-  },
-  {
-    id: "task-studio-1",
-    space: "studio",
-    title: "第二阶段 NavRail 流体开关与双空间架构联调",
-    summary: "拆解为视觉规范落地、交互动画验证与生产构建自检 3 个节点",
-    status: "in_progress",
-    dispatched: true,
-    assignee: "紫璃",
-    recurrence: "none",
-    createdAt: "25分钟前",
-    steps: [
-      { id: "st1", title: "接口前缀与数据结构核查", agentName: "蓝汐", agentInitials: "蓝", agentColor: "#4EA8DE", status: "done" },
-      { id: "st2", title: "全站外壳与 NavRail 重构", agentName: "紫璃", agentInitials: "紫", agentColor: "#9D8CFF", status: "running" },
-      { id: "st3", title: "端到端回归与发布验收", agentName: "白珑", agentInitials: "白", agentColor: "#8CC8FF", status: "pending" }
-    ]
-  },
-  {
-    id: "task-studio-2",
-    space: "studio",
-    title: "审批：更新工作区依赖并执行前端生产构建",
-    summary: "需要你确认是否放行 npm run build 与本地受控提交",
-    status: "needs_you",
-    dispatched: true,
-    assignee: "工程大管家",
-    recurrence: "none",
-    createdAt: "12分钟前"
-  }
-];
 const STATUS_TABS = [
   { id: "all", label: "全部" },
   { id: "needs_you", label: "待处理" },
@@ -57604,22 +57647,22 @@ function TasksHubPage({
   const [submitting, setSubmitting] = reactExports.useState(false);
   const [statusFilter, setStatusFilter] = reactExports.useState("all");
   const [viewMode, setViewMode] = reactExports.useState("list");
-  const [localTasks, setLocalTasks] = reactExports.useState(DEFAULT_LOCAL_TASKS);
+  const [localTasks, setLocalTasks] = reactExports.useState([]);
   const [replyDrafts, setReplyDrafts] = reactExports.useState({});
   const [toastMsg, setToastMsg] = reactExports.useState(null);
+  const [errorMsg, setErrorMsg] = reactExports.useState(null);
   const isStudio = workspaceMode === "studio";
   const accentColor = isStudio ? "#8CC8FF" : "#8CE0C3";
   const accentBg = isStudio ? "rgba(140, 200, 255, 0.14)" : "rgba(140, 224, 195, 0.14)";
   const activeProject = studioProjects.find((p) => p.project_id === selectedStudioProjectId) ?? studioProjects[0] ?? null;
   const fetchTasks = reactExports.useCallback(async (space) => {
     try {
-      const res = await fetch(`/api/p1/tasks?space=${encodeURIComponent(space)}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!Array.isArray(data.items)) return;
-      const mapped = data.items.map(mapApiTaskToLocal);
+      const data = await listP1Tasks(space);
+      const mapped = Array.isArray(data.items) ? data.items.map(mapApiTaskToLocal) : [];
       setLocalTasks((prev) => [...mapped, ...prev.filter((t) => t.space !== space)]);
-    } catch {
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(getP1ErrorMessage(err, "加载事项列表失败"));
     }
   }, []);
   reactExports.useEffect(() => {
@@ -57633,44 +57676,22 @@ function TasksHubPage({
     const clean = draftTitle.trim();
     if (!clean || submitting) return;
     setSubmitting(true);
-    let createdFromApi = null;
+    setErrorMsg(null);
     try {
-      const res = await fetch("/api/p1/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: clean,
-          space: workspaceMode,
-          project_id: isStudio ? (activeProject == null ? void 0 : activeProject.project_id) ?? null : null,
-          auto_dispatch: autoDispatch
-        })
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        createdFromApi = mapApiTaskToLocal(saved);
-      }
-    } catch {
-    } finally {
-      const created = createdFromApi ?? {
-        id: `local-${Date.now()}`,
-        space: workspaceMode,
+      const saved = await createP1Task({
         title: clean,
-        summary: autoDispatch ? isStudio ? "已自动派发给工程大管家后台拆解执行" : "已自动派发给随行助手后台执行" : "已保存为个人备忘事项",
-        status: autoDispatch ? "in_progress" : "fyi",
-        dispatched: autoDispatch,
-        assignee: autoDispatch ? isStudio ? "工程大管家" : "随行助手" : "个人备忘",
-        recurrence: "none",
-        createdAt: "刚刚",
-        steps: autoDispatch ? [
-          { id: "n1", title: "理解需求与上下文", agentName: isStudio ? "工程大管家" : "随行助手", agentInitials: isStudio ? "管" : "随", agentColor: accentColor, status: "done" },
-          { id: "n2", title: "后台执行与产物生成", agentName: isStudio ? "紫璃" : "随行助手", agentInitials: isStudio ? "紫" : "随", agentColor: "#9D8CFF", status: "running" },
-          { id: "n3", title: "回传结果等待验收", agentName: "Skyron", agentInitials: "S", agentColor: "#DCE4F2", status: "pending" }
-        ] : void 0
-      };
+        space: workspaceMode,
+        project_id: isStudio ? (activeProject == null ? void 0 : activeProject.project_id) ?? null : null,
+        auto_dispatch: autoDispatch
+      });
+      const created = mapApiTaskToLocal(saved);
       setLocalTasks((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
       setDraftTitle("");
-      setSubmitting(false);
       flashToast(autoDispatch ? "已派发给助手后台执行" : "已保存为个人备忘");
+    } catch (err) {
+      setErrorMsg(getP1ErrorMessage(err, autoDispatch ? "派发执行失败，请稍后重试" : "保存备忘失败，请稍后重试"));
+    } finally {
+      setSubmitting(false);
     }
   }
   const spaceInboxItems = reactExports.useMemo(() => {
@@ -57808,7 +57829,30 @@ function TasksHubPage({
               /* @__PURE__ */ jsxRuntimeExports.jsx(Sparkles, { size: 12 }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: toastMsg })
             ] })
-          ] })
+          ] }),
+          errorMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "div",
+            {
+              role: "alert",
+              className: "flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-rose-500/10 border border-rose-500/30 text-[12px] text-rose-200",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(CircleAlert, { size: 14, className: "text-rose-300 shrink-0" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: errorMsg })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setErrorMsg(null),
+                    "aria-label": "关闭错误提示",
+                    className: "p-0.5 rounded text-rose-300 hover:text-rose-100 cursor-pointer shrink-0",
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 })
+                  }
+                )
+              ]
+            }
+          )
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 min-h-0 overflow-y-auto px-6 py-4 flex flex-col gap-3", children: viewMode === "panorama" ? panoramaTasks.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "my-auto text-center py-12 text-zinc-400 text-[13px]", children: "当前空间暂无带拆解节点的复杂任务，可在上方输入需求并点击「派发执行」生成任务全景链。" }) : panoramaTasks.map((task) => {
           var _a;
@@ -58110,74 +58154,17 @@ function mapArtifactDoc(doc, space) {
 （该产物已持久化在本地资料库，可在对话中直接 @ 引用。）`
   };
 }
-const INITIAL_MOUNTS = [
-  {
-    id: "m-flow-1",
-    space: "flow",
-    name: "个人学习与读书笔记",
-    path: "D:\\Notes\\Personal",
-    filesCount: 42,
-    lastIndexed: "10分钟前"
-  },
-  {
-    id: "m-studio-1",
-    space: "studio",
-    name: "Skybot 架构与开发文档 (docs/)",
-    path: "D:\\Develop\\UnSky-Agent\\skybot-agent\\docs",
-    filesCount: 18,
-    lastIndexed: "刚刚"
-  }
-];
-const INITIAL_MATERIALS = [
-  {
-    id: "doc-flow-1",
-    space: "flow",
-    name: "LLM-Agent-设计模式精读.pdf",
-    ext: "PDF",
-    sizeLabel: "2.4 MB",
-    uploadedAt: "昨天",
-    preview: "收录多 Agent 协作架构、Tool Use 与长期记忆分层策略的核心摘要，支持在 Flow 对话中使用 @资料 直接引用。"
-  },
-  {
-    id: "doc-studio-1",
-    space: "studio",
-    name: "skybot左侧侧边栏架构规范.md",
-    ext: "MD",
-    sizeLabel: "48 KB",
-    uploadedAt: "1小时前",
-    preview: "定义三原境柔光色彩体系（柔雾月白 / 浅溪薄荷青 / 晴空冰雾蓝）、最左侧 56px NavRail 与双空间竖向流体拉伸开关参数。"
-  }
-];
-const INITIAL_ARTIFACTS = [
-  {
-    id: "art-flow-1",
-    space: "flow",
-    title: "2026 Q4 个人前端进阶路线与实战复盘",
-    authorBot: "随行助手",
-    updatedAt: "今天 14:20",
-    summary: "结合 React 19、Tailwind CSS 4 与微交互动画实践整理的阶段总结。",
-    content: "# 2026 Q4 个人前端进阶路线\n\n1. 组件状态分层：Zustand 持久化与服务端乐观同步。\n2. 动效克制原则：优先 GPU transform/opacity，避免主容器 3D 透视破坏 fixed 浮层。\n3. 暗色护眼体系：深炭灰底阶搭配同明度低饱和柔光点缀。"
-  },
-  {
-    id: "art-studio-1",
-    space: "studio",
-    title: "Skybot P1 双空间接口契约与联调清单",
-    authorBot: "紫璃",
-    updatedAt: "今天 18:45",
-    summary: "梳理 /api/p1/settings、/api/p1/shell-state、/api/p1/search 与 /api/p1/tasks 的前后端对齐方案。",
-    content: "# Skybot P1 接口契约清单\n\n- `GET/PUT /api/p1/settings`：全局设置中心持久化\n- `GET/PUT /api/p1/shell-state`：导航栏钉选顺序、免打扰与默认主控快切\n- `GET /api/p1/search`：跨 Flow / Studio 全局搜索\n- `POST /api/p1/library/mounts`：本地目录增量索引刷新"
-  }
-];
 function LibraryPage() {
   const workspaceMode = useStore((s) => s.workspaceMode);
   const studioProjects = useP1WorkspaceStore((s) => s.studioProjects);
   const selectedStudioProjectId = useP1WorkspaceStore((s) => s.selectedStudioProjectId);
   const [activeTab, setActiveTab] = reactExports.useState("mounts");
-  const [mounts, setMounts] = reactExports.useState(INITIAL_MOUNTS);
-  const [materials, setMaterials] = reactExports.useState(INITIAL_MATERIALS);
-  const [artifacts, setArtifacts] = reactExports.useState(INITIAL_ARTIFACTS);
+  const [mounts, setMounts] = reactExports.useState([]);
+  const [materials, setMaterials] = reactExports.useState([]);
+  const [artifacts, setArtifacts] = reactExports.useState([]);
   const [manualPath, setManualPath] = reactExports.useState("");
   const [dragOver, setDragOver] = reactExports.useState(false);
+  const [errorMsg, setErrorMsg] = reactExports.useState(null);
   const [previewItem, setPreviewItem] = reactExports.useState(null);
   const fileInputRef = reactExports.useRef(null);
   const isStudio = workspaceMode === "studio";
@@ -58186,9 +58173,7 @@ function LibraryPage() {
   const activeProject = studioProjects.find((p) => p.project_id === selectedStudioProjectId) ?? studioProjects[0] ?? null;
   const fetchLibrary = reactExports.useCallback(async (space) => {
     try {
-      const res = await fetch(`/api/p1/library?space=${encodeURIComponent(space)}`);
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await getP1Library(space);
       const apiMounts = Array.isArray(data.mounts) ? data.mounts : [];
       const apiItems = Array.isArray(data.items) ? data.items : [];
       const mountDocs = apiItems.filter((it) => it.category === "mount");
@@ -58210,7 +58195,9 @@ function LibraryPage() {
       setMounts((prev) => [...mappedMounts, ...prev.filter((m) => m.space !== space)]);
       setMaterials((prev) => [...mappedMaterials, ...prev.filter((d) => d.space !== space)]);
       setArtifacts((prev) => [...mappedArtifacts, ...prev.filter((a) => a.space !== space)]);
-    } catch {
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(getP1ErrorMessage(err, "加载资料库失败"));
     }
   }, []);
   reactExports.useEffect(() => {
@@ -58222,6 +58209,7 @@ function LibraryPage() {
   async function mountDirectory(pathStr, customName) {
     const cleanPath = pathStr.trim();
     if (!cleanPath) return;
+    setErrorMsg(null);
     const leaf = customName || extractLeafName(cleanPath);
     const tempId = `m-${Date.now()}`;
     setMounts((prev) => [
@@ -58238,32 +58226,21 @@ function LibraryPage() {
     ]);
     setManualPath("");
     try {
-      const res = await fetch("/api/p1/library/mounts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          space: workspaceMode,
-          path: cleanPath
-        })
+      const created = await createP1LibraryMount({
+        space: workspaceMode,
+        path: cleanPath
       });
-      if (res.ok) {
-        const created = await res.json();
-        setMounts((prev) => {
-          const withoutDup = prev.filter((m) => m.id !== created.id);
-          return withoutDup.map(
-            (m) => m.id === tempId ? { ...m, id: created.id, path: created.path, name: customName || extractLeafName(created.path), syncing: false, lastIndexed: "刚刚" } : m
-          );
-        });
-        await fetchLibrary(workspaceMode);
-        return;
-      }
-      setMounts((prev) => prev.map(
-        (m) => m.id === tempId ? { ...m, syncing: false, lastIndexed: "挂载未生效" } : m
-      ));
-    } catch {
-      setMounts((prev) => prev.map(
-        (m) => m.id === tempId ? { ...m, syncing: false, lastIndexed: "本地暂存" } : m
-      ));
+      setMounts((prev) => {
+        const withoutDup = prev.filter((m) => m.id !== created.id);
+        return withoutDup.map(
+          (m) => m.id === tempId ? { ...m, id: created.id, path: created.path, name: customName || extractLeafName(created.path), syncing: false, lastIndexed: "刚刚" } : m
+        );
+      });
+      await fetchLibrary(workspaceMode);
+    } catch (err) {
+      setMounts((prev) => prev.filter((m) => m.id !== tempId));
+      setManualPath(cleanPath);
+      setErrorMsg(getP1ErrorMessage(err, "挂载目录失败，请检查路径是否存在且在允许范围内"));
     }
   }
   async function handlePickMountFolder() {
@@ -58276,54 +58253,32 @@ function LibraryPage() {
     }
   }
   async function handleReindex(id2) {
+    setErrorMsg(null);
     setMounts((prev) => prev.map((m) => m.id === id2 ? { ...m, syncing: true } : m));
     try {
-      const res = await fetch(
-        `/api/p1/library/mounts/${encodeURIComponent(id2)}/reindex?space=${encodeURIComponent(workspaceMode)}`,
-        { method: "POST" }
-      );
-      if (res.ok) {
-        await fetchLibrary(workspaceMode);
-        return;
-      }
-    } catch {
+      await reindexP1LibraryMount(id2, workspaceMode);
+      await fetchLibrary(workspaceMode);
+    } catch (err) {
+      setMounts((prev) => prev.map((m) => m.id === id2 ? { ...m, syncing: false } : m));
+      setErrorMsg(getP1ErrorMessage(err, "重新索引失败，请检查挂载目录状态"));
     }
-    setMounts((prev) => prev.map((m) => m.id === id2 ? { ...m, syncing: false, lastIndexed: "刚刚" } : m));
   }
   async function ingestFiles(fileList) {
-    var _a;
     if (!fileList || fileList.length === 0) return;
+    setErrorMsg(null);
     const files = Array.from(fileList);
+    const errors = [];
     for (const file of files) {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("space", workspaceMode);
-      let uploadedDoc = null;
       try {
-        const res = await fetch("/api/p1/library/upload", {
-          method: "POST",
-          body: formData
-        });
-        if (res.ok) {
-          const saved = await res.json();
-          uploadedDoc = mapUploadDoc(saved, workspaceMode);
-        }
-      } catch {
+        const saved = await uploadP1LibraryFile(file, workspaceMode);
+        const finalDoc = mapUploadDoc(saved, workspaceMode);
+        setMaterials((prev) => [finalDoc, ...prev.filter((d) => d.id !== finalDoc.id)]);
+      } catch (err) {
+        errors.push(`${file.name}：${getP1ErrorMessage(err, "上传失败")}`);
       }
-      if (!uploadedDoc) {
-        const ext = ((_a = file.name.split(".").pop()) == null ? void 0 : _a.toUpperCase()) || "FILE";
-        uploadedDoc = {
-          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          space: workspaceMode,
-          name: file.name,
-          ext,
-          sizeLabel: formatBytes(file.size),
-          uploadedAt: "刚刚",
-          preview: `已导入本地参考素材「${file.name}」，支持在当前空间对话中通过 @资料 引用。`
-        };
-      }
-      const finalDoc = uploadedDoc;
-      setMaterials((prev) => [finalDoc, ...prev.filter((d) => d.id !== finalDoc.id)]);
+    }
+    if (errors.length > 0) {
+      setErrorMsg(`文件上传失败：${errors.join("；")}`);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -58367,6 +58322,29 @@ function LibraryPage() {
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-h-0 flex overflow-hidden", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0 overflow-y-auto px-6 py-5 flex flex-col gap-4", children: [
+            errorMsg && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "div",
+              {
+                role: "alert",
+                className: "flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-rose-500/10 border border-rose-500/30 text-[12px] text-rose-200",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(CircleAlert, { size: 14, className: "text-rose-300 shrink-0" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: errorMsg })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => setErrorMsg(null),
+                      "aria-label": "关闭错误提示",
+                      className: "p-0.5 rounded text-rose-300 hover:text-rose-100 cursor-pointer shrink-0",
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(X, { size: 13 })
+                    }
+                  )
+                ]
+              }
+            ),
             activeTab === "mounts" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -58413,7 +58391,7 @@ function LibraryPage() {
                   }
                 )
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 lg:grid-cols-2 gap-3", children: spaceMounts.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              spaceMounts.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-12 text-center text-[12.5px] text-zinc-400", children: "当前空间暂无本地挂载目录" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 lg:grid-cols-2 gap-3", children: spaceMounts.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
                 "div",
                 {
                   className: "p-4 rounded-[14px] bg-[#1A1D24] border border-white/[0.08] flex flex-col gap-2",
@@ -58495,7 +58473,7 @@ function LibraryPage() {
                   ]
                 }
               ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-2", children: spaceMaterials.map((doc) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              spaceMaterials.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-10 text-center text-[12.5px] text-zinc-400", children: "当前空间暂无已上传参考素材" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-2", children: spaceMaterials.map((doc) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
                 "button",
                 {
                   type: "button",
@@ -58519,7 +58497,7 @@ function LibraryPage() {
                 doc.id
               )) })
             ] }),
-            activeTab === "artifacts" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 lg:grid-cols-2 gap-3", children: spaceArtifacts.map((art) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            activeTab === "artifacts" && (spaceArtifacts.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "py-12 text-center text-[12.5px] text-zinc-400", children: "当前空间暂无 AI 归档产物" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 lg:grid-cols-2 gap-3", children: spaceArtifacts.map((art) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
               {
                 type: "button",
@@ -58542,7 +58520,7 @@ function LibraryPage() {
                 ]
               },
               art.id
-            )) })
+            )) }))
           ] }),
           previewItem && /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: "w-[340px] shrink-0 border-l border-white/[0.08] bg-[#1A1D24] flex flex-col min-h-0", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "px-4 py-3 border-b border-white/[0.08] flex items-start justify-between gap-2", children: [
@@ -58691,88 +58669,23 @@ function AgentDirectoryPage() {
     }) })
   ] });
 }
-const INITIAL_ARCHIVE = [
-  { id: "ar-1", category: "chat", title: "P0 早期架构头脑风暴会话", space: "flow", archivedAt: "3天前" },
-  { id: "ar-2", category: "task", title: "旧版侧边栏轮盘交互预研任务", space: "studio", archivedAt: "2天前" },
-  { id: "ar-3", category: "doc", title: "草稿-第一版接口字段对照表.md", space: "studio", archivedAt: "1天前" }
-];
 function ArchiveTrashPage() {
-  const [items, setItems] = reactExports.useState(INITIAL_ARCHIVE);
-  const [notice, setNotice] = reactExports.useState(null);
-  function handleRestore(item) {
-    setItems((prev) => prev.filter((x) => x.id !== item.id));
-    setNotice(`已撤销归档并恢复「${item.title}」到原空间`);
-  }
-  function handlePurge(item) {
-    setItems((prev) => prev.filter((x) => x.id !== item.id));
-    setNotice(`已彻底清理「${item.title}」`);
-  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 min-w-0 min-h-0 flex flex-col bg-[#121418] text-[#E8ECF4] pt-11 overflow-hidden", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "px-6 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-4 shrink-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2.5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-8 h-8 rounded-[10px] bg-[#DCE4F2]/[0.12] text-[#DCE4F2] flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Archive, { size: 16 }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-[15px] font-semibold", children: "归档与回收站" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[11.5px] text-zinc-400", children: "已归档会话、清理事项与移除文档保留 30 天，可随时一键恢复" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[11.5px] text-zinc-400", children: "集中查看与恢复已归档会话、事项与文档" })
         ] })
       ] }),
-      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11.5px] text-[#8CE0C3]", children: notice })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-zinc-400", children: "下一阶段接入" })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto p-6 flex flex-col gap-2.5", children: items.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "my-auto text-center text-[13px] text-zinc-400 py-14", children: "归档与回收站当前为空" }) : items.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
-      {
-        className: "p-3.5 rounded-[12px] bg-[#1A1D24] border border-white/[0.08] flex items-center justify-between gap-3",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] text-zinc-300", children: item.category === "chat" ? "会话" : item.category === "task" ? "事项" : "资料" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "span",
-                {
-                  className: "text-[10px] font-medium",
-                  style: { color: item.space === "studio" ? "#8CC8FF" : "#8CE0C3" },
-                  children: item.space === "studio" ? "Studio" : "Flow"
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[13px] font-medium truncate", children: item.title })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11px] text-zinc-400 mt-0.5", children: [
-              "归档于 ",
-              item.archivedAt
-            ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 shrink-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                title: "撤销归档",
-                "aria-label": "撤销归档",
-                onClick: () => handleRestore(item),
-                className: "h-7 px-2.5 rounded-lg bg-[#DCE4F2]/[0.12] hover:bg-[#DCE4F2]/[0.2] text-[#DCE4F2] text-[11.5px] inline-flex items-center gap-1 cursor-pointer",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { size: 11.5 }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "撤销归档" })
-                ]
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                onClick: () => handlePurge(item),
-                className: "h-7 px-2.5 rounded-lg bg-white/[0.04] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-200 text-[11.5px] inline-flex items-center gap-1 cursor-pointer",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Trash2, { size: 11.5 }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "清除" })
-                ]
-              }
-            )
-          ] })
-        ]
-      },
-      item.id
-    )) })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1 overflow-y-auto p-6 flex flex-col items-center justify-center text-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-10 h-10 rounded-[12px] bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-zinc-400", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Archive, { size: 18 }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13.5px] font-medium text-[#E8ECF4]", children: "归档与回收站当前为空" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-zinc-400 max-w-[360px]", children: "P1 会话归档与恢复（含撤销归档）将在下一阶段接入" })
+    ] })
   ] });
 }
 const SIDEBAR_MIN = 220;

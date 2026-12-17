@@ -243,11 +243,11 @@ export function AppearanceTab() {
             <button
               type="button"
               disabled
-              title="后续版本开放展示项定制"
+              title="暂未开放"
               className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] bg-[#282C34] border border-white/[0.06] text-[11.5px] text-[#8B92A0] opacity-70 cursor-not-allowed"
             >
               <SlidersHorizontal size={12} />
-              <span>展示项定制 · 即将支持</span>
+              <span>展示项定制 · 暂未开放</span>
             </button>
             <MiraSegmented
               ariaLabel="灵动岛显隐"

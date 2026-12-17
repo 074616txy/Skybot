@@ -98,6 +98,16 @@ export function P1AdaptiveComposer({
   const [pendingAttachments, setPendingAttachments] = useState<UploadedAttachmentItem[]>([])
   const [uploading, setUploading] = useState(false)
   const [uploadErr, setUploadErr] = useState<string | null>(null)
+  const [compactNotice, setCompactNotice] = useState<string | null>(null)
+  const compactTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (compactTimerRef.current !== null) {
+        window.clearTimeout(compactTimerRef.current)
+      }
+    }
+  }, [])
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -124,6 +134,22 @@ export function P1AdaptiveComposer({
 
     return (
       <div data-p1-composer="true" data-composer-mode="studio" data-studio-bf01cd7-composer="true">
+        {compactNotice && (
+          <div
+            role="status"
+            className="mx-4 mb-1.5 px-3 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1] text-[11.5px] text-[#DCE4F2] flex items-center justify-between gap-2"
+          >
+            <span>{compactNotice}</span>
+            <button
+              type="button"
+              onClick={() => setCompactNotice(null)}
+              aria-label="关闭提示"
+              className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        )}
         <ChatComposer
           key={scopeKey}
           studioTheme={true}
@@ -134,7 +160,15 @@ export function P1AdaptiveComposer({
           contextMetrics={contextMetrics}
           compacting={false}
           onCompress={() => {
-            if (!running && !disabled) onSend('/compact')
+            const msg = '上下文压缩将在后续接入'
+            setCompactNotice(msg)
+            if (compactTimerRef.current !== null) {
+              window.clearTimeout(compactTimerRef.current)
+            }
+            compactTimerRef.current = window.setTimeout(() => {
+              setCompactNotice(prev => (prev === msg ? null : prev))
+              compactTimerRef.current = null
+            }, 3000)
           }}
           onClear={onClearSession}
           isSingleChat={true}

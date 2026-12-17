@@ -16,9 +16,18 @@ import type {
   P1GroupUpdateRequest,
   P1GroupView,
   P1IdListResponse,
+  P1LibraryDocument,
+  P1LibraryMount,
+  P1LibraryMountCreateRequest,
+  P1LibraryResponse,
   P1ProjectCreateRequest,
   P1ProjectUpdateRequest,
   P1ProjectView,
+  P1SearchResponse,
+  P1SearchScope,
+  P1TaskCreateRequest,
+  P1TaskRecord,
+  P1TasksResponse,
   P1TextView,
   P1TextWriteRequest,
   P1TopicListResponse,
@@ -212,6 +221,17 @@ export async function parseP1ErrorResponse(res: Response): Promise<P1ApiError> {
       serverMessage = obj.message.trim()
     } else if (typeof obj.detail === 'string' && obj.detail.trim()) {
       serverMessage = obj.detail.trim()
+    } else if (Array.isArray(obj.detail)) {
+      const parts = obj.detail
+        .map(item => {
+          if (typeof item === 'string') return item.trim()
+          if (item && typeof item === 'object' && 'msg' in item) {
+            return String((item as { msg: unknown }).msg ?? '').trim()
+          }
+          return ''
+        })
+        .filter(Boolean)
+      if (parts.length > 0) serverMessage = parts.join('；')
     } else if (obj.detail && typeof obj.detail === 'object' && 'message' in obj.detail) {
       serverMessage = String((obj.detail as { message: unknown }).message ?? '')
     }
@@ -236,18 +256,50 @@ export async function parseP1ErrorResponse(res: Response): Promise<P1ApiError> {
   })
 }
 
+export function getP1ErrorMessage(err: unknown, fallback = '请求失败，请稍后重试'): string {
+  if (isP1ApiError(err)) {
+    return err.serverMessage || err.userHint || err.message || fallback
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.trim()
+  }
+  const text = typeof err === 'string' ? err.trim() : ''
+  return text || fallback
+}
+
 async function p1Request<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
   const headers = new Headers(init?.headers)
-  if (init?.body !== undefined && !headers.has('Content-Type')) {
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData
+  if (init?.body !== undefined && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const res = await fetch(`${P1_BASE}${path}`, {
-    ...init,
-    headers,
-  })
+  let res: Response
+  try {
+    res = await fetch(`${P1_BASE}${path}`, {
+      ...init,
+      headers,
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err
+    }
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err
+    }
+    const rawMsg = err instanceof Error && err.message.trim()
+      ? err.message.trim()
+      : '网络连接异常，无法连接服务端'
+    throw new P1ApiError({
+      status: 0,
+      code: 'network_error',
+      serverMessage: rawMsg,
+      userHint: rawMsg,
+      retryable: true,
+    })
+  }
   if (!res.ok) {
     throw await parseP1ErrorResponse(res)
   }
@@ -957,4 +1009,105 @@ export function sanitizeP1ChatStreamRequest(req: ChatStreamRequest): P1ChatStrea
     studioReq.bot_id = null
   }
   return studioReq
+}
+
+// ── Workstation APIs: Search / Tasks / Library (P3-00) ──────────────────────
+
+/** GET /api/p1/search (with q -> { results }, without q -> { recent_visits }) */
+export function searchP1(params?: {
+  q?: string
+  scope?: P1SearchScope
+  signal?: AbortSignal
+}): Promise<P1SearchResponse> {
+  const qs = new URLSearchParams()
+  const q = params?.q?.trim() ?? ''
+  if (q) {
+    qs.set('q', q)
+    if (params?.scope && params.scope !== 'all') {
+      qs.set('scope', params.scope)
+    }
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return p1Request<P1SearchResponse>(`/search${suffix}`, {
+    method: 'GET',
+    signal: params?.signal,
+  })
+}
+
+/** GET /api/p1/tasks?space=flow|studio */
+export function listP1Tasks(
+  space: P1WorkspaceMode,
+  signal?: AbortSignal,
+): Promise<P1TasksResponse> {
+  const qs = new URLSearchParams({ space })
+  return p1Request<P1TasksResponse>(`/tasks?${qs.toString()}`, {
+    method: 'GET',
+    signal,
+  })
+}
+
+/** POST /api/p1/tasks */
+export function createP1Task(payload: P1TaskCreateRequest): Promise<P1TaskRecord> {
+  const body: P1TaskCreateRequest = {
+    space: payload.space,
+    title: payload.title,
+  }
+  if (payload.description !== undefined) body.description = payload.description
+  if (payload.project_id !== undefined) body.project_id = payload.project_id
+  if (payload.auto_dispatch !== undefined) body.auto_dispatch = payload.auto_dispatch
+  if (payload.cron_expr !== undefined) body.cron_expr = payload.cron_expr
+  return p1Request<P1TaskRecord>('/tasks', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/** GET /api/p1/library?space=flow|studio */
+export function getP1Library(
+  space: P1WorkspaceMode,
+  signal?: AbortSignal,
+): Promise<P1LibraryResponse> {
+  const qs = new URLSearchParams({ space })
+  return p1Request<P1LibraryResponse>(`/library?${qs.toString()}`, {
+    method: 'GET',
+    signal,
+  })
+}
+
+/** POST /api/p1/library/mounts */
+export function createP1LibraryMount(
+  payload: P1LibraryMountCreateRequest,
+): Promise<P1LibraryMount> {
+  return p1Request<P1LibraryMount>('/library/mounts', {
+    method: 'POST',
+    body: JSON.stringify({
+      space: payload.space,
+      path: payload.path,
+    }),
+  })
+}
+
+/** POST /api/p1/library/mounts/{mount_id}/reindex?space=flow|studio */
+export function reindexP1LibraryMount(
+  mountId: string,
+  space: P1WorkspaceMode,
+): Promise<unknown> {
+  const qs = new URLSearchParams({ space })
+  return p1Request<unknown>(`/library/mounts/${seg(mountId)}/reindex?${qs.toString()}`, {
+    method: 'POST',
+  })
+}
+
+/** POST /api/p1/library/upload */
+export function uploadP1LibraryFile(
+  file: File,
+  space: P1WorkspaceMode,
+): Promise<P1LibraryDocument> {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('space', space)
+  return p1Request<P1LibraryDocument>('/library/upload', {
+    method: 'POST',
+    body: formData,
+  })
 }

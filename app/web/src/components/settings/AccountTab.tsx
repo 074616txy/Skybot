@@ -7,14 +7,21 @@ export function AccountTab() {
   const profileName = useSettingsStore(s => s.profileName)
   const profileEmail = useSettingsStore(s => s.profileEmail)
   const accountId = useSettingsStore(s => s.accountId)
-  const passkeysCount = useSettingsStore(s => s.passkeysCount)
   const linkedAccounts = useSettingsStore(s => s.linkedAccounts)
   const updateSettings = useSettingsStore(s => s.updateSettings)
-  const toggleLinkedAccount = useSettingsStore(s => s.toggleLinkedAccount)
 
   const [editingName, setEditingName] = useState(false)
   const [draftName, setDraftName] = useState(profileName)
   const [copied, setCopied] = useState(false)
+  const [unsupportedNotice, setUnsupportedNotice] = useState<string | null>(null)
+
+  function showUnsupportedNotice() {
+    const msg = '单机版暂未接入云账号与通行密钥'
+    setUnsupportedNotice(msg)
+    window.setTimeout(() => {
+      setUnsupportedNotice(prev => (prev === msg ? null : prev))
+    }, 3000)
+  }
 
   function handleSaveName() {
     const trimmed = draftName.trim()
@@ -114,27 +121,34 @@ export function AccountTab() {
           <div className="flex items-center gap-2">
             <Fingerprint size={15} className="text-[#9CA3AF]" />
             <span className="text-[13.5px] font-medium text-[#F3F4F6]">通行密钥</span>
-            {passkeysCount > 0 && (
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.08] text-[#D1D5DB]">
-                已添加 {passkeysCount} 个
-              </span>
-            )}
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#8B92A0]">
+              暂未接入
+            </span>
           </div>
           <div className="text-[12px] text-[#8B92A0] mt-1">
-            登录时按一下指纹或面容，确认是你本人。
+            单机版暂未接入云账号与通行密钥。
           </div>
         </div>
         <MiraButton
           variant="primary"
-          onClick={() => updateSettings({ passkeysCount: passkeysCount + 1 })}
+          onClick={showUnsupportedNotice}
         >
           添加通行密钥
         </MiraButton>
       </MiraCard>
 
-      {/* 已关联的账户（参考 Orca 账号简洁列表占位） */}
+      {unsupportedNotice && (
+        <div
+          role="status"
+          className="px-4 py-2.5 rounded-[10px] bg-white/[0.05] border border-white/[0.1] text-[12px] text-[#DCE4F2]"
+        >
+          {unsupportedNotice}
+        </div>
+      )}
+
+      {/* 已关联的账户 */}
       <section>
-        <MiraSectionTitle title="已关联的账户" subtitle="用于后续跨工具通知与仓库联动（当前为本地占位状态）" />
+        <MiraSectionTitle title="已关联的账户" subtitle="单机版暂未接入云账号与外部账户绑定" />
         <MiraCard className="divide-y divide-white/[0.06] overflow-hidden">
           {linkedAccounts.map(acc => (
             <div key={acc.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
@@ -142,21 +156,14 @@ export function AccountTab() {
                 <span className="text-[#D1D5DB]">{iconForAccount(acc.id)}</span>
                 <div>
                   <div className="text-[13.5px] text-[#E5E7EB] font-medium">{acc.name}</div>
-                  {acc.connected && acc.handle && (
-                    <div className="text-[11.5px] text-[#8B92A0]">{acc.handle}</div>
-                  )}
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => toggleLinkedAccount(acc.id)}
-                className={`text-[12px] px-2.5 py-1 rounded-[7px] border transition-colors cursor-pointer ${
-                  acc.connected
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                    : 'bg-[#282C34] border-white/[0.08] text-[#9CA3AF] hover:text-[#F3F4F6]'
-                }`}
+                onClick={showUnsupportedNotice}
+                className="text-[12px] px-2.5 py-1 rounded-[7px] border bg-[#282C34] border-white/[0.08] text-[#9CA3AF] hover:text-[#F3F4F6] transition-colors cursor-pointer"
               >
-                {acc.connected ? '已关联' : '未关联'}
+                暂未接入
               </button>
             </div>
           ))}

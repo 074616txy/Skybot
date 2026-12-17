@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Clock,
@@ -12,10 +13,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import { createP1Task, getP1ErrorMessage, listP1Tasks } from '../../api/p1Api'
 import { useStore } from '../../store'
 import { useInboxStore } from '../../stores/inboxStore'
 import { useP1WorkspaceStore } from '../../stores/p1WorkspaceStore'
 import type { InboxItemRecord } from '../../types/api'
+import type { P1TaskRecord } from '../../types/p1Api'
 import { FlowTwinSparkIcon, StudioPrecisionCubeIcon } from './SkybotIcons'
 
 type TaskStatusFilter = 'all' | 'needs_you' | 'in_progress' | 'fyi'
@@ -44,34 +47,9 @@ interface LocalTaskItem {
   steps?: PanoramaStep[]
 }
 
-interface ApiTaskStep {
-  step_id: string
-  title: string
-  agent_id: string
-  agent_name: string
-  status: 'pending' | 'running' | 'done' | 'failed'
-}
-
-interface ApiTaskRecord {
-  id: string
-  title: string
-  description: string
-  space: 'flow' | 'studio'
-  status: 'pending' | 'running' | 'info' | 'done'
-  category: 'goal' | 'task' | 'approval' | 'report'
-  cron_expr?: string | null
-  created_at: string
-  updated_at: string
-  subtasks?: ApiTaskStep[]
-}
-
-interface ApiTasksResponse {
-  items?: ApiTaskRecord[]
-}
-
 const STEP_COLORS = ['#8CE0C3', '#9D8CFF', '#8CC8FF', '#F4A261', '#DCE4F2']
 
-function mapApiTaskStatus(status: ApiTaskRecord['status']): LocalTaskItem['status'] {
+function mapApiTaskStatus(status: P1TaskRecord['status']): LocalTaskItem['status'] {
   if (status === 'pending') return 'needs_you'
   if (status === 'running') return 'in_progress'
   if (status === 'done') return 'done'
@@ -97,7 +75,7 @@ function formatTaskTime(isoStr?: string): string {
   return new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
 }
 
-function mapApiTaskToLocal(task: ApiTaskRecord): LocalTaskItem {
+function mapApiTaskToLocal(task: P1TaskRecord): LocalTaskItem {
   const steps: PanoramaStep[] | undefined =
     Array.isArray(task.subtasks) && task.subtasks.length > 0
       ? task.subtasks.map((st, idx) => ({
@@ -123,63 +101,6 @@ function mapApiTaskToLocal(task: ApiTaskRecord): LocalTaskItem {
     steps,
   }
 }
-
-const DEFAULT_LOCAL_TASKS: LocalTaskItem[] = [
-  {
-    id: 'task-flow-1',
-    space: 'flow',
-    title: '每日早间 AI 产品与开源生态简报',
-    summary: '自动抓取重点关注频道与技术博客，汇总成 3 分钟精读卡片',
-    status: 'in_progress',
-    dispatched: true,
-    assignee: '随行助手',
-    recurrence: 'daily',
-    createdAt: '今天 08:30',
-    steps: [
-      { id: 's1', title: '采集订阅源与热榜', agentName: '情报员', agentInitials: '情', agentColor: '#8CE0C3', status: 'done' },
-      { id: 's2', title: '提炼核心观点与对比', agentName: '随行助手', agentInitials: '随', agentColor: '#9D8CFF', status: 'running' },
-      { id: 's3', title: '沉淀至资料库 AI 产物', agentName: '归档助手', agentInitials: '归', agentColor: '#DCE4F2', status: 'pending' },
-    ],
-  },
-  {
-    id: 'task-flow-2',
-    space: 'flow',
-    title: '整理本月个人学习目标与里程碑复盘',
-    summary: '结合近两周聊天记录，输出可执行的下周学习清单',
-    status: 'fyi',
-    dispatched: false,
-    assignee: '个人备忘',
-    recurrence: 'weekly',
-    createdAt: '昨天',
-  },
-  {
-    id: 'task-studio-1',
-    space: 'studio',
-    title: '第二阶段 NavRail 流体开关与双空间架构联调',
-    summary: '拆解为视觉规范落地、交互动画验证与生产构建自检 3 个节点',
-    status: 'in_progress',
-    dispatched: true,
-    assignee: '紫璃',
-    recurrence: 'none',
-    createdAt: '25分钟前',
-    steps: [
-      { id: 'st1', title: '接口前缀与数据结构核查', agentName: '蓝汐', agentInitials: '蓝', agentColor: '#4EA8DE', status: 'done' },
-      { id: 'st2', title: '全站外壳与 NavRail 重构', agentName: '紫璃', agentInitials: '紫', agentColor: '#9D8CFF', status: 'running' },
-      { id: 'st3', title: '端到端回归与发布验收', agentName: '白珑', agentInitials: '白', agentColor: '#8CC8FF', status: 'pending' },
-    ],
-  },
-  {
-    id: 'task-studio-2',
-    space: 'studio',
-    title: '审批：更新工作区依赖并执行前端生产构建',
-    summary: '需要你确认是否放行 npm run build 与本地受控提交',
-    status: 'needs_you',
-    dispatched: true,
-    assignee: '工程大管家',
-    recurrence: 'none',
-    createdAt: '12分钟前',
-  },
-]
 
 const STATUS_TABS: ReadonlyArray<{ id: TaskStatusFilter; label: string }> = [
   { id: 'all', label: '全部' },
@@ -222,9 +143,10 @@ export function TasksHubPage({
   const [submitting, setSubmitting] = useState(false)
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
   const [viewMode, setViewMode] = useState<TaskViewMode>('list')
-  const [localTasks, setLocalTasks] = useState<LocalTaskItem[]>(DEFAULT_LOCAL_TASKS)
+  const [localTasks, setLocalTasks] = useState<LocalTaskItem[]>([])
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
   const [toastMsg, setToastMsg] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   const isStudio = workspaceMode === 'studio'
   const accentColor = isStudio ? '#8CC8FF' : '#8CE0C3'
@@ -233,14 +155,12 @@ export function TasksHubPage({
 
   const fetchTasks = useCallback(async (space: 'flow' | 'studio') => {
     try {
-      const res = await fetch(`/api/p1/tasks?space=${encodeURIComponent(space)}`)
-      if (!res.ok) return
-      const data = (await res.json()) as ApiTasksResponse
-      if (!Array.isArray(data.items)) return
-      const mapped = data.items.map(mapApiTaskToLocal)
+      const data = await listP1Tasks(space)
+      const mapped = Array.isArray(data.items) ? data.items.map(mapApiTaskToLocal) : []
       setLocalTasks(prev => [...mapped, ...prev.filter(t => t.space !== space)])
-    } catch {
-      // 接口异常时回退本地兜底
+      setErrorMsg(null)
+    } catch (err) {
+      setErrorMsg(getP1ErrorMessage(err, '加载事项列表失败'))
     }
   }, [])
 
@@ -257,50 +177,23 @@ export function TasksHubPage({
     const clean = draftTitle.trim()
     if (!clean || submitting) return
     setSubmitting(true)
+    setErrorMsg(null)
 
-    let createdFromApi: LocalTaskItem | null = null
     try {
-      const res = await fetch('/api/p1/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: clean,
-          space: workspaceMode,
-          project_id: isStudio ? activeProject?.project_id ?? null : null,
-          auto_dispatch: autoDispatch,
-        }),
-      })
-      if (res.ok) {
-        const saved = (await res.json()) as ApiTaskRecord
-        createdFromApi = mapApiTaskToLocal(saved)
-      }
-    } catch {
-      // graceful local fallback when backend endpoint is not yet live
-    } finally {
-      const created: LocalTaskItem = createdFromApi ?? {
-        id: `local-${Date.now()}`,
-        space: workspaceMode,
+      const saved = await createP1Task({
         title: clean,
-        summary: autoDispatch
-          ? (isStudio ? '已自动派发给工程大管家后台拆解执行' : '已自动派发给随行助手后台执行')
-          : '已保存为个人备忘事项',
-        status: autoDispatch ? 'in_progress' : 'fyi',
-        dispatched: autoDispatch,
-        assignee: autoDispatch ? (isStudio ? '工程大管家' : '随行助手') : '个人备忘',
-        recurrence: 'none',
-        createdAt: '刚刚',
-        steps: autoDispatch
-          ? [
-              { id: 'n1', title: '理解需求与上下文', agentName: isStudio ? '工程大管家' : '随行助手', agentInitials: isStudio ? '管' : '随', agentColor: accentColor, status: 'done' },
-              { id: 'n2', title: '后台执行与产物生成', agentName: isStudio ? '紫璃' : '随行助手', agentInitials: isStudio ? '紫' : '随', agentColor: '#9D8CFF', status: 'running' },
-              { id: 'n3', title: '回传结果等待验收', agentName: 'Skyron', agentInitials: 'S', agentColor: '#DCE4F2', status: 'pending' },
-            ]
-          : undefined,
-      }
+        space: workspaceMode,
+        project_id: isStudio ? activeProject?.project_id ?? null : null,
+        auto_dispatch: autoDispatch,
+      })
+      const created = mapApiTaskToLocal(saved)
       setLocalTasks(prev => [created, ...prev.filter(t => t.id !== created.id)])
       setDraftTitle('')
-      setSubmitting(false)
       flashToast(autoDispatch ? '已派发给助手后台执行' : '已保存为个人备忘')
+    } catch (err) {
+      setErrorMsg(getP1ErrorMessage(err, autoDispatch ? '派发执行失败，请稍后重试' : '保存备忘失败，请稍后重试'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -448,6 +341,26 @@ export function TasksHubPage({
             </span>
           )}
         </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-rose-500/10 border border-rose-500/30 text-[12px] text-rose-200"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle size={14} className="text-rose-300 shrink-0" />
+              <span className="truncate">{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              aria-label="关闭错误提示"
+              className="p-0.5 rounded text-rose-300 hover:text-rose-100 cursor-pointer shrink-0"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 主体内容区：列表视图 / 任务拆解全景视图 */}
