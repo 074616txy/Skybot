@@ -372,6 +372,7 @@ def _build_command_and_env(
     system_prompt: str | None,
     permission_mode: str | None,
     model_id: str | None = None,
+    resume_id: str | None = None,
 ) -> tuple[list[str], dict[str, str], str | None]:
     """按不同官方 CLI 组装命令行参数、洁净环境变量与可选 stdin 输入。"""
     env = dict(os.environ)
@@ -402,6 +403,10 @@ def _build_command_and_env(
             cmd.extend(["-m", clean_model])
         if full_access:
             cmd.append("--dangerously-bypass-approvals-and-sandbox")
+        elif mode == "read_only":
+            cmd.extend(["--sandbox", "read-only"])
+        if resume_id:
+            cmd.extend(["resume", resume_id])
         # 用 stdin 传入长 prompt，避免 Windows 命令行长度限制与引号转义问题
         cmd.append("-")
         return cmd, env, prompt
@@ -494,6 +499,7 @@ def _stream_antigravity_acp_chat(
     reasoning_effort: str | None = None,
     workspace_mode: str | None = None,
     on_complete=None,
+    managed_run=None,
 ) -> Generator[dict[str, Any], None, None]:
     """通过标准 ACP (Agent Client Protocol) NDJSON JSON-RPC 2.0 驱动本机 `agy acp`。
 
@@ -595,6 +601,7 @@ def _stream_antigravity_acp_chat(
                 chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=False)
             elif (
                 can_modify
+                and not managed_run
                 and not tool_call_id.startswith("interaction_")
                 and approval_manager is not None
                 and approval_manager.is_session_allowed(
@@ -644,7 +651,7 @@ def _stream_antigravity_acp_chat(
                     **meta,
                 }
                 if decision == "approved":
-                    chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=True)
+                    chosen_option_id = _pick_acp_allow_option(options, allow_any_safe=not managed_run)
 
             if chosen_option_id:
                 result = {"outcome": {"outcome": "selected", "optionId": chosen_option_id}}
@@ -658,7 +665,7 @@ def _stream_antigravity_acp_chat(
                 "error": {"code": -32601, "message": f"Method not supported by Skybot ACP client: {method}"},
             })
 
-    def _wait_response(expected_id: int) -> dict[str, Any]:
+    def _wait_response(expected_id: int):
         assert proc is not None and proc.stdout is not None
         for raw_line in proc.stdout:
             line = raw_line.strip()
@@ -671,8 +678,7 @@ def _stream_antigravity_acp_chat(
             if not isinstance(msg, dict):
                 continue
             if "id" in msg and "method" in msg:
-                for _ in _handle_server_request(msg):
-                    pass
+                yield from _handle_server_request(msg)
                 continue
             if msg.get("id") == expected_id:
                 return msg
@@ -691,6 +697,9 @@ def _stream_antigravity_acp_chat(
             errors="replace",
             bufsize=1,
         )
+
+        if managed_run:
+            managed_run.attach(proc)
 
         # 异步消费 stderr，防止管道缓冲区满造成子进程阻塞
         def _drain_stderr() -> None:
@@ -721,7 +730,7 @@ def _stream_antigravity_acp_chat(
                 "clientInfo": {"name": "skybot", "version": "1.0.0"},
             },
         })
-        init_resp = _wait_response(init_id)
+        init_resp = yield from _wait_response(init_id)
         if "error" in init_resp:
             _record("error", "acp_init_failed")
             yield {"type": "error", "message": f"Antigravity 初始化失败：{_format_acp_error(init_resp['error'])}", "retryable": True, **meta}
@@ -735,7 +744,7 @@ def _stream_antigravity_acp_chat(
             "method": "session/new",
             "params": {"cwd": cwd, "mcpServers": []},
         })
-        new_resp = _wait_response(new_id)
+        new_resp = yield from _wait_response(new_id)
         if "error" in new_resp:
             _record("error", "acp_session_failed")
             yield {"type": "error", "message": f"Antigravity 创建会话失败：{_format_acp_error(new_resp['error'])}", "retryable": True, **meta}
@@ -776,7 +785,7 @@ def _stream_antigravity_acp_chat(
                     "method": "session/set_model",
                     "params": {"sessionId": session_id, "modelId": clean_model},
                 })
-            set_resp = _wait_response(set_model_id)
+            set_resp = yield from _wait_response(set_model_id)
             if "error" in set_resp:
                 logger.warning(f"[Antigravity ACP] 切换模型 {clean_model!r} 失败，回退默认模型：{set_resp['error']}")
 
@@ -792,6 +801,15 @@ def _stream_antigravity_acp_chat(
             "full-access": "auto",
         }
         target_mode = acp_mode_map.get((permission_mode or "").strip().lower())
+        # In managed mode never guess a mode ID or silently accept auto edits.
+        if managed_run:
+            target_mode = None
+            mode_cfg = next((opt for opt in new_result.get("configOptions", [])
+                             if opt.get("id") == "mode"), {})
+            current = mode_cfg.get("currentValue") or (new_result.get("modes") or {}).get("currentModeId")
+            if permission_mode == "ask" and current in ("auto", "accept-edits", "full_access"):
+                yield {"type": "error", "message": "unsupported ACP approval mode", **meta}
+                return
         if target_mode:
             mode_req_id = _next_req_id()
             _send({
@@ -800,7 +818,7 @@ def _stream_antigravity_acp_chat(
                 "method": "session/set_config_option",
                 "params": {"sessionId": session_id, "configId": "mode", "value": target_mode},
             })
-            _wait_response(mode_req_id)
+            yield from _wait_response(mode_req_id)
 
         # 4b. 可选：若服务端声明了 thought_level / reasoning_effort 配置项，透传思考强度
         clean_effort = (reasoning_effort or "").strip().lower()
@@ -828,7 +846,7 @@ def _stream_antigravity_acp_chat(
                         "value": clean_effort,
                     },
                 })
-                effort_resp = _wait_response(effort_req_id)
+                effort_resp = yield from _wait_response(effort_req_id)
                 if "error" in effort_resp:
                     logger.debug(f"[Antigravity ACP] 设置思考强度 {clean_effort!r} 未生效：{effort_resp['error']}")
 
@@ -845,7 +863,7 @@ def _stream_antigravity_acp_chat(
         })
 
         assert proc.stdout is not None
-        prompt_error: str | None = None
+        prompt_error: str | None = "ACP interrupted" if managed_run else None
         for raw_line in proc.stdout:
             line = raw_line.strip()
             if not line:
@@ -922,6 +940,9 @@ def _stream_antigravity_acp_chat(
 
             # 本轮 prompt 完成响应
             if msg.get("id") == prompt_id:
+                prompt_error = None
+                if managed_run and (msg.get("result") or {}).get("stopReason") != "end_turn":
+                    prompt_error = "ACP interrupted"
                 if "error" in msg:
                     prompt_error = _format_acp_error(msg["error"])
                 break
@@ -937,7 +958,11 @@ def _stream_antigravity_acp_chat(
         duration_ms = int(round((time.perf_counter() - started) * 1000))
         final_answer = "".join(answer_parts).strip()
 
-        if prompt_error and not final_answer:
+        if managed_run and proc.poll() not in (None, 0):
+            prompt_error = prompt_error or "ACP abnormal exit"
+        if managed_run and not final_answer and not prompt_error:
+            prompt_error = "ACP empty response"
+        if prompt_error and (managed_run or not final_answer):
             _record("error", "acp_prompt_failed")
             yield {"type": "error", "message": f"Antigravity 执行失败：{prompt_error}", "retryable": True, **meta}
             return
@@ -975,16 +1000,19 @@ def _stream_antigravity_acp_chat(
         yield {"type": "done", "answer": final_answer, "trace": trace, **ctx_metrics, **meta}
 
     except GeneratorExit:
-        if proc and proc.poll() is None:
+        if not managed_run and proc and proc.poll() is None:
             proc.terminate()
         raise
     except Exception as e:
         err_tail = (" | ".join(stderr_lines[-2:]))[:200] if stderr_lines else ""
         detail = f"{type(e).__name__}: {e}" + (f" ({err_tail})" if err_tail else "")
-        logger.warning(f"[Antigravity ACP] 调用失败：{detail}")
+        if not managed_run:
+            logger.warning(f"[Antigravity ACP] 调用失败：{detail}")
         _record("error", "acp_exception")
         yield {"type": "error", "message": f"Antigravity ACP 调用失败：{detail}", "retryable": True, **meta}
     finally:
+        if managed_run:
+            managed_run.stop()
         if proc is not None:
             try:
                 if proc.stdin and not proc.stdin.closed:
@@ -1019,6 +1047,8 @@ def stream_local_cli_chat(
     reasoning_effort: str | None = None,
     workspace_mode: str | None = None,
     on_complete=None,
+    managed_run=None,
+    resume_id=None,
 ) -> Generator[dict[str, Any], None, None]:
     """驱动本机已安装的官方 CLI，将流式输出实时转换为 Skybot 标准 SSE 事件。"""
     run_id = uuid.uuid4().hex[:12]
@@ -1029,7 +1059,7 @@ def stream_local_cli_chat(
         if workspace_mode in ("flow", "studio")
         else ("studio" if project_id else "flow")
     )
-    effective_perm = "readonly" if eff_ws_mode == "flow" else permission_mode
+    effective_perm = "readonly" if eff_ws_mode == "flow" and not managed_run else permission_mode
     clean_model = (model_id or "").strip()
     if clean_model.lower() in ("", "auto", "default"):
         clean_model = ""
@@ -1086,6 +1116,10 @@ def stream_local_cli_chat(
 
     exe = resolve_executable(spec.command)
     if not exe:
+        if managed_run:
+            yield {"type": "error", "code": "unavailable", "message": f"本机未找到 {agent_id}，请先安装。",
+                   "retryable": False, **meta}
+            return
         _record_cli("error", error_code="cli_not_installed")
         yield {
             "type": "error",
@@ -1115,6 +1149,9 @@ def stream_local_cli_chat(
         include_system_in_prompt=(agent_id != "claude"),
     )
 
+    if managed_run and (not workspace_root or not os.path.isdir(workspace_root)):
+        yield {"type": "error", "message": "Invalid cwd", **meta}
+        return
     cwd = workspace_root if (workspace_root and os.path.isdir(workspace_root)) else str(_PROJECT_ROOT)
 
     if agent_id == "agy":
@@ -1132,6 +1169,7 @@ def stream_local_cli_chat(
             reasoning_effort=reasoning_effort,
             workspace_mode=eff_ws_mode,
             on_complete=on_complete,
+            managed_run=managed_run,
         )
         return
 
@@ -1143,6 +1181,7 @@ def stream_local_cli_chat(
             system_prompt=system_prompt,
             permission_mode=effective_perm,
             model_id=model_id,
+            resume_id=resume_id,
         )
     except ValueError as e:
         _record_cli("error", error_code="cli_invalid_config")
@@ -1178,6 +1217,19 @@ def stream_local_cli_chat(
             errors="replace",
             bufsize=1,
         )
+
+        stderr_tail = []
+        completed = False
+        if managed_run:
+            managed_run.attach(proc)
+
+            def drain():
+                for line in proc.stderr:
+                    stderr_tail.append(line[-500:])
+                    del stderr_tail[:-10]
+
+            stderr_thread = threading.Thread(target=drain, daemon=True)
+            stderr_thread.start()
 
         if stdin_text is not None and proc.stdin is not None:
             proc.stdin.write(stdin_text)
@@ -1255,7 +1307,12 @@ def stream_local_cli_chat(
                 ev_type = ev.get("type")
                 item = ev.get("item") if isinstance(ev.get("item"), dict) else {}
                 item_type = item.get("type")
-                if ev_type == "item.completed" and item_type == "agent_message":
+                if managed_run and ev_type == "thread.started":
+                    meta["thread_id"] = ev.get("thread_id")
+                elif managed_run and ev_type == "turn.failed":
+                    yield {"type": "error", "message": str(ev.get("error")), **meta}
+                    return
+                elif ev_type == "item.completed" and item_type == "agent_message":
                     text = str(item.get("text") or "")
                     if text:
                         if not responding_announced:
@@ -1295,6 +1352,7 @@ def stream_local_cli_chat(
                             pass
                     yield {"type": "trace", "item": t_item, **meta}
                 elif ev_type == "turn.completed":
+                    completed = True
                     u = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
                     if u:
                         cli_usage = {
@@ -1322,11 +1380,19 @@ def stream_local_cli_chat(
                 answer_parts.append(chunk)
                 yield {"type": "delta", "text": chunk, **meta}
 
-        stderr_text = proc.stderr.read().strip() if proc.stderr else ""
+        if managed_run:
+            stderr_thread.join(timeout=1)
+            stderr_text = "".join(stderr_tail)
+        else:
+            stderr_text = proc.stderr.read().strip() if proc.stderr else ""
         returncode = proc.wait(timeout=10)
         duration_ms = int(round((time.perf_counter() - started) * 1000))
 
         final_answer = "".join(answer_parts).strip()
+        if managed_run and (returncode != 0 or not completed or not final_answer):
+            _record_cli("error", dur_ms=duration_ms, error_code="cli_incomplete", usage=cli_usage)
+            yield {"type": "error", "message": stderr_text or "CLI interrupted", **meta}
+            return
         if returncode != 0 and not final_answer:
             err_msg = stderr_text[:400] or f"{spec.name} 异常退出（退出码 {returncode}），请确认本机已完成官方账号登录。"
             _record_cli("error", dur_ms=duration_ms, error_code="cli_nonzero_exit", usage=cli_usage)
@@ -1360,11 +1426,12 @@ def stream_local_cli_chat(
         yield {"type": "done", "answer": final_answer, "trace": trace, **ctx_metrics, **meta}
 
     except GeneratorExit:
-        if proc and proc.poll() is None:
+        if not managed_run and proc and proc.poll() is None:
             proc.terminate()
         raise
     except Exception as e:
-        logger.warning(f"[LocalCLI] 启动 {agent_id} 失败：{type(e).__name__}: {e}")
+        if not managed_run:
+            logger.warning(f"[LocalCLI] 启动 {agent_id} 失败：{type(e).__name__}: {e}")
         _record_cli(
             "error",
             dur_ms=int(round((time.perf_counter() - started) * 1000)),
@@ -1378,6 +1445,8 @@ def stream_local_cli_chat(
             **meta,
         }
     finally:
+        if managed_run:
+            managed_run.stop()
         if proc and proc.poll() is None:
             try:
                 proc.terminate()

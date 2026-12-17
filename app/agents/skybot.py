@@ -351,7 +351,7 @@ class Skybot:
             or (normalize_permission_level(permission_mode) == "own")
         )
         if stream_policy is not None:
-            turn_tools = turn_tool_executor = approval_manager = steer_consumer = None
+            turn_tools = turn_tool_executor = steer_consumer = None
         elif workspace_root:
             tools += list(
                 WORKSPACE_READONLY_TOOL_DEFINITIONS if readonly_ws else WORKSPACE_TOOL_DEFINITIONS
@@ -664,6 +664,8 @@ class Skybot:
             return
 
         # 树苗阶段 #1 + B2-3：权限拦截与 Human-in-the-Loop 高危审批门（支持本会话内允许）
+        if stream_policy is not None and not stream_policy.readable(tool_name):
+            approval_manager = None
         already_allowed = (
             approval_manager is not None
             and approval_manager.is_session_allowed(session_id, tool_name)

@@ -7,6 +7,9 @@ from pydantic import BaseModel
 
 class ChatRequest(BaseModel):
     question: str
+    agent_type: Literal["native", "codex", "agy"] = "native"
+    cwd: str | None = None
+    prompt_envelope: str | None = None
     # session_id：用来隔离会话记忆。同一 ID 共享一份记忆，不同 ID 完全隔离。
     # 客户端每次请求带上自己的会话 ID 即可。不给时默认 "default"（单会话场景）。
     session_id: str = "default"
@@ -29,6 +32,7 @@ class ChatRequest(BaseModel):
     # permission_mode：前端请求的权限档位（兼容 Studio 5 级水位与传统后端档位）。
     permission_mode: Optional[
         Literal[
+            "read_only",
             "own",
             "same_as_chat",
             "ask",
