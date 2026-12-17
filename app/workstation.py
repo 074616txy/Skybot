@@ -22,7 +22,7 @@ from .library import load_catalog
 from .library import router as library_router
 from .local_json import save
 from .memory.session_store import SessionStore
-from .p1_router import P1Route, Store
+from .p1_router import P1Route, Store, error
 from .schemas import workstation as m
 from .schemas.inbox import InboxResolveRequest
 from .space_paths import checked_path, directory
@@ -98,6 +98,7 @@ def managed_sessions(root, sessions, sid=None):
             if messages:
                 yield dict(
                     session_id=key,
+                    bot_id=owner.get("bot"),
                     project_id=owner.get("project"),
                     messages=messages,
                     title=sessions._derive_title(messages),
@@ -172,6 +173,8 @@ def task_view(row, goal=False):
         space=space_of(row),
         status=status,
         subtasks=steps,
+        bot_id=row.get("bot_id"),
+        project_id=row.get("project_id"),
         source_session_id=row.get("session_id"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -186,11 +189,12 @@ def path_for(root, space):
 
 def read_tasks(root, space):
     path = path_for(root, space)
-    return (
-        json.loads(path.read_bytes())
-        if path.exists()
-        else {"local": {}, "metadata": {}}
-    )
+    if not path.exists():
+        return {"local": {}, "metadata": {}}
+    try:
+        return json.loads(path.read_bytes())
+    except ValueError as exc:
+        raise RuntimeError("Invalid task storage") from exc
 
 
 def collect(root, live, space):
@@ -220,7 +224,7 @@ def tasks(
 ) -> m.Tasks:
     """Resolve links in either session store without mutating message histories."""
     if message_id and not session_id:
-        raise ValueError("Message IDs are scoped to a session")
+        return error(400, "invalid_value", "message_id requires session_id.")
     items = sorted(
         collect(store.data_root, live, space),
         key=lambda i: datetime.fromisoformat(i.updated_at),
@@ -258,6 +262,7 @@ def create_local(store, body, session_id=None, message_id=None):
             title=body.title,
             description=body.description,
             space=body.space,
+            project_id=body.project_id,
             category="task",
             status="pending",
             created_at=now,
@@ -282,7 +287,7 @@ def create_task(store: Store, live: Live, body: m.Create) -> m.Task:
         and (not body.project_id or b.get("project_id") == body.project_id)
     ]
     if not candidates:
-        raise FileNotFoundError()
+        return error(404, "not_found", "No bot available in this space or project.")
     terms = set(tokenize(body.title + " " + body.description))
 
     def relevance(bot):
@@ -300,6 +305,8 @@ def create_task(store: Store, live: Live, body: m.Create) -> m.Task:
         project_id=bot.get("project_id"),
         run_in_background=True,
     )
+    if result.get("failed") or result["item"].get("failed"):
+        return error(500, "dispatch_failed", "Task dispatch failed.")
     item = task_view(result["item"])
     if body.cron_expr:
         with store._locked():
@@ -327,6 +334,7 @@ def from_message(store: Store, live: Live, body: m.FromMessage) -> m.Task:
                     store,
                     m.Create(
                         space=body.space,
+                        project_id=detail.get("project_id"),
                         title=text.splitlines()[0][:100],
                         description=text,
                     ),
@@ -409,6 +417,11 @@ def sources(root, live, scope, query):
                 session["updated_at"],
                 text,
                 None,
+                dict(
+                    session_id=sid,
+                    bot_id=session.get("bot_id"),
+                    project_id=session.get("project_id"),
+                ),
             )
     for space in spaces:
         if scope != "library":
@@ -422,6 +435,11 @@ def sources(root, live, scope, query):
                         task.updated_at,
                         task.description,
                         None,
+                        dict(
+                            session_id=task.source_session_id,
+                            bot_id=task.bot_id,
+                            project_id=task.project_id,
+                        ),
                     )
         if query and scope != "tasks":
             for doc in load_catalog(root, space).items:
@@ -433,6 +451,7 @@ def sources(root, live, scope, query):
                     doc.updated_at,
                     doc.text,
                     doc.tokens,
+                    {},
                 )
 
 
@@ -452,11 +471,13 @@ def search(
     visits = []
     matches = []
     corpus = []
-    for key, kind, space, title, stamp, text, tokens in sources(
+    for key, kind, space, title, stamp, text, tokens, location in sources(
         store.data_root, live, scope, query
     ):
         base = dict(
             id=key,
+            workspace_mode=space,
+            **location,
             type=kind,
             space=space,
             title=title,

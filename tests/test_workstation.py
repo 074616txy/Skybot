@@ -64,6 +64,90 @@ def ok(response):
     return response.json()
 
 
+def test_unique_routes():
+    from app.main import app
+
+    expected = {
+        "GET /api/projects/{project_id}/monitor/diff",
+        "POST /api/projects/{project_id}/monitor/revert-file",
+        "GET /api/projects/{project_id}/monitor/tasks",
+        "GET /api/projects/{project_id}/monitor/audit",
+        "GET /api/emojis/custom",
+        "POST /api/emojis/custom",
+        "GET /api/emojis/custom/{emoji_id}/file",
+        "DELETE /api/emojis/custom/{emoji_id}",
+        "POST /api/attachments/upload",
+        "GET /api/attachments/{attachment_id}/file",
+    }
+    routes = [
+        f"{method} {route.path}"
+        for route in app.routes
+        for method in getattr(route, "methods", ())
+    ]
+    for route in expected:
+        assert routes.count(route) == 1, route
+
+
+def test_search_locations(client, live):
+    live.sessions.save(
+        "sample", [dict(role="user", content="needle")],
+        title="Example", bot_id="coder", project_id="demo",
+    )
+    task = ok(client.post("tasks", json=dict(space="flow", title="needle")))
+    response = client.get("search?q=needle")
+    hits = {h["id"]: h for h in ok(response)["results"]}
+    assert set(hits) == {"sample", task["id"]}
+    for hit in (hits["sample"], ok(client.get("search"))["recent_visits"][0]):
+        assert hit["workspace_mode"] == "studio"
+        assert hit["session_id"] == "sample"
+        assert hit["bot_id"] == "coder" and hit["project_id"] == "demo"
+    local = hits[task["id"]]
+    assert local["workspace_mode"] == "flow"
+    assert local["session_id"] is local["bot_id"] is local["project_id"] is None
+
+
+def test_failure_responses(client, live, tmp_path, monkeypatch):
+    def check(response, status):
+        assert response.status_code == status
+        assert response.json()["code"] and response.json()["message"]
+        assert "private-detail" not in response.text
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("private-detail")
+
+    body = dict(space="flow")
+    check(client.post("tasks", json=dict(**body, title=" ")), 422)
+    check(client.get("tasks?space=flow&message_id=m"), 400)
+    dispatch = dict(**body, title="sample", auto_dispatch=True)
+    live.dispatch = lambda **kw: {"item": {"failed": True}}
+    check(client.post("tasks", json=dispatch), 500)
+    live.bots = lambda: []
+    check(client.post("tasks", json=dispatch), 404)
+    live.bots = lambda: [dict(id="coder")]
+    live.dispatch = fail
+    check(client.post("tasks", json=dispatch), 500)
+    folder = tmp_path / "mount"
+    folder.mkdir()
+    mount = ok(client.post("library/mounts", json=dict(**body, path=str(folder))))
+    path = f"library/mounts/{mount['id']}/reindex"
+    check(client.post(path), 422)
+    check(client.post(path + "?space=studio"), 404)
+    check(client.post("library/upload", data=body), 422)
+    files = {"file": ("a.txt", b"")}
+    check(client.post("library/upload", data=body, files=files), 400)
+    monkeypatch.setattr("app.library.MAX_SIZE", 8)
+    files = {"file": ("a.txt", b"123456789")}
+    check(client.post("library/upload", data=body, files=files), 413)
+    (folder / "broken.txt").write_bytes(b"\xff")
+    check(client.post(path + "?space=flow"), 400)
+    (folder / "broken.txt").unlink()
+    monkeypatch.setattr("app.library.save", fail)
+    check(client.post(path + "?space=flow"), 500)
+    files = {"file": ("a.txt", b"sample")}
+    check(client.post("library/upload", data=body, files=files), 500)
+    assert not ok(client.get("library?space=flow"))["items"]
+
+
 def test_shell(client):
     initial = ok(client.get("shell-state"))
     assert initial == dict(
@@ -298,6 +382,8 @@ def test_managed_history(client, live, tmp_path):
     lease.check_binding(SimpleNamespace(data_root=tmp_path / "data"), Space("p"), "b")
     assert lease.load() == []
     lease.save([dict(role="user", content="managedword")])
+    hit = ok(client.get("search?scope=studio&q=managedword"))["results"][0]
+    assert (hit["session_id"], hit["project_id"], hit["bot_id"]) == ("managed", "p", "b")
     assert (
         ok(client.get("search?scope=studio&q=managedword"))["results"][0]["id"]
         == "managed"

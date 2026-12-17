@@ -93,6 +93,8 @@ class Patch(Strict):
 
 
 class Task(Strict):
+    bot_id: str | None = None
+    project_id: str | None = None
     id: str
     title: str
     description: str
@@ -146,6 +148,10 @@ class Library(Strict):
 
 
 class Hit(Strict):
+    workspace_mode: Space | None = None
+    bot_id: str | None = None
+    project_id: str | None = None
+    session_id: str | None = None
     id: str
     type: Literal["session", "task", "library"]
     space: Space

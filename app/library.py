@@ -14,7 +14,7 @@ from pydantic import Field, TypeAdapter
 
 from .knowledge.retriever import tokenize
 from .local_json import save
-from .p1_router import P1Route, Store, get_data_root
+from .p1_router import P1Route, Store, error, get_data_root
 from .schemas.workstation import (
     Category,
     Document,
@@ -187,8 +187,11 @@ def reindex(store: Store, mount_id: str, space: Space) -> Mount:
         catalog = load_catalog(store.data_root, space)
         mount = next((m for m in catalog.mounts if m.id == mount_id), None)
         if not mount:
-            raise FileNotFoundError()
-        scan(catalog, mount)
+            return error(404, "not_found", "Mount not found in this space.")
+        try:
+            scan(catalog, mount)
+        except ValueError:
+            return error(400, "invalid_value", "Check the mounted directory and document formats.")
         save(catalog_path(store.data_root, space), catalog.model_dump())
         return mount
 
@@ -228,15 +231,16 @@ def deposit(store, space, title, raw, ext, category, agent_id=None):
 def upload(store: Store, file: UploadFile, space: Annotated[Space, Form()]) -> Document:
     name = file.filename or ""
     if not name or "/" in name or "\\" in name:
-        raise ValueError("Invalid filename")
-    return deposit(
-        store,
-        space,
-        name,
-        file.file.read(MAX_SIZE + 1),
-        Path(name).suffix.lower(),
-        "upload",
-    )
+        return error(400, "invalid_value", "Provide a filename without directories.")
+    ext = Path(name).suffix.lower()
+    if ext not in EXTENSIONS:
+        return error(400, "invalid_value", "Upload Markdown, TXT or PDF files.")
+    raw = file.file.read(MAX_SIZE + 1)
+    if not raw:
+        return error(400, "invalid_value", "The uploaded file is empty.")
+    if len(raw) > MAX_SIZE:
+        return error(413, "file_too_large", "Upload files up to 16 MiB.")
+    return deposit(store, space, name, raw, ext, "upload")
 
 
 def save_agent_artifact(
