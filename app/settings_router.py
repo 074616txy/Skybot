@@ -24,9 +24,12 @@ from .schemas.workstation import Shell, ShellOptions
 from .settings_usage import usage_router
 from .space_paths import checked_path, directory
 from .workstation import workstation
+from .p1_sessions import router as session_router
 
 router = APIRouter()
 router.include_router(api.router)
+router.include_router(api.deletions)
+router.include_router(session_router)
 router.include_router(usage_router)
 router.include_router(workstation)
 settings = APIRouter(prefix="/api/p1/settings", route_class=P1Route)

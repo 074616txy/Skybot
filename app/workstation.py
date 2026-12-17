@@ -1,9 +1,7 @@
 """Unified views over the live session, inbox and goal stores and P1-local tasks."""
 
-import hashlib
 import html
 import json
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,7 +23,8 @@ from .memory.session_store import SessionStore
 from .p1_router import P1Route, Store, error
 from .schemas import workstation as m
 from .schemas.inbox import InboxResolveRequest
-from .space_paths import checked_path, directory
+from .space_paths import checked_path
+from .stream_session import managed_sessions
 
 workstation = APIRouter(prefix="/api/p1", route_class=P1Route)
 workstation.include_router(library_router)
@@ -62,53 +61,6 @@ GOALS = {
 
 def space_of(row):
     return "studio" if row.get("project_id") else "flow"
-
-
-def managed_sessions(root, sessions, sid=None):
-    """Read only complete history/owner pairs bound to this P1 data root."""
-    base = directory(sessions.base_dir.absolute(), allow_missing=True)
-    if not base.exists():
-        return
-    folder = checked_path(base, ("stream-bindings",))
-    if not folder.exists():
-        return
-    for file in folder.glob("*.history"):
-        try:
-            path = checked_path(folder, (file.name,))
-            owner = json.loads(
-                checked_path(folder, (file.stem + ".owner",)).read_bytes()
-            )
-            if not isinstance(owner, dict) or owner.get("root") != str(root):
-                continue
-            key = owner["session"]
-            if sid is not None and sid != key:
-                continue
-            sessions.validate_session_id(key)
-            mode = "studio" if owner.get("project") else "flow"
-            if (
-                owner.get("mode") != mode
-                or hashlib.sha256(os.path.normcase(key).encode()).hexdigest()
-                != file.stem
-            ):
-                continue
-            history = json.loads(path.read_bytes())
-            if not isinstance(history, dict) or history.get("owner") != owner:
-                continue
-            messages = sessions._sanitize(history["messages"], key)
-            if messages:
-                yield dict(
-                    session_id=key,
-                    bot_id=owner.get("bot"),
-                    project_id=owner.get("project"),
-                    messages=messages,
-                    title=sessions._derive_title(messages),
-                    last_message_preview=sessions._derive_last_preview(messages),
-                    updated_at=datetime.fromtimestamp(
-                        path.stat().st_mtime, timezone.utc
-                    ).isoformat(),
-                )
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
 
 
 def task_view(row, goal=False):
@@ -326,7 +278,7 @@ def from_message(store: Store, live: Live, body: m.FromMessage) -> m.Task:
         )
     if detail and space_of(detail) == body.space:
         for idx, msg in enumerate(detail["messages"]):
-            if (msg.get("msg_id") or f"{body.session_id}-{idx}") == body.message_id:
+            if body.message_id in (msg.get("message_id"), msg.get("msg_id") or f"{body.session_id}-{idx}"):
                 text = msg["content"].strip()
                 if not text:
                     raise ValueError("Empty message")

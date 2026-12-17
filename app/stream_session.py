@@ -1,4 +1,9 @@
 """Per-stream leases shared by legacy and managed chat. No P1 config at import."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import uuid4, uuid5, NAMESPACE_URL
+
 import errno
 import hashlib
 import json
@@ -10,8 +15,8 @@ from pathlib import Path
 import anyio
 from starlette.responses import StreamingResponse
 
-from .space_paths import UnsafePathError, checked_path, directory
-from .space_store import OwnershipError
+from .space_paths import UnsafePathError, checked_path, directory, validate_key
+from .space_store import OwnershipError, Space, Kind, Ref
 
 # No unbounded per-ID registry. File locks also serialize independent processes.
 _guard = threading.Lock()
@@ -121,23 +126,131 @@ class StreamLease:
             raise OwnershipError("wrong session owner")
 
     def load(self):
+        self.meta = dict(version=0, archived=False, context_start_index=0, title=None)
         if self.owner is None:
             _atomic(self.index, self.binding)
+            self.owner = self.binding
         if not self.history.exists():
             return []
-        value = _read(self.history)
-        if not isinstance(value, dict) or value.get("owner") != self.binding:
-            raise OwnershipError("invalid history owner")
-        messages = value.get("messages")
-        if not isinstance(messages, list) or any(
-            not isinstance(m, dict) or m.get("role") not in ("user", "assistant")
-            or not isinstance(m.get("content"), str) for m in messages
-        ):
-            raise OwnershipError("invalid history")
+        self.meta, messages = decode_history(_read(self.history), self.binding)
         return messages
 
+    def bind_live(self, store):
+        # Publish the binding under the same lock used for Bot deletion.
+        ref = Ref(Space(self.binding["project"]), Kind.BOT, self.binding["bot"])
+        with store._locked():
+            store._parents(ref)
+            store._load(ref)
+            return self.load()
+
     def save(self, messages):
-        _atomic(self.history, {"owner": self.binding, "messages": messages})
+        self.meta["version"] += 1
+        _atomic(self.history, {"owner": self.binding, **self.meta,
+                               "messages": identified(messages, self.sid, fresh=True)})
+
+    def delete(self):
+        self.history.unlink(missing_ok=True)
+        self.index.unlink()
+
+
+def identified(messages, sid, fresh=False):
+    if not isinstance(messages, list):
+        raise OwnershipError("invalid history")
+    result, seen = [], set()
+    for i, msg in enumerate(messages):
+        if (not isinstance(msg, dict) or msg.get("role") not in ("user", "assistant")
+                or not isinstance(msg.get("content"), str)):
+            raise OwnershipError("invalid history")
+        key = msg.get("message_id") or msg.get("msg_id")
+        if not isinstance(key, str) or not key.strip() or key in seen:
+            key = uuid4().hex if fresh else uuid5(NAMESPACE_URL, f"skybot/{sid}/{i}").hex
+            while key in seen:
+                key = uuid5(NAMESPACE_URL, key).hex
+        seen.add(key)
+        result.append(dict(msg, message_id=key))
+    return result
+
+
+def decode_history(value, binding):
+    if not isinstance(value, dict) or value.get("owner") != binding:
+        raise OwnershipError("invalid history owner")
+    messages = identified(value.get("messages"), binding["session"])
+    meta = dict(version=value.get("version", 1), archived=value.get("archived", False),
+                context_start_index=value.get("context_start_index", 0), title=value.get("title"))
+    if (type(meta["version"]) is not int or meta["version"] < 1
+            or type(meta["archived"]) is not bool
+            or type(meta["context_start_index"]) is not int or meta["context_start_index"] < 0
+            or meta["title"] is not None and not isinstance(meta["title"], str)):
+        raise OwnershipError("invalid session metadata")
+    return meta, messages
+
+
+def bindings(root, sessions, sid=None):
+    base = directory(sessions.base_dir.absolute(), allow_missing=True)
+    if not base.exists():
+        return
+    folder = checked_path(base, ("stream-bindings",))
+    for file in folder.glob("*.owner"):
+        try:
+            owner = _read(checked_path(folder, (file.name,)))
+            if not isinstance(owner, dict) or owner.get("root") != str(root):
+                continue
+            key = sessions.validate_session_id(owner["session"])
+            if sid is not None and key != sid:
+                continue
+            space = Space(owner["project"])
+            validate_key(owner["bot"])
+            if (owner["mode"] != ("studio" if space.project_id else "flow")
+                    or hashlib.sha256(os.path.normcase(key).encode()).hexdigest() != file.stem):
+                continue
+            yield owner, checked_path(folder, (file.stem + ".history",))
+        except (FileNotFoundError, ValueError, TypeError, KeyError):
+            continue
+
+
+def session_row(sessions, owner, path, meta, messages):
+    return dict(session_id=owner["session"], workspace_mode=owner["mode"],
+                bot_id=owner["bot"], project_id=owner["project"], messages=messages,
+                **{**meta, "title": meta["title"] or sessions._derive_title(messages)},
+                last_message_preview=sessions._derive_last_preview(messages),
+                updated_at=datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat())
+
+
+def managed_sessions(root, sessions, sid=None, *, mode=None, project=None, bot=None):
+    for owner, path in bindings(root, sessions, sid):
+        if mode and (owner["mode"] != mode or owner["project"] != project):
+            continue
+        if bot is not None and owner["bot"] != bot:
+            continue
+        try:
+            yield session_row(sessions, owner, path, *decode_history(_read(path), owner))
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+
+
+class BusySession(Exception):
+    pass
+
+
+@contextmanager
+def locked_session(manager, store, sid, mode, project, bot=None, create=False, allow_partial=False):
+    lease = StreamLease(manager, sid)
+    if not lease.try_acquire():
+        raise BusySession()
+    try:
+        lease.check(SimpleNamespace(workspace_mode=mode, project_id=project, bot_id=bot))
+        if create:
+            if lease.owner is not None:
+                raise OwnershipError("existing binding")
+        elif lease.owner is None:
+            raise FileNotFoundError()
+        if not create and not allow_partial and not lease.history.exists():
+            raise FileNotFoundError()
+        effective_bot = bot if bot is not None else lease.owner.get("bot")
+        lease.check_binding(store, Space(project), validate_key(effective_bot))
+        yield lease
+    finally:
+        lease.close()
 
 
 class LeasedResponse(StreamingResponse):

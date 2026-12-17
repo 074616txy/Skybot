@@ -1,9 +1,13 @@
 """P1 only. No configuration or filesystem access at import time."""
 import os
+import re
+import shutil
+from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -11,7 +15,8 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 
 from .schemas import p1 as m
-from .space_paths import UnsafePathError, validate_workspace, workspace_roots
+from .stream_session import BusySession, bindings, locked_session
+from .space_paths import UnsafePathError, checked_path, validate_workspace, workspace_roots
 from .space_store import Kind, OwnershipError, Ref, Space, SpaceStore, VersionConflictError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +75,8 @@ class P1Route(APIRoute):
                 if exc.status_code == 400:
                     return error(400, "invalid_request", "Unable to parse request body.")
                 return error(500, "internal_error", "Unable to process request.")
+            except BusySession:
+                return error(409, "session_busy", "Session has an active lease.")
             except ConfigurationError as exc:
                 return error(503, "storage_not_configured", str(exc))
             except VersionConflictError as exc:
@@ -187,6 +194,59 @@ def studio(project_id: str) -> Space:
     return Space(project_id)
 
 
+# Keep the original 30-operation contract separately mountable.
+deletions = APIRouter(prefix="/api/p1", route_class=P1Route)
+
+
+def session_manager(request: Request):
+    state = request.app.state
+    if hasattr(state, "stream_sessions"):
+        return state.stream_sessions
+    return SimpleNamespace(store=state.workstation().sessions, _sessions={})
+
+
+def match_tag(if_match, expected_etag, pattern=r"[a-f0-9]{64}"):
+    tag = if_match if if_match is not None else expected_etag
+    if tag and len(tag) >= 2 and tag[0] == tag[-1] == '"':
+        tag = tag[1:-1]
+    if not tag or not re.fullmatch(pattern, tag) or (expected_etag is not None and tag != expected_etag):
+        raise ValueError("missing or conflicting version")
+    return tag
+
+
+def _delete_bot(store, ref, manager, tag, purge):
+    space, bot = ref.space, ref.bot_id
+    with store._locked(), ExitStack() as leases:
+        store._check_write(ref, None, tag)
+        if space.project_id:
+            project = store._load(Ref(space, Kind.PROJECT)).value
+            if project["default_manager_bot"] == bot:
+                return error(409, "default_manager", "Bot is the project default manager.")
+            for key in store._list((*space.parts, "groups"), Kind.GROUP, space):
+                group = store._load(Ref(space, Kind.GROUP, group_id=key)).value
+                if bot in group["bot_ids"]:
+                    return error(409, "group_reference", "Bot belongs to a project group.")
+
+        # New bindings require the store lock. Never wait on a stream holding
+        # a session lease while it waits for this lock.
+        owned = []
+        for owner, _ in bindings(store.data_root, manager.store):
+            if owner["bot"] == bot and owner["project"] == space.project_id:
+                lease = leases.enter_context(locked_session(
+                    manager, store, owner["session"], owner["mode"], space.project_id, bot,
+                    allow_partial=True))
+                if purge:
+                    lease.load()
+                    owned.append(lease)
+        home = store._path(ref).parent
+        for entry in home.rglob("*"):
+            checked_path(home, entry.relative_to(home).parts)
+        shutil.rmtree(home)
+        for lease in owned:
+            lease.delete()
+    return Response(status_code=204)
+
+
 def _register_bots(base, resolve_space):
     """Bind only Studio to a project path parameter. Flow has no project selector."""
     context = Annotated[Space, Depends(resolve_space)]
@@ -214,6 +274,28 @@ def _register_bots(base, resolve_space):
     @router.get(topics)
     def list_topics(bot_id: str, space: context, store: Store) -> m.TopicList:
         return m.TopicList(topics=store.list_memory_topics(space, bot_id))
+
+    @deletions.delete(topics + "/{topic}", status_code=204)
+    def delete_topic(bot_id: str, topic: str, space: context, store: Store,
+                     if_match: Annotated[str | None, Header()] = None,
+                     expected_etag: str | None = None):
+        if topic.casefold() in ("memory", "memory.md"):
+            return error(400, "protected_memory", "Main MEMORY cannot be deleted.")
+        ref = Ref(space, Kind.TOPIC, bot_id, topic=topic)
+        store.assert_owner(ref)
+        with store._locked():
+            store._check_write(ref, None, match_tag(if_match, expected_etag))
+            store._path(ref).unlink()
+        return Response(status_code=204)
+
+    @deletions.delete(bot, status_code=204)
+    def delete_bot(request: Request, bot_id: str, space: context, store: Store,
+                   if_match: Annotated[str | None, Header()] = None,
+                   expected_etag: str | None = None, delete_sessions: bool = False):
+        ref = Ref(space, Kind.BOT, bot_id)
+        store.assert_owner(ref)
+        return _delete_bot(store, ref, session_manager(request),
+                           match_tag(if_match, expected_etag), delete_sessions)
 
     def register_text(suffix, kind):
         def fixed(bot_id: str, space: context):

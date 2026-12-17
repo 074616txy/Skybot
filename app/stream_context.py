@@ -123,7 +123,7 @@ def preflight(req, lease, factory):
         raise ValueError("model provider mismatch")
     prompt = f"角色\n{bot.get('role') or bot['name']}\n\nSOUL.md\n{soul}\n\nMEMORY.md\n{memory}"
     policy = StreamPolicy(req.workspace_mode, permission, root, store.workspace_base, store.data_root)
-    history = SessionMemory(max_rounds=lease.sessions.max_rounds, initial_messages=lease.load())
+    history = SessionMemory(max_rounds=lease.sessions.max_rounds, initial_messages=lease.bind_live(store))
     stream = Skybot(memory=history).stream_chat(
         question=req.question, user_context=req.user_context, profile=profile,
         system_prompt=prompt, bot_id=bot_id, project_id=space.project_id, session_id=req.session_id,
@@ -189,6 +189,8 @@ def managed_response(req, lease, factory, sse):
 
 
 def install_stream(app, post, sessions, legacy, sse):
+    app.state.stream_sessions = sessions
+
     async def chat_stream(request: ChatRequest, factory=Depends(store_factory)):
         lease = None
         try:
