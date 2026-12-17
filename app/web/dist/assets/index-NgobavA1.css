@@ -1089,6 +1089,10 @@
     height: 2px;
   }
 
+  .h-\[3\.5px\] {
+    height: 3.5px;
+  }
+
   .h-\[3px\] {
     height: 3px;
   }
@@ -1223,6 +1227,10 @@
 
   .max-h-\[240px\] {
     max-height: 240px;
+  }
+
+  .max-h-\[256px\] {
+    max-height: 256px;
   }
 
   .max-h-\[268px\] {
@@ -3325,6 +3333,10 @@
     background-color: #1c2029;
   }
 
+  .bg-\[\#1C2029\]\/96 {
+    background-color: oklab(24.3533% -.00120147 -.0181938 / .96);
+  }
+
   .bg-\[\#1D1E22\] {
     background-color: #1d1e22;
   }
@@ -3555,6 +3567,10 @@
 
   .bg-\[\#171A20\]\/95 {
     background-color: oklab(21.7329% -.00126509 -.0125995 / .95);
+  }
+
+  .bg-\[\#171B23\]\/70 {
+    background-color: oklab(22.1694% -.00171687 -.0167435 / .7);
   }
 
   .bg-\[\#171E2B\]\/90 {
@@ -4788,6 +4804,10 @@
     padding-left: 26px;
   }
 
+  .pl-\[28px\] {
+    padding-left: 28px;
+  }
+
   .pl-\[52px\] {
     padding-left: 52px;
   }
@@ -5679,6 +5699,12 @@
     backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
   }
 
+  .backdrop-blur-\[4px\] {
+    --tw-backdrop-blur: blur(4px);
+    -webkit-backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
+    backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
+  }
+
   .backdrop-blur-\[5px\] {
     --tw-backdrop-blur: blur(5px);
     -webkit-backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
@@ -5863,6 +5889,10 @@
 
     :is(:where(.group):hover .group-hover\:bg-\[\#10B981\]) {
       background-color: #10b981;
+    }
+
+    :is(:where(.group):hover .group-hover\:text-\[\#DCE4F2\]) {
+      color: #dce4f2;
     }
 
     :is(:where(.group):hover .group-hover\:text-cyan-300) {
