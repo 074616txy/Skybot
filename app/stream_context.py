@@ -133,6 +133,10 @@ def preflight(req, lease, factory, run):
     if req.agent_type != "native":
         if req.channel_override:
             raise ValueError("incompatible channel")
+        if fbot.AGENTS[req.agent_type].cli_adapter is None:
+            # A probe-only agent never binds or saves session history.
+            lease.close()
+            return fbot.unsupported_agent(req.agent_type), None, bot_id, req.agent_type, store.data_root
         history = SessionMemory(max_rounds=lease.sessions.max_rounds, initial_messages=lease.bind_live(store))
         stream = fbot.external(req, bot_id, root, permission, history, run)
         return stream, history, bot_id, req.agent_type, store.data_root
@@ -224,8 +228,13 @@ def managed_response(req, lease, factory, sse):
                 if kind in ("done", "error"):
                     return
             if run.reason:
+                await run_in_threadpool(run.stop)
                 failure = (fbot.error("timeout", "CLI 执行超时。", True) if run.reason == "timeout"
                            else fbot.error("cancelled", "已取消本轮执行。"))
+                if run.cleanup:
+                    failure["cleanup"] = run.cleanup
+                    if run.cleanup in ("tree_unconfirmed", "stop_failed"):
+                        failure["message"] += "未确认整个进程树已停止。"
                 yield sse({**failure, **meta}).encode("utf-8")
         except Exception:
             yield sse({**fbot.error("stream_failed", "本轮未完成，请重试。", True), **meta}).encode("utf-8")
@@ -248,9 +257,13 @@ def install_stream(app, post, sessions, legacy, sse):
 
     @app.post("/api/p1/runs/{run_id}/cancel")
     def cancel_run(run_id: str):
-        if not fbot.cancel(run_id):
+        run = fbot.cancel(run_id)
+        if not run:
             return api.error(404, "not_found", "Run not active.")
-        return {"run_id": run_id, "cancelled": True}
+        result = {"run_id": run_id, "cancelled": True}
+        if run.cleanup:
+            result["cleanup"] = run.cleanup
+        return result
 
     async def chat_stream(request: ChatRequest, factory=Depends(store_factory)):
         lease = None

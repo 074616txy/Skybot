@@ -4,16 +4,29 @@ import os
 import re
 import subprocess
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass
 from uuid import uuid4
 
 from . import local_cli
 from ..core.approvals import approval_manager
 
 
+@dataclass(frozen=True)
+class AgentSpec:
+    modes: tuple[str, ...]
+    note: str
+    cli_adapter: Callable | None = None
+    resume: bool = False
+
+
 AGENTS = {
-    "native": (("read_only", "ask", "full_access"), "Studio 仅开放受管只读工具，权限受项目和 Bot 限制。"),
-    "codex": (("read_only", "full_access"), "exec JSONL 无交互审批，按同一目录和权限续接。"),
-    "agy": (("ask", "full_access"), "ACP 仅回传 CLI 发起的审批，无严格只读保证，每轮新建 ACP 会话。"),
+    "native": AgentSpec(("read_only", "ask", "full_access"),
+                        "Studio 仅开放受管只读工具，权限受项目和 Bot 限制。", resume=True),
+    "codex": AgentSpec(("read_only", "full_access"), "exec JSONL 无交互审批，按同一目录和权限续接。",
+                       cli_adapter=local_cli.stream_local_cli_chat, resume=True),
+    "agy": AgentSpec((), "仅探测安装和版本。1.5.31 帮助列出 stream-json、--resume 和 ACP，"
+                         "--sandbox 仅限制终端。P1 未接通执行、续接或审批。"),
 }
 CLI_TIMEOUT = 600
 WINDOWS = os.name == "nt"
@@ -21,7 +34,8 @@ WINDOWS = os.name == "nt"
 
 def agents():
     rows = []
-    for name, (modes, note) in AGENTS.items():
+    for name, spec in AGENTS.items():
+        modes, note = spec.modes, spec.note
         native = name == "native"
         exe = None if native else local_cli.resolve_executable(name)
         version = None
@@ -35,14 +49,17 @@ def agents():
             except (OSError, subprocess.SubprocessError):
                 pass
         installed = native or bool(exe)
+        implemented = native or spec.cli_adapter is not None
+        available = installed and implemented
         if not installed:
-            note = "unavailable：未安装或未找到可执行文件。"
+            note = "unavailable：未找到可执行文件。" + note
         elif exe and not version:
             note = "版本探测失败。" + note
-        rows.append(dict(id=name, installed=installed, version=version, status_message=note,
-                         capabilities=dict(stream=installed, resume=installed and name != "agy",
-                                           cwd=installed, permissions=list(modes) if installed else [],
-                                           interactive_approval=installed and "ask" in modes)))
+        rows.append(dict(id=name, installed=installed, implemented=implemented, version=version,
+                         login_status="not_applicable" if native else "unknown", status_message=note,
+                         capabilities=dict(stream=available, resume=available and spec.resume,
+                                           cwd=available, permissions=list(modes) if available else [],
+                                           interactive_approval=available and "ask" in modes)))
     return {"agents": rows}
 
 
@@ -62,19 +79,23 @@ def cli_error(message):
 
 def stop_tree(proc):
     if proc.poll() is not None:
-        return
+        return "already_exited"
     if WINDOWS:
         try:
             taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
             subprocess.run([taskkill, "/PID", str(proc.pid), "/T", "/F"],
                            capture_output=True, timeout=5, check=True)
             proc.wait(timeout=2)
-            return
+            return "tree_stopped"
         except (OSError, subprocess.SubprocessError):
             pass
-    if proc.poll() is None:
-        proc.kill()
-        proc.wait(timeout=3)
+    try:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=3)
+        return "tree_unconfirmed"
+    except (OSError, subprocess.SubprocessError):
+        return "stop_failed"
 
 
 _active = {}
@@ -88,6 +109,7 @@ class Run:
         self.proc = self.pending = self.reason = None
         self.timer = None
         self.stop_lock = threading.Lock()
+        self.cleanup = None
 
     def start(self):
         self.loop = asyncio.get_running_loop()
@@ -113,7 +135,7 @@ class Run:
             if self.pending:
                 approval_manager.cancel(self.pending)
             if self.proc:
-                stop_tree(self.proc)
+                self.cleanup = stop_tree(self.proc)
                 self.proc = None
 
     def finish(self):
@@ -131,14 +153,22 @@ def cancel(run_id, reason="cancelled"):
         if run.scope:
             run.loop.call_soon_threadsafe(run.scope.cancel)
     run.stop()
-    return True
+    return run
+
+
+def unsupported_agent(name):
+    yield error("unsupported", f"{name} 未接通受管执行。")
 
 
 def external(req, bot_id, root, ceiling, history, run):
     name = req.agent_type
+    spec = AGENTS[name]
+    if spec.cli_adapter is None:
+        yield from unsupported_agent(name)
+        return
     mode = req.permission_mode or "read_only"
-    if mode not in AGENTS[name][0]:
-        yield error("unsupported", f"{name} 不支持 {mode}。{AGENTS[name][1]}")
+    if mode not in spec.modes:
+        yield error("unsupported", f"{name} 不支持 {mode}。{spec.note}")
         return
     if (mode == "full_access" and ceiling != "full_access") or (mode == "ask" and ceiling == "own"):
         yield error("unsupported", "空间、项目或 Bot 权限上限不允许此模式。")
@@ -161,7 +191,7 @@ def external(req, bot_id, root, ceiling, history, run):
             recent = previous[i:i + 2] + recent
             if len(recent) >= 6:
                 break
-    stream = local_cli.stream_local_cli_chat(
+    stream = spec.cli_adapter(
         agent_id=name, question=req.question, history=recent, user_context=req.user_context,
         system_prompt=req.prompt_envelope, bot_id=bot_id, workspace_root=cwd,
         workspace_mode=req.workspace_mode, permission_mode=mode, session_id=req.session_id,

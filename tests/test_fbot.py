@@ -73,6 +73,15 @@ def test_codex(env, process):
     assert not env.provider.calls
 
 
+@pytest.fixture
+def registered_acp(agent, monkeypatch):
+    """Exercise the existing ACP adapter without enabling it for managed P1 by default."""
+    if agent == "agy":
+        spec = fbot.AgentSpec(("ask", "full_access"), "ACP", cli_adapter=cli.stream_local_cli_chat)
+        monkeypatch.setitem(fbot.AGENTS, agent, spec)
+
+
+@pytest.mark.usefixtures("registered_acp")
 @pytest.mark.parametrize("agent", ["codex", "agy"])
 def test_full(env, process, agent):
     body = dict(STUDIO, agent_type=agent, permission_mode="full_access")
@@ -89,6 +98,7 @@ def test_full(env, process, agent):
         assert "yes" in str(process.proc.stdin.write.call_args_list)
 
 
+@pytest.mark.usefixtures("registered_acp")
 @pytest.mark.parametrize("agent", ["native", "agy"])
 def test_approval(env, process, agent, monkeypatch):
     process.rows = ACP
@@ -134,6 +144,7 @@ def test_failed(env, process, rows, exit_code, stderr, code):
     assert not list(env.sessions.store.base_dir.rglob("*.history"))
 
 
+@pytest.mark.usefixtures("registered_acp")
 @pytest.mark.parametrize("agent", ["native", "codex", "agy"])
 def test_cancel(env, process, monkeypatch, agent):
     kill = Mock()
